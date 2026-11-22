@@ -61,7 +61,7 @@ func (e *Engine) complete(ctx context.Context, m *models.Resolved, system, user 
 	var b strings.Builder
 	var u provider.Usage
 	for ev, err := range client.Stream(ctx, provider.Request{Model: m.ProviderModel, Params: params,
-		Messages: []provider.Message{{Role: "system", Content: system}, {Role: "user", Content: user}}}) {
+		Messages: taskMessages(system, user)}) {
 		if err != nil {
 			return "", u, err
 		}
@@ -73,6 +73,15 @@ func (e *Engine) complete(ctx context.Context, m *models.Resolved, system, user 
 		}
 	}
 	return b.String(), u, nil
+}
+
+// taskMessages is the system prompt (when there is one) and the user turn.
+func taskMessages(system, user string) []provider.Message {
+	msgs := []provider.Message{{Role: "user", Content: user}}
+	if system != "" {
+		msgs = append([]provider.Message{{Role: "system", Content: system}}, msgs...)
+	}
+	return msgs
 }
 
 // completeJSON runs a task whose answer is a JSON object and decodes it.

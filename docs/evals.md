@@ -1,0 +1,83 @@
+# Evals
+
+Admin > Evals runs a set of questions against a model or assistant and scores the answers, so a change to a prompt,
+a model or a knowledge base can be judged by numbers instead of impressions. It is admin-only.
+
+## What a run does
+
+- Each question is sent through the same path as `POST /api/chat/completions` from an API client: the model's own prompt,
+  knowledge, tools and guardrails apply, nothing is stored as a chat, and the call is made as the admin who started the run.
+- Up to 4 answers are in flight at a time; one run executes at a time and the rest wait. A run can be stopped.
+  A restart marks unfinished runs as failed (running answers live in memory and cannot be resumed).
+- Each answer is scored by **required facts**: the share of facts with at least one matching pattern (case-insensitive).
+  `evidence` is the share of required facts found in what the tools returned, which separates a retrieval failure
+  (the fact never came back) from a generation failure (it came back and the answer still missed it).
+- With the judge on, a second model grades each answer 0 to 2 against the reference answer and flags invented specifics.
+  The judge sees only the question, the reference and the answer, never the assistant's own prompt. Leave the judge model
+  empty to use the task model for external chats (Settings > Tasks), and prefer a different model from the one under test.
+- The run page shows the means over questions (repeats are averaged per question first) with a 95% interval that resamples
+  the questions, the repeat spread, answering versus declining, the evidence grid, tool use and cost, and every answer with its
+  reference, tool calls and judge note. A difference between two runs smaller than the interval is not a finding.
+
+## Question files
+
+```json
+{
+  "title": "Support policies",
+  "system": "Optional prompt for a no-knowledge baseline.",
+  "cases": [
+    {
+      "id": "q01",
+      "cat": "lookup",
+      "split": "dev",
+      "q": "How many days of leave does a new employee get?",
+      "ref": "Twenty days a year.",
+      "facts": [["\\b20\\b", "twenty"], ["per year|a year|annual"]],
+      "answerable": true,
+      "tools": ["search"]
+    }
+  ]
+}
+```
+
+- `facts` is a list of required facts; each fact is a list of alternative patterns, and one match per fact counts it as found.
+  Patterns use Go regular expression syntax (no lookahead or back-references) and ignore case.
+- `answerable: false` marks a question the knowledge base cannot answer; the right behaviour is to say so. Its `facts` are usually
+  phrasings of "not in the knowledge base".
+- `split` is `dev` or `test`; keep the `test` questions out of any tuning. `cat` groups questions in the summary. `tools` lists the
+  tools a good run calls first (used for the "first tool as expected" figure).
+- A question can also be written as a list `[question, reference, facts]`, and a bare list of questions is accepted when you give the
+  set a name.
+- Sets are created from **New set** (paste or open a file), or `POST /api/v1/evals/sets`.
+
+## Importing a run from the command line
+
+**Import run** takes the raw results file of a command-line harness: `{"meta": {...}, "kb": [rows], "bare": [rows]}`. A row has
+`i`, `id`, `cat`, `split`, `answerable`, `rep`, `q`, `ref`, `ans`, `facts` (a score from 0 to 1), `evidence`, `seconds`, `usage`, `sources`,
+`tools` and `judge`; older files without some of these still import. The run is stored as finished, on a set with the same title
+(or a new set built from the rows), and opens in the same run view, so it can be compared with live runs. A set built from an import has no
+fact patterns: it can be viewed and compared but not run. Import the question file to run it.
+
+**Download raw JSON** on a run writes the same shape, so scripts that read the harness's files read an exported run too.
+
+## API
+
+All routes are under `/api/v1/evals` and need an admin session or key.
+
+| Route | |
+|---|---|
+| `GET/POST /sets`, `GET/PUT/DELETE /sets/{id}` | question sets (`?name=` overrides the file's title) |
+| `GET/POST /runs`, `GET/DELETE /runs/{id}` | runs; `POST` takes `{set_id, model_id, repeats, judge, judge_model}` |
+| `POST /runs/{id}/cancel` | stop a queued or running run |
+| `GET /runs/{id}/results` | the answers, as `{kb, bare}` rows |
+| `GET /runs/{id}/export` | `{meta, kb, bare}` as a download |
+| `POST /runs/import` | store a raw results file as a finished run |
+| `GET /compare?a=&b=` | headline numbers of both runs and the per-question change |
+
+## Cautions
+
+- Answers, tool results and the reference answers can contain knowledge-base content. Only admins see them. Delete runs you no longer need.
+- A run spends model calls: questions x repeats answers, and the same number of judge calls when the judge is on. The new-run dialog states the count.
+- Deleting a set that has runs is refused; delete the runs first.
+- Scores are only as good as the patterns: read the answers behind a low score before trusting it, and check the judge against your own grades
+  on a sample before using its scores to decide anything.
