@@ -4,6 +4,7 @@ import { useMe } from '@/api/queries'
 import { AdminFrame, pillCls } from './Frame'
 import { AnalyticsPage } from './Analytics'
 import { AuditPage } from './Audit'
+import { EvalsPage } from './Evals'
 import { GroupsPage } from './Groups'
 import { HelpPage } from './help/Help'
 import { PipelineDetail } from './PipelineRuns'
@@ -50,6 +51,7 @@ function sections(): [string, string][] {
     ['audit', 'Audit'],
     ['pipelines', 'Pipelines'],
     ['traces', 'Traces'],
+    ['evals', 'Evals'],
     ['settings', 'Settings'],
     ['help', 'Help'],
   ]
@@ -57,7 +59,7 @@ function sections(): [string, string][] {
 
 export default function AdminPage() {
   const { data: me } = useMe()
-  const [section = 'users', sub, item] = (useParams()['*'] ?? '').split('/').filter(Boolean)
+  const [section = 'users', sub, item, item2] = (useParams()['*'] ?? '').split('/').filter(Boolean)
   const [search] = useSearchParams()
   if (me && me.role !== 'admin') return <Navigate to="/" replace />
   let body: React.ReactNode
@@ -70,6 +72,7 @@ export default function AdminPage() {
   else if (section === 'pipelines') body = sub ? item === 'edit' ? <PipelineEditPage name={sub} /> : <PipelineDetail name={sub} run={item} /> : search.has('new') ? <PipelineEditPage name={null} /> : search.has('runners') ? <RunnersPage /> : search.has('secrets') ? <SecretsPage /> : <PipelinesPage />
   else if (section === 'traces') body = <TracesPage message={sub} />
   else if (section === 'help') body = <HelpPage />
+  else if (section === 'evals') body = <EvalsPage sub={sub} item={item} item2={item2} />
   else if (section === 'settings') {
     const tab = settingsTabs.find(([k]) => k === sub)
     if (!tab) return <Navigate to="/admin/settings/connections" replace />
