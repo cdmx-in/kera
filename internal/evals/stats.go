@@ -143,7 +143,9 @@ func group(name string, rows []Row) Group {
 		if r.JudgeScore != nil {
 			j[r.CaseID] = append(j[r.CaseID], float64(*r.JudgeScore)/2)
 		}
-		inv[r.CaseID] = append(inv[r.CaseID], b2f(r.JudgeInvented != nil && *r.JudgeInvented))
+		if r.JudgeScore != nil || r.JudgeInvented != nil || r.JudgeNote != "" { // only answers the judge saw
+			inv[r.CaseID] = append(inv[r.CaseID], b2f(r.JudgeInvented != nil && *r.JudgeInvented))
+		}
 	}
 	return Group{Name: name, Facts: stat(f), Full: stat(full), Judge: stat(j), Invented: stat(inv)}
 }

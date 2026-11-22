@@ -132,8 +132,8 @@ func TestSummarizeMatchesHandCalculation(t *testing.T) {
 	near(t, "full", *all.Full.Mean, 1.0/3)
 	// judge /2: A 0.75, B 0; C was not judged, so two questions count
 	near(t, "judge", *all.Judge.Mean, 0.375)
-	if all.Judge.N != 2 || all.Facts.N != 3 {
-		t.Fatalf("n: %+v %+v", all.Judge, all.Facts)
+	if all.Judge.N != 2 || all.Facts.N != 3 || all.Invented.N != 2 { // C was never judged: it counts in neither
+		t.Fatalf("n: %+v %+v %+v", all.Judge, all.Facts, all.Invented)
 	}
 	if lo, hi := all.Facts.CI[0], all.Facts.CI[1]; lo > *all.Facts.Mean || hi < *all.Facts.Mean || lo < 0 || hi > 1 {
 		t.Fatalf("interval %v around %v", *all.Facts.CI, *all.Facts.Mean)
