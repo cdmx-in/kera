@@ -57,7 +57,7 @@ The header says which step failed and why. The open step shows when it started, 
 
 ![A queued Ticket digest run: Queued, waiting for a runner, a Waiting clock at 25 s, and a note that a runner picks it up within a few seconds](images/pipeline-run-queued-light.png)
 
-A queued run has no steps yet. The clock reads **Waiting** and counts from the moment the run was queued; if no runner is online the note says so and links to the Runners page. A queued run that no runner takes within 10 minutes fails. Once a runner has taken it, the header shows a quiet fact such as "Waited 42 s to start" when the wait was 5 s or more. It is the time between `started_at` (the run was queued) and `claimed_at` (a runner took it, `null` until then and for a run started from outside); it is part of the total time, which counts from `started_at`.
+A queued run has no steps yet. The clock reads **Waiting** and counts from the moment the run was queued; if no runner is online the note says so and links to the Runners page. A runner takes one run at a time, so a queued run waits behind the one in progress; it fails only if no free runner takes it within 10 minutes. Once a runner has taken it, the header shows a quiet fact such as "Waited 42 s to start" when the wait was 5 s or more. It is the time between `started_at` (the run was queued) and `claimed_at` (a runner took it, `null` until then and for a run started from outside); it is part of the total time, which counts from `started_at`.
 
 ### The notebook
 

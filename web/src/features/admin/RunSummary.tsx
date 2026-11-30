@@ -176,7 +176,7 @@ export function RunSummary({
             <Server size={16} aria-hidden className="shrink-0 text-muted" />
             <div className="min-w-[min(100%,14rem)] flex-1">
               <p className="font-medium">{online === false ? 'No runner is online' : 'A runner picks it up within a few seconds'}</p>
-              <p className="mt-0.5 text-xs text-muted">{online === false ? 'The run starts as soon as a runner connects. If none does in 10 minutes, the run fails.' : 'If none does in 10 minutes, the run fails.'}</p>
+              <p className="mt-0.5 text-xs text-muted">{online === false ? 'The run starts as soon as a runner connects. If none does in 10 minutes, the run fails.' : 'A busy runner takes it after its current run. If a free one does not within 10 minutes, the run fails.'}</p>
             </div>
             {online === false && (
               <Link to={runnersUrl} className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-1.5 text-sm font-medium hover:bg-surface-2">

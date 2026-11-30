@@ -235,6 +235,17 @@ func (s *Service) queue(ctx context.Context, p *Pipeline, trigger string) (*run,
 	return rn, err
 }
 
+// queueClock is where queueLimit counts from for a run queued at queued: that time, or later the last moment a
+// runner was busy with a run. A runner takes one run at a time, so waiting behind another one is not "no runner".
+// ponytail: any busy runner holds the whole queue open; with several runners, one that died mid-run delays the
+// verdict until idleLimit closes its run.
+func (s *Service) queueClock(ctx context.Context, queued, now time.Time) (time.Time, error) {
+	var from time.Time
+	err := s.db.QueryRow(ctx, `SELECT greatest($1::timestamptz, max(coalesce(finished_at, $2::timestamptz)))
+		FROM pipeline_run WHERE claimed_at IS NOT NULL`, queued, now).Scan(&from)
+	return from, err
+}
+
 // noRunnerText says why a queued run expired.
 func (s *Service) noRunnerText(ctx context.Context) string {
 	var seen *time.Time

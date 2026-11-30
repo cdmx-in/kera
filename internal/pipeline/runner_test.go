@@ -143,6 +143,40 @@ func TestRunnerQueueExpiresWithoutRunnerAndCancelQueued(t *testing.T) {
 	}
 }
 
+// A runner takes one run at a time: a run waiting behind a long one must not expire as "no runner".
+func TestQueuedRunWaitsWhileTheRunnerIsBusy(t *testing.T) {
+	e := newEnv(t, false)
+	_, long := e.kmode("long")
+	_, next := e.kmode("next")
+	tok := e.runner("r1")
+	var first, second, got runOut
+	e.call(e.admin, "POST", long+"/run", nil, http.StatusOK, &first)
+	var j job
+	e.call(tok, "POST", "/api/v1/runner/claim", map[string]any{}, http.StatusOK, &j)
+	e.call(e.admin, "POST", next+"/run", nil, http.StatusOK, &second)
+	status := func() runOut {
+		e.s.tick(t.Context(), e.clk.now())
+		got = runOut{}
+		e.call(e.admin, "GET", next+"/runs/"+itoa(second.ID), nil, http.StatusOK, &got)
+		return got
+	}
+
+	e.clk.add(11 * time.Minute)
+	if r := status(); !r.Queued || r.Status != "running" {
+		t.Fatalf("expired behind a busy runner: %+v", r)
+	}
+	if err := e.s.force(t.Context(), first.ID, "done", e.clk.now()); err != nil {
+		t.Fatal(err)
+	}
+	if r := status(); !r.Queued || r.Status != "running" {
+		t.Fatalf("expired the moment the runner came free: %+v", r)
+	}
+	e.clk.add(11 * time.Minute)
+	if r := status(); r.Status != "failed" || !strings.Contains(r.Error, "No runner picked this up") {
+		t.Fatalf("a free runner that never claims must still expire the run: %+v", r)
+	}
+}
+
 func TestCancelRunningRunIsAskedOfTheRunner(t *testing.T) {
 	e := newEnv(t, false)
 	_, base := e.kmode("docs")

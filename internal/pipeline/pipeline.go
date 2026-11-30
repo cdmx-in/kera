@@ -59,7 +59,7 @@ const (
 	maxNodeLines = 200       // names a Kera step lists in its log per kind
 
 	idleLimit  = 30 * time.Minute // no report from the script, or no indexing progress
-	queueLimit = 10 * time.Minute // a queued run that no runner claims
+	queueLimit = 10 * time.Minute // a queued run that no free runner claims
 	scriptCap  = 3 * time.Hour    // longest script phase
 
 	// keraSeqBase numbers the Kera steps so they never collide with script
@@ -1126,10 +1126,16 @@ func (s *Service) tick(ctx context.Context, now time.Time) {
 	for _, o := range runs {
 		var reason string
 		switch {
-		case o.queued && now.Sub(o.started) > queueLimit:
+		case o.queued: // waiting for a runner: not the script's idle clock
+			from, err := s.queueClock(ctx, o.started, now)
+			if err != nil {
+				slog.Error("pipeline: queue clock", "run", o.id, "err", err)
+				continue
+			}
+			if now.Sub(from) <= queueLimit {
+				continue
+			}
 			reason = s.noRunnerText(ctx)
-		case o.queued:
-			continue // waiting for a runner: not the script's idle clock
 		case !o.done && now.Sub(o.active) > idleLimit:
 			reason = "The script stopped reporting at " + utcClock(o.active) + "."
 		case !o.done && now.Sub(o.started) > scriptCap:

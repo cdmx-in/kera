@@ -20,7 +20,7 @@ Kera itself never executes a script: its image has no shell and no Docker socket
 1. The minute ticker finds a Kera-run pipeline whose slot has come, claims the slot (a compare-and-set, so two servers never queue it twice) and opens a run in the **queued** state, pinned to the newest script version. **Run now** does the same by hand.
 2. A runner asks `POST /api/v1/runner/claim` (long poll, up to 25 s). Kera hands it the oldest queued run: script files, entry file, arguments, the decrypted environment and a **job token** that is valid for that run only, while it is open.
 3. The runner writes the files to `/work/<pipeline>/.kera-script/`, starts the entry file with the pipeline's workspace `/work/<pipeline>` as its working directory, and reports through the normal run API (`${KERA_MARK}step` markers, `kera pipeline push`, the heartbeat) exactly as a script under `kera pipeline run` would.
-4. The run closes like any other. A queued run that no runner claims within 10 minutes fails with "No runner picked this up". A slot that comes while the previous run is still open is skipped; slots missed while Kera was down run once.
+4. The run closes like any other. A runner takes one run at a time, so a queued run waits its turn behind the one in progress; if no free runner claims it within 10 minutes it fails with "No runner picked this up". A slot that comes while the previous run is still open is skipped; slots missed while Kera was down run once.
 
 ## Set one up
 
