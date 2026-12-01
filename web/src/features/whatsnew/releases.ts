@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, CalendarClock, Gauge, HelpCircle, ListChecks, RotateCcw, ScrollText, Search, Workflow } from 'lucide-react'
+import { Activity, Braces, CalendarClock, Gauge, HelpCircle, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -38,6 +38,45 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '1.4.0',
+    date: '2026-12-01',
+    items: [
+      {
+        icon: Repeat,
+        title: 'A reply that gets stuck now answers',
+        text: 'When an assistant keeps repeating the same step, Kera now stops the repeats and asks it to answer with what it already has.',
+        limits: ['That answer may be incomplete. If the assistant still gives none, the reply ends with a line that says why.'],
+      },
+      {
+        icon: SearchCheck,
+        title: 'Source check for replies',
+        for: 'admin',
+        text: 'You can now run an optional service that compares a reply with what the assistant read, and can list under the reply the statements to check against the sources. It is off until you set it up.',
+        limits: [
+          'Without a model of your own it only looks for codes, and numbers of three or more digits, that are in neither the sources nor the question. It cannot catch a real value attached to the wrong thing.',
+          'With a model, it can also check whether a cited source supports a statement. That works only for statements that carry a citation number.',
+          'It flags statements; it does not block or correct a reply.',
+          'It can be wrong, and a reply without a note is not verified.',
+        ],
+      },
+      {
+        icon: ScrollText,
+        title: 'A clearer audit log',
+        for: 'admin',
+        text: 'Admin > Audit now shows times on a 12-hour clock, with the picture of who acted and of a person it affected. Click an event to open its details beside the list, with before and after where the event recorded them.',
+        link: { to: '/admin/audit', label: 'Open Audit' },
+        limits: ['Secret values and message content are never recorded, and an older event may show an id where the name was not recorded.'],
+      },
+      {
+        icon: Braces,
+        title: 'More control for programs that call the API',
+        for: 'admin',
+        text: 'A request can now set response_format to get a JSON answer, and tool_choice to say how tools are used. With tool_choice "none" and no tools of its own, the model gets no tools at all. A request without a chat id now stops when its caller disconnects, unless it uses the events stream format.',
+        limits: ['With an Ollama model, a request for a JSON answer is offered no tools, and is refused when its answer would depend on them. A tool call cannot be forced there.'],
+      },
+    ],
+  },
   {
     version: '1.3.0',
     date: '2026-12-01',
