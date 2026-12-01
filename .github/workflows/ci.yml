@@ -62,6 +62,10 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends tesseract-ocr poppler-utils
           pip install -r requirements.txt -r requirements-dev.txt && python -m pytest -q
+      # standard library only; the tests use a fake model
+      - name: grounding
+        working-directory: sidecars/grounding
+        run: pip install -r requirements-dev.txt && python -m pytest -q
       # the tests use a fake model, so only the web stack is installed (not torch)
       - name: rerank
         working-directory: sidecars/rerank

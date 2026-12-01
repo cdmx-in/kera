@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="448" viewBox="0 0 880 448" role="img" aria-labelledby="t d">
+  <title id="t">Source check: how a reply is checked against what the model read</title>
+  <desc id="d">A chat reply with four statements that cite source 1 streams in. Kera then sends the reply and the passages the model read to a source check sidecar. It checks each statement two ways: whether exact values such as numbers and status codes occur in the sources, and whether a model finds the statement supported by the cited passage. The statements about 14 days and 1,500 EUR pass. The statements about a 250 EUR fee and the status REFUND_BLOCKED fail. In warn mode a notice under the reply quotes those two statements and says why; the reply text is not changed. In log mode, the default, nothing is shown.</desc>
+  <style>
+    svg { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+    .h { font-size: 10.5px; font-weight: 700; letter-spacing: 1px; fill: #a8b3c0; }
+    .t { font-size: 12px; fill: #e6edf3; }
+    .b { font-size: 11.5px; font-weight: 700; fill: #e6edf3; }
+    .s { font-size: 11.5px; fill: #a8b3c0; }
+    .n { font-size: 11px; fill: #a8b3c0; }
+    .w { font-size: 11px; fill: #f0c660; }
+    .num { font-size: 11px; font-weight: 700; fill: #0d1117; }
+    @keyframes k1 { 0%, 3.75% { opacity: 0 } 5.94%, 96% { opacity: 1 } 100% { opacity: 0 } } .k1 { animation: k1 16s linear infinite; }
+    @keyframes k2 { 0%, 8.75% { opacity: 0 } 10.94%, 96% { opacity: 1 } 100% { opacity: 0 } } .k2 { animation: k2 16s linear infinite; }
+    @keyframes k3 { 0%, 13.75% { opacity: 0 } 15.94%, 96% { opacity: 1 } 100% { opacity: 0 } } .k3 { animation: k3 16s linear infinite; }
+    @keyframes k4 { 0%, 18.75% { opacity: 0 } 20.94%, 96% { opacity: 1 } 100% { opacity: 0 } } .k4 { animation: k4 16s linear infinite; }
+    @keyframes k5 { 0%, 75.00% { opacity: 0 } 77.19%, 96% { opacity: 1 } 100% { opacity: 0 } } .k5 { animation: k5 16s linear infinite; }
+    @keyframes k6 { 0%, 75.00% { opacity: 0 } 78.12% { opacity: 1 } 81.88% { opacity: 0.15 } 85.62% { opacity: 1 } 90.00%, 100% { opacity: 0 } } .k6 { animation: k6 16s linear infinite; }
+    @keyframes k7 { 0%, 32.50% { opacity: 0 } 34.69%, 96% { opacity: 1 } 100% { opacity: 0 } } .k7 { animation: k7 16s linear infinite; }
+    @keyframes k8 { 0%, 37.50% { opacity: 0 } 39.06%, 43.75% { opacity: 1 } 45.31%, 100% { opacity: 0 } } .k8 { animation: k8 16s linear infinite; }
+    @keyframes k9 { 0%, 32.50% { opacity: 0 } 34.69%, 96% { opacity: 1 } 100% { opacity: 0 } } .k9 { animation: k9 16s linear infinite; }
+    @keyframes k10 { 0%, 38.75% { opacity: 0 } 40.94%, 96% { opacity: 1 } 100% { opacity: 0 } } .k10 { animation: k10 16s linear infinite; }
+    @keyframes k11 { 0%, 41.88% { opacity: 0 } 44.06%, 96% { opacity: 1 } 100% { opacity: 0 } } .k11 { animation: k11 16s linear infinite; }
+    @keyframes k12 { 0%, 45.31% { opacity: 0 } 46.88%, 51.56% { opacity: 1 } 53.12%, 100% { opacity: 0 } } .k12 { animation: k12 16s linear infinite; }
+    @keyframes k13 { 0%, 32.50% { opacity: 0 } 34.69%, 96% { opacity: 1 } 100% { opacity: 0 } } .k13 { animation: k13 16s linear infinite; }
+    @keyframes k14 { 0%, 46.56% { opacity: 0 } 48.75%, 96% { opacity: 1 } 100% { opacity: 0 } } .k14 { animation: k14 16s linear infinite; }
+    @keyframes k15 { 0%, 49.69% { opacity: 0 } 51.88%, 96% { opacity: 1 } 100% { opacity: 0 } } .k15 { animation: k15 16s linear infinite; }
+    @keyframes k16 { 0%, 53.12% { opacity: 0 } 54.69%, 59.38% { opacity: 1 } 60.94%, 100% { opacity: 0 } } .k16 { animation: k16 16s linear infinite; }
+    @keyframes k17 { 0%, 53.12% { opacity: 0 } 55.31%, 96% { opacity: 1 } 100% { opacity: 0 } } .k17 { animation: k17 16s linear infinite; }
+    @keyframes k18 { 0%, 32.50% { opacity: 0 } 34.69%, 96% { opacity: 1 } 100% { opacity: 0 } } .k18 { animation: k18 16s linear infinite; }
+    @keyframes k19 { 0%, 54.37% { opacity: 0 } 56.56%, 96% { opacity: 1 } 100% { opacity: 0 } } .k19 { animation: k19 16s linear infinite; }
+    @keyframes k20 { 0%, 57.50% { opacity: 0 } 59.69%, 96% { opacity: 1 } 100% { opacity: 0 } } .k20 { animation: k20 16s linear infinite; }
+    @keyframes k21 { 0%, 60.94% { opacity: 0 } 62.50%, 67.19% { opacity: 1 } 68.75%, 100% { opacity: 0 } } .k21 { animation: k21 16s linear infinite; }
+    @keyframes k22 { 0%, 60.94% { opacity: 0 } 63.12%, 96% { opacity: 1 } 100% { opacity: 0 } } .k22 { animation: k22 16s linear infinite; }
+    @keyframes k23 { 0%, 32.50% { opacity: 0 } 34.69%, 96% { opacity: 1 } 100% { opacity: 0 } } .k23 { animation: k23 16s linear infinite; }
+    @keyframes k24 { 0%, 62.19% { opacity: 0 } 64.38%, 96% { opacity: 1 } 100% { opacity: 0 } } .k24 { animation: k24 16s linear infinite; }
+    @keyframes k25 { 0%, 65.31% { opacity: 0 } 67.50%, 96% { opacity: 1 } 100% { opacity: 0 } } .k25 { animation: k25 16s linear infinite; }
+    @keyframes k26 { 0%, 26.25% { transform: translateX(0); opacity: 0 } 27.19% { opacity: 1 } 31.56% { opacity: 1 } 32.50%, 100% { transform: translateX(56px); opacity: 0 } } .k26 { animation: k26 16s linear infinite; }
+    @keyframes k27 { 0%, 69.38% { transform: translateX(0); opacity: 0 } 70.31% { opacity: 1 } 74.06% { opacity: 1 } 75.00%, 100% { transform: translateX(-56px); opacity: 0 } } .k27 { animation: k27 16s linear infinite; }
+    @keyframes k28 { 0%, 1.25% { opacity: 0 } 2.81%, 24.69% { opacity: 1 } 26.25%, 100% { opacity: 0 } } .k28 { animation: k28 16s linear infinite; }
+    @keyframes k29 { 0%, 26.25% { opacity: 0 } 27.81%, 34.69% { opacity: 1 } 36.25%, 100% { opacity: 0 } } .k29 { animation: k29 16s linear infinite; }
+    @keyframes k30 { 0%, 36.25% { opacity: 0 } 37.81%, 67.81% { opacity: 1 } 69.38%, 100% { opacity: 0 } } .k30 { animation: k30 16s linear infinite; }
+    @keyframes k31 { 0%, 69.38% { opacity: 0 } 70.94%, 95.94% { opacity: 1 } 97.50%, 100% { opacity: 0 } } .k31 { animation: k31 16s linear infinite; }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+  </style>
+  <rect x="0.5" y="0.5" width="879" height="447" rx="12" fill="#0d1117" stroke="#30363d" stroke-width="1"/>
+  <rect x="16" y="16" width="390" height="340" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="32" y="40" class="h">WHAT THE USER SEES</text>
+  <rect x="232" y="54" width="158" height="28" rx="14" fill="#222a31" stroke="none" stroke-width="1"/><text x="248" y="73" class="t">How do refunds work?</text>
+  <text x="32" y="106" class="n">Policy assistant</text>
+  <g class="k1"><circle cx="37" cy="126" r="2.4" fill="#e6edf3"/><text x="47" y="130" class="t">Refunds are paid within 14 days of approval [1].</text></g>
+  <g class="k2"><circle cx="37" cy="153" r="2.4" fill="#e6edf3"/><text x="47" y="157" class="t">A refund above 1,500 EUR needs a second approver [1].</text></g>
+  <g class="k3"><circle cx="37" cy="180" r="2.4" fill="#e6edf3"/><text x="47" y="184" class="t">Cancelled orders are charged a 250 EUR fee [1].</text></g>
+  <g class="k4"><circle cx="37" cy="207" r="2.4" fill="#e6edf3"/><text x="47" y="211" class="t">A rejected refund gets the status REFUND_BLOCKED [1].</text></g>
+  <g class="k5"><rect x="32" y="222" width="358" height="111" rx="8" fill="#2c2512" stroke="#8a6d20" stroke-width="1"/><path d="M47 229.5 l6.5 11.5 h-13 z" fill="none" stroke="#f0c660" stroke-width="1.4" stroke-linejoin="round"/><path d="M47 233.5 v3.2 M47 238.8 v0.1" stroke="#f0c660" stroke-width="1.4" stroke-linecap="round"/><text x="60" y="240" class="w">Source check: 2 statements to verify.</text><circle cx="49" cy="252.5" r="1.8" fill="#f0c660"/><text x="57" y="256.0" class="w">“Cancelled orders are charged a 250 EUR fee.” —</text><text x="57" y="268.5" class="w">not in the sources: 250; the cited source may</text><text x="57" y="281.0" class="w">not support it</text><circle cx="49" cy="292.5" r="1.8" fill="#f0c660"/><text x="57" y="296.0" class="w">“A rejected refund gets the status REFUND_BLOCKED.”</text><text x="57" y="308.5" class="w">— not in the sources: REFUND_BLOCKED; the cited</text><text x="57" y="321.0" class="w">source may not support it</text></g>
+  <rect class="k6" x="29" y="219" width="364" height="117" rx="10" fill="none" stroke="#60a5fa" stroke-width="2.5" opacity="0"/>
+  <text x="32" y="348" class="n">The reply text is not changed. The model never reads the note.</text>
+  <rect x="474" y="16" width="390" height="340" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <text x="490" y="40" class="h">SOURCE CHECK  ·  A SIDECAR YOU RUN</text>
+  <g class="k7"><rect x="490" y="52" width="358" height="94" rx="8" fill="#0d1117" stroke="#30363d" stroke-width="1"/><text x="504" y="71" class="b">[1]  refund-policy.md</text><text x="504" y="89" class="s">Refunds are paid within 14 days of approval.</text><text x="504" y="105" class="s">A refund above 1,500 EUR needs a second approver.</text><text x="504" y="121" class="s">Cancelled orders are never charged a fee.</text><text x="504" y="137" class="s">A rejected refund gets the status REFUND_REJECTED.</text></g>
+  <text x="490" y="170" class="h">STATEMENT</text><text x="656" y="170" class="h">VALUES FOUND</text><text x="766" y="170" class="h">SUPPORTED</text>
+  <g class="k8" opacity="0"><rect x="484" y="179" width="370" height="25" rx="6" fill="none" stroke="#60a5fa" stroke-width="1.8"/></g>
+  <g class="k9"><text x="494" y="196" class="t">14 days</text></g>
+  <g class="k10"><text x="656" y="196" class="n">none to find</text></g>
+  <g class="k11"><path d="M766 192 l3.5 3.5 l7 -8" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="782" y="196" class="b" style="fill:#3fb950">yes  0.99</text></g>
+  <g class="k12" opacity="0"><rect x="484" y="207" width="370" height="25" rx="6" fill="none" stroke="#60a5fa" stroke-width="1.8"/></g>
+  <g class="k13"><text x="494" y="224" class="t">1,500 EUR</text></g>
+  <g class="k14"><path d="M656 220 l3.5 3.5 l7 -8" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="672" y="224" class="b" style="fill:#3fb950">1,500</text></g>
+  <g class="k15"><path d="M766 220 l3.5 3.5 l7 -8" fill="none" stroke="#3fb950" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="782" y="224" class="b" style="fill:#3fb950">yes  0.99</text></g>
+  <g class="k16" opacity="0"><rect x="484" y="235" width="370" height="25" rx="6" fill="none" stroke="#60a5fa" stroke-width="1.8"/></g>
+  <g class="k17"><rect x="484" y="235" width="370" height="25" rx="6" fill="#2d1a1c" stroke="none" stroke-width="1"/></g>
+  <g class="k18"><text x="494" y="252" class="t">250 EUR fee</text></g>
+  <g class="k19"><path d="M657 243 l8 8 M665 243 l-8 8" fill="none" stroke="#ff7b72" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="672" y="252" class="b" style="fill:#ff7b72">250</text></g>
+  <g class="k20"><path d="M767 243 l8 8 M775 243 l-8 8" fill="none" stroke="#ff7b72" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="782" y="252" class="b" style="fill:#ff7b72">no  0.00</text></g>
+  <g class="k21" opacity="0"><rect x="484" y="263" width="370" height="25" rx="6" fill="none" stroke="#60a5fa" stroke-width="1.8"/></g>
+  <g class="k22"><rect x="484" y="263" width="370" height="25" rx="6" fill="#2d1a1c" stroke="none" stroke-width="1"/></g>
+  <g class="k23"><text x="494" y="280" class="t">REFUND_BLOCKED</text></g>
+  <g class="k24"><path d="M657 271 l8 8 M665 271 l-8 8" fill="none" stroke="#ff7b72" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="672" y="280" class="b" style="fill:#ff7b72">missing</text></g>
+  <g class="k25"><path d="M767 271 l8 8 M775 271 l-8 8" fill="none" stroke="#ff7b72" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/><text x="782" y="280" class="b" style="fill:#ff7b72">no  0.00</text></g>
+  <text x="490" y="318" class="n">Values: plain code. Supported: a model’s Yes or No odds.</text>
+  <text x="490" y="338" class="n">The sidecar’s log has counts and scores, never text.</text>
+  <path d="M410 140 H470 M464 135 L470 140 L464 145" fill="none" stroke="#7d8590" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="440" y="128" class="n" text-anchor="middle">reply +</text><text x="440" y="159" class="n" text-anchor="middle">passages</text>
+  <path d="M470 271 H410 M416 266 L410 271 L416 276" fill="none" stroke="#7d8590" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="440" y="259" class="n" text-anchor="middle">notice</text>
+  <circle class="k26" cx="412" cy="140" r="5" fill="#60a5fa" opacity="0"/>
+  <circle class="k27" cx="468" cy="271" r="5" fill="#60a5fa" opacity="0"/>
+  <rect x="16" y="372" width="206" height="60" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <g class="k28" opacity="0"><rect x="16" y="372" width="206" height="60" rx="10" fill="none" stroke="#60a5fa" stroke-width="2.5"/></g>
+  <circle cx="38" cy="402" r="11" fill="#60a5fa"/><text x="38" y="406" class="num" text-anchor="middle">1</text><text x="56" y="398" class="b">The reply streams</text><text x="56" y="415" class="n">The user reads it at once</text>
+  <rect x="230" y="372" width="206" height="60" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <g class="k29" opacity="0"><rect x="230" y="372" width="206" height="60" rx="10" fill="none" stroke="#60a5fa" stroke-width="2.5"/></g>
+  <circle cx="252" cy="402" r="11" fill="#60a5fa"/><text x="252" y="406" class="num" text-anchor="middle">2</text><text x="270" y="398" class="b">Kera sends the evidence</text><text x="270" y="415" class="n">Only to hooks that ask</text>
+  <rect x="444" y="372" width="206" height="60" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <g class="k30" opacity="0"><rect x="444" y="372" width="206" height="60" rx="10" fill="none" stroke="#60a5fa" stroke-width="2.5"/></g>
+  <circle cx="466" cy="402" r="11" fill="#60a5fa"/><text x="466" y="406" class="num" text-anchor="middle">3</text><text x="484" y="398" class="b">Statements are checked</text><text x="484" y="415" class="n">Against what the model read</text>
+  <rect x="658" y="372" width="206" height="60" rx="10" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <g class="k31" opacity="0"><rect x="658" y="372" width="206" height="60" rx="10" fill="none" stroke="#60a5fa" stroke-width="2.5"/></g>
+  <circle cx="680" cy="402" r="11" fill="#60a5fa"/><text x="680" y="406" class="num" text-anchor="middle">4</text><text x="698" y="398" class="b">A notice is added</text><text x="698" y="415" class="n">Shown in warn mode only</text>
+</svg>

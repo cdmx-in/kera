@@ -50,7 +50,8 @@ type exec struct {
 	system      []string // system prompt sections, in order
 	data        string   // retrieved passages as a reference message before the newest user turn (rag.placement = data); never stored
 	features    map[string]bool
-	cites       cites // citation numbers of the run (cite.go)
+	cites       cites        // citation numbers of the run (cite.go)
+	evidence    *evidenceLog // what the model answers from, for outlet hooks that ask (evidence.go); nil = not collected
 
 	providerTools  []json.RawMessage
 	disableServers bool
@@ -339,6 +340,9 @@ func (e *Engine) process(ctx context.Context, x *exec) error {
 		x.turns = append([]turn{{msg: provider.Message{Role: "user", Content: p}}}, x.turns...)
 	}
 	if ck == nil {
+		if e.collectsEvidence(ctx, x) { // before the context is built, which adds the first passages
+			x.evidence = &evidenceLog{}
+		}
 		if err := e.runHooks(ctx, x, "inlet"); err != nil {
 			return err
 		}

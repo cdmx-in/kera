@@ -36,6 +36,7 @@ type checkpoint struct {
 	Open     *openRound  `json:"open,omitempty"` // set from a model response until each of its calls has a result
 
 	Cites          map[string]int    `json:"cites,omitempty"`
+	Evidence       *evidenceLog      `json:"evidence,omitempty"`
 	FileIDs        []string          `json:"file_ids,omitempty"`
 	Collections    []string          `json:"collections,omitempty"`
 	Features       map[string]bool   `json:"features"`
@@ -153,7 +154,7 @@ func checkpointOf(x *exec, msgs []provider.Message, b *runBudget, round int, ope
 	spilled := maps.Clone(b.spilled)
 	b.mu.Unlock()
 	return &checkpoint{Version: checkpointVersion, Messages: ckMessages(msgs), Base: b.base, Round: round, Open: open,
-		Cites: x.cites.all(), FileIDs: x.readableFiles(), Collections: x.collections, Features: x.features, Params: x.params,
+		Cites: x.cites.all(), Evidence: x.evidence.clone(), FileIDs: x.readableFiles(), Collections: x.collections, Features: x.features, Params: x.params,
 		ProviderTools: x.providerTools, DisableServers: x.disableServers, DisabledNames: slices.Sorted(maps.Keys(x.disabledNames)),
 		Spilled: spilled, Usage: usage, ElapsedMs: time.Since(x.started).Milliseconds(), Local: x.m.Local}
 }
@@ -161,6 +162,7 @@ func checkpointOf(x *exec, msgs []provider.Message, b *runBudget, round int, ope
 // restore puts the checkpoint's state back into the run's working state (the messages go to the loop).
 func (c *checkpoint) restore(x *exec) {
 	x.cites.restore(c.Cites)
+	x.evidence = c.Evidence
 	x.fileIDs, x.collections = c.FileIDs, c.Collections
 	x.features, x.params = c.Features, c.Params
 	if x.features == nil {

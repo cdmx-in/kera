@@ -72,6 +72,7 @@ The guard wraps every call to a model, so "Guardrails in" runs again in each rou
 - You send a message from the web app or the API. Kera finds the assistant (the model preset) you chose and saves your message and an empty reply.
 - The run is detached from your browser. Closing the tab does not stop it.
 - Hook servers, if you have any, can change the message first (inlet hooks) and the reply last (outlet hooks).
+- An outlet hook with "evidence": true in its config is also sent the passages and tool results the model read, so it can check the reply against them.
 
 Hook servers are set in Settings > Hook servers.
 

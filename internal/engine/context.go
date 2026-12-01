@@ -288,6 +288,7 @@ func (e *Engine) knowledge(ctx context.Context, x *exec) error {
 	}
 	var srcs []Source
 	for _, d := range docs {
+		x.evidence.add(Evidence{Cite: d.num, Name: d.name, Text: d.text})
 		srcs = append(srcs, Source{ID: strconv.Itoa(d.num), Name: d.name, FileID: d.fileID, Page: d.page,
 			Snippet: clip(strings.TrimSpace(d.text), 300), Score: d.score})
 	}

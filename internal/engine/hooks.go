@@ -127,6 +127,9 @@ func (e *Engine) envelope(x *exec, h hookServer, event string) map[string]any {
 		env["message"] = map[string]any{"id": run.MessageID, "content": run.state.Text(),
 			"parts": json.RawMessage(mustMarshal(run.state.Parts, "[]"))}
 		run.mu.Unlock()
+		if h.wantsEvidence() {
+			env["evidence"], env["evidence_complete"] = x.evidence.list()
+		}
 	}
 	return env
 }

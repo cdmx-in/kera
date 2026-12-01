@@ -972,6 +972,9 @@ func (e *Engine) runTool(ctx context.Context, x *exec, table map[string]toolEntr
 	if capped {
 		shown = cutResult(shown, b.callChars)
 	}
+	if !res.IsError {
+		x.evidence.add(Evidence{Name: c.Name, Text: shown})
+	}
 	x.run.trace.add(traceStep{Kind: stepTool, Name: c.Name, Round: round, Started: started, Duration: time.Since(started),
 		Detail: map[string]any{"server": entry.server, "args_chars": len(c.Arguments), "result_chars": utf8.RuneCountInString(res.Content),
 			"is_error": res.IsError, "truncated": res.Truncated || capped, "files": len(res.Files), "images": len(res.Images), "known": ok,

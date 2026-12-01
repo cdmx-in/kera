@@ -13,7 +13,7 @@ One Go binary and Postgres. Ollama or any OpenAI-compatible model, knowledge sea
 [![Postgres](docs/images/badge-postgres.svg)](https://github.com/pgvector/pgvector)
 [![Docker image](docs/images/badge-docker.svg)](https://github.com/cdmx-in/kera/pkgs/container/kera)
 
-[🚀 Quick start](#quick-start) · [💡 Why Kera](#why-kera) · [⚖️ Comparison](docs/comparison.md) · [✨ Features](#features) · [📸 Screenshots](#screenshots) · [🧩 Architecture](#architecture) · [🔎 How it answers](#how-it-answers) · [📚 Docs](docs/README.md) · [💬 Discussions](https://github.com/cdmx-in/kera/discussions)
+[🚀 Quick start](#quick-start) · [💡 Why Kera](#why-kera) · [⚖️ Comparison](docs/comparison.md) · [✨ Features](#features) · [📸 Screenshots](#screenshots) · [🧩 Architecture](#architecture) · [🔎 How it answers](#how-it-answers) · [🔍 Source check](#source-check) · [📚 Docs](docs/README.md) · [💬 Discussions](https://github.com/cdmx-in/kera/discussions)
 
 </div>
 
@@ -34,7 +34,7 @@ Restart the server in the middle of a task and the task carries on from where it
 - **No blind repeats.** A clean stop first gives open tool calls up to 20 seconds to finish. If a call was still in flight: one that only reads is made again; one that may have changed something is not repeated, and the assistant is told the outcome is unknown.
 - **Questions survive restarts.** When the assistant asks you something in a saved chat, the question waits in the database, with nothing held in memory.
 
-Durable runs are in v1.3.0 and later.
+Durable runs are in v1.4.0 and later.
 
 <p align="center">
   <img src="docs/images/durable-restart.gif" alt="Animated recording: a Cowork task is creating a release ticket when the Kera server gets a stop signal. The open call finishes, the server exits and the page says Kera is temporarily unavailable. After the server starts again the task goes on, checks the build, posts an announcement and finishes. The tool server's count stays at one ticket and one announcement." width="860">
@@ -66,7 +66,7 @@ What the quick start gives you, and what needs another service:
 | Chat with Ollama or any OpenAI-compatible model, Markdown, citations, folders, temporary chats | Reranking: the [rerank sidecar](sidecars/rerank/README.md) |
 | Knowledge from PDF, DOCX, PPTX, ODT, text, HTML and spreadsheet files, OCR of scanned pages (English; more languages are an image rebuild), hybrid search, groups and access grants, guardrails, config as code | Code interpreter: a Jupyter server you run, set in `code_interpreter.url` |
 | Web search (DuckDuckGo by default; SearXNG with `./init.sh searxng`, or Brave, in settings), OpenAPI and MCP tool servers, pipelines, directory sync | Cowork tasks that drive a desktop: the [desktop sidecar](sidecars/desktop/README.md). Scheduled Cowork tasks are on for admins and off for other users until you turn on `features.cowork_schedule` |
-| Spend per user with `./init.sh litellm` | |
+| Spend per user with `./init.sh litellm` | A source check under replies: the [grounding sidecar](sidecars/grounding/README.md) |
 
 From source (Go 1.26, Node 24, pnpm):
 
@@ -105,6 +105,7 @@ How it differs from Open WebUI, LibreChat, AnythingLLM and Onyx, row by row and 
 - ♻️ **Durable runs.** A reply in a saved chat or a Cowork task goes on after a restart or a crash, and a question the assistant asked stays open. On by default (`runs.resume`); see [docs/durable-runs.md](docs/durable-runs.md).
 - 🧠 **Memory.** Automatic memory capture, which users manage in Settings.
 - 🛡️ **Guardrails.** Personal-data redaction or blocking, prompt-injection and blocklist checks, and optional moderation on every model call, with an audit trail (see below).
+- 🔍 **Source check (optional).** A sidecar compares a reply with the passages and tool results the model read, and lists under the reply the statements to verify ([Source check](#source-check)).
 - 🧾 **Audit log.** Who did what and when: sign-ins, admin changes, stored secrets, pipelines and sharing, one plain sentence per event under Admin > Audit, with filters, a CSV export and a retention setting. Names of what changed are kept, values never are (see [docs/audit.md](docs/audit.md)).
 - 🔗 **Integrations.** Scheduled directory sync from Google Workspace: users come in, departments become groups, and suspended or deleted users are disabled (see [docs/integrations.md](docs/integrations.md)).
 - 🔄 **Pipelines.** Keep a knowledge collection in sync with a source on a schedule, from your own script or with one command. A flow view shows each run step by step, with its logs and errors (see [docs/pipelines.md](docs/pipelines.md)). Or let Kera run the script too: the Compose stack includes a runner, so a timetable, a notebook editor and checks work with no setup ([docs/kera-run-pipelines.md](docs/kera-run-pipelines.md)).
@@ -263,6 +264,46 @@ A run in a saved chat also outlives the server process. It saves checkpoints in 
   </picture>
 </p>
 
+<a id="source-check"></a>
+## 🔍 Source check
+
+A citation shows where a model says a statement comes from, not that the source says it. The optional source check compares the finished reply with **what the model actually read**: the knowledge passages and the tool results of that run. It is off until you set it up.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/source-check-dark.svg">
+    <img src="docs/images/source-check-light.svg" alt="Animation of the source check in four steps. A reply with four statements citing one source streams in. Kera sends the reply and the passages to a sidecar, which checks each statement: the ones about 14 days and 1,500 EUR pass, and the ones about a 250 EUR fee and a status code that is not in the source fail. A note under the reply then quotes those two statements and says why; the reply text is not changed" width="880">
+  </picture>
+</p>
+
+**Where you see it.** In `warn` mode a note appears directly under the reply. It quotes each statement to verify, up to five, with the reason. This is Kera with an invented policy and a scripted reply that has two wrong statements; the check itself ran on a local model:
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/source-check-ui-dark.png">
+    <img src="docs/images/source-check-ui-light.png" alt="A Kera chat: a reply with four cited statements about refunds, and under it an amber note: Source check, 2 statements to verify. It quotes the statement about a 250 EUR fee and the one about the status REFUND_BLOCKED, each with the value that is not in the sources and the words the cited source may not support it" width="880">
+  </picture>
+</p>
+
+| Check | What it catches | Needs |
+|---|---|---|
+| **Exact values** | a number (three or more digits), code or id in the reply that is neither in the sources nor in what the user wrote | nothing: plain code |
+| **Support** | a statement that its cited passage does not back up | an OpenAI-compatible model that returns `logprobs` |
+
+**Set it up**
+
+1. Run the [grounding sidecar](sidecars/grounding/README.md#run-it). It starts in `log` mode: users see nothing, and each reply adds one line of counts and scores to its log.
+2. Add it as a hook server for one assistant, with the event `outlet` and the config `{"evidence": true}` ([how](sidecars/grounding/README.md#connect-kera)).
+3. See whether it is right. The log shows how often it flags, not whether a flag is correct. For that, copy the assistant for testing, connect the copy to a second sidecar with `GROUNDING_MODE=warn`, ask it your own questions and compare each note with the sources. Switch the real assistant to `warn` only when the notes hold up.
+
+**Know before you turn it on**
+
+- The **support check reads only statements that cite `[n]`**. An assistant that answers without such citations gets only the exact-value check. That can catch a made-up code, or a made-up number of three or more digits, but not a real value attached to the wrong thing.
+- It **flags, it does not block**. The reply has already streamed when the check runs, and its text is never rewritten. The run stays open until the check returns or the hook times out.
+- A support model that **shares a GPU** with your chat model waits its turn. On a busy server, statements can run out of time and be reported as not checked.
+- It can be **wrong both ways**, and its score threshold is not calibrated. No note does not mean a reply is verified. [What gets it wrong](sidecars/grounding/README.md#what-gets-it-wrong).
+- The sidecar and its model get the source text **before guardrail redaction** ([privacy](sidecars/grounding/README.md#privacy)).
+
 <a id="configuration"></a>
 ## ⚙️ Configuration
 
@@ -331,7 +372,7 @@ Found a gap that is not listed here? [Open an issue](https://github.com/cdmx-in/
 | `cmd/kera` | the binary: `serve`, `db`, `apply`, `export`, `user`, `pipeline`, `health`, ... |
 | `internal/` | server packages, one per feature |
 | `web/` | React + Vite app, embedded into the binary |
-| `sidecars/` | helper services: document extraction (in the Compose stack), reranking, Cowork desktop |
+| `sidecars/` | helper services: document extraction (in the Compose stack), reranking, Cowork desktop, source check |
 | `deploy/` | Docker Compose example, with opt-in Ollama and LiteLLM profiles |
 | `docs/` | documentation |
 
