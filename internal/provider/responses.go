@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"maps"
 	"net/http"
 	"strings"
 )
@@ -55,6 +56,19 @@ func (o *responses) payload(req Request) map[string]any {
 	}
 	if len(tools) > 0 {
 		body["tools"] = tools
+		if c := req.ToolChoice; c != nil {
+			body["tool_choice"] = c.Mode
+			if c.Mode == "function" {
+				body["tool_choice"] = map[string]any{"type": "function", "name": c.Name}
+			}
+		}
+	}
+	// the Responses API takes the json_schema fields next to type, under text.format
+	if kind, spec := JSONFormat(req.Params); kind != "" {
+		format := map[string]any{}
+		maps.Copy(format, spec)
+		format["type"] = kind
+		body["text"] = map[string]any{"format": format}
 	}
 	pick(req.Params, body, []string{"temperature", "top_p", "max_tokens"}, map[string]string{"max_tokens": "max_output_tokens"})
 	if e, ok := req.Params["reasoning_effort"]; ok && e != nil {

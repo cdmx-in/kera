@@ -13,7 +13,7 @@ import (
 // openAI speaks OpenAI chat-completions (also LiteLLM, vLLM, llama.cpp ...).
 type openAI struct{ conn }
 
-var openAIParams = []string{"temperature", "top_p", "max_tokens", "seed", "stop", "reasoning_effort", "frequency_penalty", "presence_penalty"}
+var openAIParams = []string{"temperature", "top_p", "max_tokens", "seed", "stop", "reasoning_effort", "frequency_penalty", "presence_penalty", "response_format"}
 
 func (o *openAI) payload(req Request) map[string]any {
 	msgs := make([]map[string]any, 0, len(req.Messages))
@@ -49,6 +49,12 @@ func (o *openAI) payload(req Request) map[string]any {
 		"stream_options": map[string]any{"include_usage": true}}
 	if len(req.Tools) > 0 {
 		body["tools"] = functionTools(req.Tools)
+		if c := req.ToolChoice; c != nil {
+			body["tool_choice"] = c.Mode
+			if c.Mode == "function" {
+				body["tool_choice"] = map[string]any{"type": "function", "function": map[string]any{"name": c.Name}}
+			}
+		}
 	}
 	pick(req.Params, body, openAIParams, nil)
 	return body

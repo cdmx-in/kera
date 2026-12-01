@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/cdmx-in/kera/internal/api"
@@ -27,7 +28,8 @@ type Request struct {
 	Tools        []WireTool      `json:"tools"` // passthrough: the caller runs these
 	Temporary    bool            `json:"temporary"`
 
-	Params map[string]any `json:"-"` // generation options from the body
+	Params     map[string]any       `json:"-"` // generation options from the body
+	ToolChoice *provider.ToolChoice `json:"-"` // for the caller's own Tools only
 
 	// In-process only (never decoded from HTTP). Unattended: nobody is watching
 	// (a scheduled run), so questions are refused at once and a requested tool
@@ -91,7 +93,7 @@ type WireTool struct {
 // paramKeys are the body keys copied into provider params (request values
 // win over the preset's).
 var paramKeys = []string{"temperature", "top_p", "max_tokens", "seed", "stop", "reasoning_effort",
-	"frequency_penalty", "presence_penalty", "num_ctx", "think", "keep_alive", "top_k", "min_p", "repeat_penalty"}
+	"frequency_penalty", "presence_penalty", "response_format", "num_ctx", "think", "keep_alive", "top_k", "min_p", "repeat_penalty"}
 
 func decodeRequest(r *http.Request) (*Request, error) {
 	body, err := io.ReadAll(http.MaxBytesReader(nil, r.Body, 64<<20))
@@ -123,7 +125,67 @@ func decodeRequest(r *http.Request) (*Request, error) {
 	if req.Model == "" {
 		return nil, api.Errf(http.StatusBadRequest, "model_required", "model is required")
 	}
+	if err := checkResponseFormat(req.Params["response_format"]); err != nil {
+		return nil, err
+	}
+	if req.ToolChoice, err = toolChoice(all["tool_choice"], req.Tools); err != nil {
+		return nil, err
+	}
 	return &req, nil
+}
+
+// checkResponseFormat refuses a response_format that would otherwise be dropped on the way to the model.
+func checkResponseFormat(v any) error {
+	if v == nil {
+		return nil
+	}
+	f, _ := v.(map[string]any)
+	switch f["type"] {
+	case "text", "json_object":
+		return nil
+	case "json_schema":
+		spec, _ := f["json_schema"].(map[string]any)
+		name, _ := spec["name"].(string)
+		if _, ok := spec["schema"].(map[string]any); ok && name != "" {
+			return nil
+		}
+		return api.FieldErr("response_format", "bad_response_format", "response_format.json_schema needs a name and a schema object")
+	}
+	return api.FieldErr("response_format", "bad_response_format", `response_format.type must be "text", "json_object" or "json_schema"`)
+}
+
+// toolChoice decodes tool_choice. As in the OpenAI API it is about the tools the caller sends: without them only
+// "auto" passes, because "required" on Kera's own tool loop would force a call in every round.
+func toolChoice(v any, own []WireTool) (*provider.ToolChoice, error) {
+	bad := func(msg string) (*provider.ToolChoice, error) {
+		return nil, api.FieldErr("tool_choice", "bad_tool_choice", msg)
+	}
+	var c provider.ToolChoice
+	switch t := v.(type) {
+	case nil:
+		return nil, nil
+	case string:
+		if t != "auto" && t != "none" && t != "required" {
+			return bad(`tool_choice must be "auto", "none", "required" or a function`)
+		}
+		c.Mode = t
+	case map[string]any:
+		fn, _ := t["function"].(map[string]any)
+		c.Mode = "function"
+		c.Name, _ = fn["name"].(string)
+		if t["type"] != "function" || !slices.ContainsFunc(clientTools(own), func(o provider.Tool) bool { return o.Name == c.Name }) {
+			return bad(`tool_choice must name a function in "tools": {"type":"function","function":{"name":"..."}}`)
+		}
+	default:
+		return bad(`tool_choice must be "auto", "none", "required" or a function`)
+	}
+	if len(clientTools(own)) == 0 {
+		if c.Mode == "auto" {
+			return nil, nil
+		}
+		return bad(`tool_choice needs "tools" in the same request; to run an assistant without its tool servers send "tool_ids": []`)
+	}
+	return &c, nil
 }
 
 // contentOf splits OpenAI content (a string or a list of text / image_url

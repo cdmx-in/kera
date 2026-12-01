@@ -79,6 +79,9 @@ func (e *Engine) Start(ctx context.Context, u *auth.User, req *Request) (*Run, e
 	if m.Kind != "" {
 		return nil, models.ErrNotChat
 	}
+	if c := req.ToolChoice; c != nil && m.Connection.Kind == provider.KindOllama && (c.Mode == "required" || c.Mode == "function") {
+		return nil, api.FieldErr("tool_choice", "bad_tool_choice", `Ollama models cannot be forced to call a tool; use "auto" or "none", or another model`)
+	}
 	x := &exec{u: u, m: m, req: req, interactive: req.StreamFormat == "events", started: time.Now(),
 		disabledNames: map[string]bool{}}
 	isTemp := req.Temporary || strings.HasPrefix(req.ChatID, "temp:")
@@ -347,6 +350,9 @@ func (e *Engine) process(ctx context.Context, x *exec) error {
 	}
 	table, specs, err := e.assembleTools(ctx, x)
 	if err != nil {
+		return err
+	}
+	if table, specs, err = jsonTools(x, table, specs); err != nil {
 		return err
 	}
 	if len(x.withheld) > 0 && ck == nil { // the first line of the answer, so the reader of a test sees what was left out

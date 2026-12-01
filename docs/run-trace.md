@@ -15,7 +15,7 @@ A step records:
 | retrieval | collections searched, whole documents added, passages found, the top scores, whether the search was reranked |
 | compaction | turns summarised, estimated tokens before and after. Context management adds steps of this kind inside a run: `clear`, `truncate`, `summarise_run`, `spill`, `overflow_suspected`, `too_large` and `overflow_retry` (see [context-management.md](context-management.md)) |
 
-Model calls that were retried, and the closing report at the tool-round cap (stop reason `round_cap`), are recorded as their own model steps; see [context-management.md](context-management.md).
+Model calls that were retried, and the closing report at the tool-round cap (stop reason `round_cap`, or `repeat_stop` when a refused call kept repeating; a step cut by Stop has the error `cancelled`, which does not mark the run failed), are recorded as their own model steps; see [context-management.md](context-management.md).
 
 A failed model call stores a short code (`provider_error`, `timeout`, `cancelled`...) and the HTTP status, never the server's message.
 

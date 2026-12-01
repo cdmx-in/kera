@@ -50,7 +50,7 @@ func (h *handler) traceRuns(w http.ResponseWriter, r *http.Request) {
 		count(*) FILTER (WHERE s.kind = 'model')::int, count(*) FILTER (WHERE s.kind = 'tool')::int,
 		count(*) FILTER (WHERE s.kind = 'tool' AND s.detail->>'is_error' = 'true')::int,
 		COALESCE(sum(s.prompt_tokens), 0)::bigint, COALESCE(sum(s.cached_tokens), 0)::bigint, COALESCE(sum(s.completion_tokens), 0)::bigint,
-		bool_or(s.error <> '')
+		bool_or(s.error NOT IN ('', 'cancelled'))
 		FROM run_step s LEFT JOIN "user" u ON u.id = s.user_id WHERE s.started_at >= $1
 		GROUP BY s.run_id, s.message_id, s.user_id, u.name, u.email, s.model_id ORDER BY min(s.started_at) DESC LIMIT $2`, since, limit)
 	if err != nil {

@@ -89,7 +89,7 @@ func intp(n int) *int { return &n }
 type modelTrace struct {
 	attempt int
 	retry   bool
-	final   bool
+	stop    string // the closing call: why the run stops ("round_cap" or "repeat_stop")
 }
 
 // traceModel records one model call (one try of it). a.use is what the server reported (nil when it reported nothing).
@@ -122,9 +122,9 @@ func (x *exec) traceModel(round int, req provider.Request, started time.Time, a 
 	if mt.retry {
 		s.Detail["will_retry"] = true
 	}
-	if mt.final { // the stop reason of the run is the cap, not what the model said about this call
+	if mt.stop != "" { // the run's stop reason is why this is the closing call, not what the model said about it
 		s.Detail["final_report"], s.Detail["provider_finish"] = true, finish
-		s.Finish = "round_cap"
+		s.Finish = mt.stop
 	}
 	if err != nil {
 		s.Err = traceError(err, s.Detail)
@@ -134,7 +134,7 @@ func (x *exec) traceModel(round int, req provider.Request, started time.Time, a 
 
 // traceError is the short code of err; an HTTP status goes to detail. Never the message: it can echo a request.
 func traceError(err error, detail map[string]any) string {
-	if errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) || errors.Is(err, errCancelled) {
 		return "cancelled"
 	}
 	var he *provider.HTTPError

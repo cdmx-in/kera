@@ -71,15 +71,36 @@ type Tool struct {
 	Parameters  json.RawMessage `json:"parameters"`
 }
 
+// ToolChoice says how the model must use Request.Tools. Mode is "auto",
+// "none", "required" or "function" (call the tool called Name).
+type ToolChoice struct{ Mode, Name string }
+
+// JSONFormat reads params["response_format"] (the OpenAI shape). kind is
+// "json_object" or "json_schema" when it asks for JSON, else ""; spec is the
+// json_schema object ({name, schema, strict, description}).
+func JSONFormat(params map[string]any) (kind string, spec map[string]any) {
+	f, _ := params["response_format"].(map[string]any)
+	switch f["type"] {
+	case "json_object":
+		return "json_object", nil
+	case "json_schema":
+		if spec, _ = f["json_schema"].(map[string]any); spec["schema"] != nil {
+			return "json_schema", spec
+		}
+	}
+	return "", nil
+}
+
 // Request is one chat call. Params holds generation options (temperature,
 // top_p, max_tokens, seed, stop, num_ctx, think, reasoning_effort,
-// keep_alive); each protocol takes the ones it understands and ignores the
-// rest. ProviderTools are passed verbatim (Responses API only, e.g.
+// keep_alive, response_format); each protocol takes the ones it understands
+// and ignores the rest. ProviderTools are passed verbatim (Responses API only, e.g.
 // {"type":"web_search"}). Headers are added to the HTTP request.
 type Request struct {
 	Model         string
 	Messages      []Message
 	Tools         []Tool
+	ToolChoice    *ToolChoice // nil: the server's default; sent only with Tools
 	Params        map[string]any
 	ProviderTools []json.RawMessage
 	Headers       http.Header

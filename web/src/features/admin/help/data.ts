@@ -232,7 +232,7 @@ export const FLOW: Box[] = [
     what: [
       'Tools are built-in sets (web, knowledge, files, memory, code), tool servers (OpenAPI or MCP, the Model Context Protocol) and skills. A skill adds only its name and description to the prompt; its text loads when the model asks.',
       'The calls of one round run together, at most 4 at once, only when there are several and all belong to the web, knowledge or files sets. Any other tool makes the round run one call after another. Results keep the order of the calls.',
-      'The same tool with the same arguments three times in a row is not run the third time. The model is told to try something else.',
+      'The same tool with the same arguments three times in a row is not run the third time. The model is told to try something else. After three refusals in a row it gets one last call without tools and has to answer.',
       'A tool server cuts a result at its size cap and says so in the result.',
     ],
     keys: ['chat.parallel_tools', 'chat.repeat_limit', 'tools.max_result_chars', 'web.search.max_calls_per_turn', 'web.fetch.max_calls_per_turn', 'cowork.web.max_searches', 'cowork.web.max_fetches'],
@@ -266,7 +266,7 @@ export const FLOW: Box[] = [
       'Passages are numbered once per run. The same passage keeps its number in the prompt and in later searches, so [3] means one passage everywhere. The web app turns [n] into a link to the sources list.',
     ],
     keys: ['chat.max_tool_iterations', 'cowork.max_tool_iterations'],
-    look: ['Admin > Traces, last model step: stop reason stop, or round_cap when the cap was reached.'],
+    look: ['Admin > Traces, last model step: stop reason stop, round_cap when the cap was reached, or repeat_stop when the same call kept repeating.'],
     doc: 'context',
   },
   {
@@ -533,7 +533,7 @@ export const LOOP: Box[] = [
     what: [
       'The calls the model asked for are run. Up to 4 read-only calls (web, knowledge, files) run at once. Others run one after another.',
       'An unknown tool name or a failed tool comes back to the model as an error text, so the model can try again or change course.',
-      'The repeat guard refuses the third identical call in a row.',
+      'The repeat guard refuses the third identical call in a row. After three refusals in a row the run makes its closing call, without tools.',
     ],
     keys: ['chat.parallel_tools', 'chat.repeat_limit'],
     look: ['Tool steps with is_error or repeat_refused in Admin > Traces.'],
@@ -689,7 +689,7 @@ export const TUNING: Symptom[] = [
   },
   {
     symptom: 'A long task stalls, loops or stops early',
-    look: 'Admin > Traces: number of rounds, a last model step with stop reason round_cap, tool steps with repeat_refused, and model steps that were retried.',
+    look: 'Admin > Traces: number of rounds, a last model step with stop reason round_cap or repeat_stop, tool steps with repeat_refused, and model steps that were retried.',
     keys: ['chat.max_tool_iterations', 'cowork.max_tool_iterations', 'chat.repeat_limit', 'chat.model_retries', 'chat.context.compact', 'chat.context.keep_rounds'],
     measure: 'How many runs end at the cap and how many calls were retried (docs/context-management.md).',
   },

@@ -90,7 +90,7 @@ export function stepChips(s: TraceStep): { text: string; tone: Tone }[] {
   } else {
     add(`${compact(n(d.tokens_before))} to ${compact(n(d.tokens_after))} tokens`)
   }
-  if (s.error) add(s.error.replace(/_/g, ' '), 'red')
+  if (s.error) add(s.error.replace(/_/g, ' '), s.error === 'cancelled' ? 'amber' : 'red')
   if (d.http_status) add(`HTTP ${n(d.http_status)}`, 'red')
   return out
 }

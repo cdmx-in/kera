@@ -203,7 +203,7 @@ Read: [Context management inside a run](context-management.md)
 
 - Tools are built-in sets (web, knowledge, files, memory, code), tool servers (OpenAPI or MCP, the Model Context Protocol) and skills. A skill adds only its name and description to the prompt; its text loads when the model asks.
 - The calls of one round run together, at most 4 at once, only when there are several and all belong to the web, knowledge or files sets. Any other tool makes the round run one call after another. Results keep the order of the calls.
-- The same tool with the same arguments three times in a row is not run the third time. The model is told to try something else.
+- The same tool with the same arguments three times in a row is not run the third time. The model is told to try something else. After three refusals in a row it gets one last call without tools and has to answer.
 - A tool server cuts a result at its size cap and says so in the result.
 
 | Setting | Default | Where |
@@ -262,7 +262,7 @@ Read: [Context management inside a run](context-management.md)
 
 When it misbehaves:
 
-- Admin > Traces, last model step: stop reason stop, or round_cap when the cap was reached.
+- Admin > Traces, last model step: stop reason stop, round_cap when the cap was reached, or repeat_stop when the same call kept repeating.
 
 Read: [Context management inside a run](context-management.md)
 
@@ -586,7 +586,7 @@ Read: [Context management inside a run](context-management.md)
 
 - The calls the model asked for are run. Up to 4 read-only calls (web, knowledge, files) run at once. Others run one after another.
 - An unknown tool name or a failed tool comes back to the model as an error text, so the model can try again or change course.
-- The repeat guard refuses the third identical call in a row.
+- The repeat guard refuses the third identical call in a row. After three refusals in a row the run makes its closing call, without tools.
 
 | Setting | Default | Where |
 |---|---|---|
@@ -714,7 +714,7 @@ Start from the symptom. Look at the trace first, change one setting, and compare
 | The answer invents a code, a name or a number | Admin > Traces: a retrieval step with 0 passages is a warning. Check the assistant’s knowledge mode and whether the passage is in the sources list at all. | `rag.hybrid.bm25_weight`, `rag.hybrid.head_weight`, `rag.template`, `rag.reranker.url` | Ask the same questions before and after the change. Differences smaller than the spread between two identical runs are noise (docs/retrieval.md). |
 | It is slow | Admin > Traces waterfall: which step is long. A reranker, many rounds, a slow tool or retries each look different. | `rag.top_k`, `rag.neighbors`, `chat.parallel_tools`, `chat.model_retries`, `chat.max_tool_iterations` | Run time and the time of each step in the trace. Compare runs of similar questions. |
 | The prompt is too big, or the model forgets the start | Admin > Traces: prompt tokens per round, steps named clear, summarise_run and overflow_suspected, and the tools offered. | `chat.context.window_local`, `chat.context.clear_at`, `tools.spill_chars`, `rag.top_k_rerank`, `rag.passage_max_chars`, `tools.max_result_chars` | Largest prompt per round before and after a change; how often a run needed clearing (docs/context-management.md). |
-| A long task stalls, loops or stops early | Admin > Traces: number of rounds, a last model step with stop reason round_cap, tool steps with repeat_refused, and model steps that were retried. | `chat.max_tool_iterations`, `cowork.max_tool_iterations`, `chat.repeat_limit`, `chat.model_retries`, `chat.context.compact`, `chat.context.keep_rounds` | How many runs end at the cap and how many calls were retried (docs/context-management.md). |
+| A long task stalls, loops or stops early | Admin > Traces: number of rounds, a last model step with stop reason round_cap or repeat_stop, tool steps with repeat_refused, and model steps that were retried. | `chat.max_tool_iterations`, `cowork.max_tool_iterations`, `chat.repeat_limit`, `chat.model_retries`, `chat.context.compact`, `chat.context.keep_rounds` | How many runs end at the cap and how many calls were retried (docs/context-management.md). |
 | Follow-up turns cost as much as the first | Admin > Traces: the cached share of the prompt on later turns. Providers cache the start of a prompt, and passages inside the system prompt change it. | `rag.placement` | Cached share of follow-up turns under each placement, and the quality of answers on your own questions (docs/run-trace.md). |
 
 This repository has no built-in evaluation screen. The way to measure a retrieval change on your own questions is in [retrieval.md](retrieval.md#checking-a-change-on-your-own-questions), and the questions to ask of the trace are in [context-management.md](context-management.md#what-the-trace-shows).

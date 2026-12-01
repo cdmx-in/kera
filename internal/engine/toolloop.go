@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/cdmx-in/kera/internal/api"
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/files"
 	"github.com/cdmx-in/kera/internal/models"
@@ -227,6 +228,44 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 	return table, specs, nil
 }
 
+// jsonOnOllama reports a run that must answer in JSON on Ollama, whose format setting stops the model calling tools
+// without saying so: asked about something only a tool knows, it makes the answer up.
+func jsonOnOllama(x *exec) bool {
+	kind, _ := provider.JSONFormat(x.params)
+	return kind != "" && x.m.Connection.Kind == provider.KindOllama
+}
+
+// jsonTools takes the tools out of such a run. It refuses the run instead when the answer would depend on them: the
+// caller's own tools, a tool server, web search or code execution.
+// ponytail: no tools-then-JSON in one run; if local assistants need it, run the tool rounds without format and ask
+// once more with it.
+func jsonTools(x *exec, table map[string]toolEntry, specs []provider.Tool) (map[string]toolEntry, []provider.Tool, error) {
+	if !jsonOnOllama(x) {
+		return table, specs, nil
+	}
+	refuse := func(msg string) (map[string]toolEntry, []provider.Tool, error) {
+		return nil, nil, api.Errf(http.StatusBadRequest, "unsupported_response_format",
+			"Ollama models cannot call tools while response_format asks for JSON. "+msg)
+	}
+	if len(x.req.Tools) > 0 {
+		if c := x.req.ToolChoice; c != nil && c.Mode == "none" {
+			return table, specs, nil // the provider offers no tools
+		}
+		return refuse(`Send "tool_choice": "none" for the JSON answer, or use another model.`)
+	}
+	var need []string
+	for name, t := range table {
+		if t.server != "" || t.provider.ID() == "builtin:web" || t.provider.ID() == "builtin:code" {
+			need = append(need, name)
+		}
+	}
+	if len(need) > 0 {
+		slices.Sort(need)
+		return refuse(`This run has tools (` + clip(strings.Join(need, ", "), 200) + `). Send "tool_ids": [] and "features": {} to answer without them, or use another model.`)
+	}
+	return nil, nil, nil
+}
+
 // UsableServers returns those of toolIDs ("server:<id>" or bare ids; built-in
 // ids are ignored) that would join a run of model for u right now, so a saved
 // task keeps only what works today. It errors when u may not use the model.
@@ -327,25 +366,34 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 			if msgs, err = e.fit(ctx, x, b, msgs, round); err != nil {
 				return err
 			}
-			final := !passthrough && round >= maxIter
-			if final { // the cap: one last call without tools that asks for the report
-				x.run.status(StatusEvent{ID: "limit", Action: "tool_call", Description: fmt.Sprintf("Stopped after %d tool rounds", maxIter), Done: true})
+			// stop says why the next call is the closing one, without tools, that asks for the answer ("" = it is not)
+			stop, note, why := "", "", ""
+			switch {
+			case passthrough:
+			case round >= maxIter:
+				stop, note, why = "round_cap", finalReportNote, fmt.Sprintf("Stopped after %d tool rounds", maxIter)
+			case st.stuck():
+				stop, note, why = "repeat_stop", repeatStopNote, "Stopped because the same tool call kept repeating"
+			}
+			final := stop != ""
+			if final {
+				x.run.status(StatusEvent{ID: "limit", Action: "tool_call", Description: why, Done: true})
 			}
 			request := func() provider.Request {
-				req := provider.Request{Model: x.m.ProviderModel, Messages: msgs, Tools: specs, Params: x.params, ProviderTools: x.providerTools}
+				req := provider.Request{Model: x.m.ProviderModel, Messages: msgs, Tools: specs, ToolChoice: x.req.ToolChoice, Params: x.params, ProviderTools: x.providerTools}
 				if final {
-					req.Messages = append(slices.Clone(msgs), provider.Message{Role: "user", Content: finalReportNote})
+					req.Messages = append(slices.Clone(msgs), provider.Message{Role: "user", Content: note})
 					req.Tools, req.ProviderTools = nil, nil
 				}
 				return req
 			}
-			calls, finish, err := e.callModel(ctx, x, client, request(), round, b, final)
+			calls, finish, err := e.callModel(ctx, x, client, request(), round, b, stop)
 			if err != nil && b.manage && ctx.Err() == nil && provider.IsContextOverflow(err) {
 				// the server says the prompt did not fit: sending it again would fail the same way, so shorten it and try once more
 				switch out, serr := e.afterOverflow(ctx, x, b, msgs, round, err); {
 				case serr == nil:
 					msgs = out
-					calls, finish, err = e.callModel(ctx, x, client, request(), round, b, final)
+					calls, finish, err = e.callModel(ctx, x, client, request(), round, b, stop)
 				case !errors.Is(serr, errNothingToShrink):
 					err = serr
 				}
@@ -357,9 +405,16 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 				}
 				return err
 			}
+			if final && len(calls) > 0 {
+				finish = "stop" // calls asked for now are not run or returned: the caller must not see finish_reason tool_calls
+			}
 			x.run.mu.Lock()
 			x.run.finish = finish
+			silent := strings.TrimSpace(x.run.roundText) == ""
 			x.run.mu.Unlock()
+			if final && silent {
+				x.run.delta(why + ". The model gave no final answer.")
+			}
 			if len(calls) == 0 || final {
 				return nil
 			}
@@ -527,7 +582,7 @@ type attempt struct {
 // any event arrived (nothing shown, no side effect) is repeated up to chat.model_retries times when
 // the error is 429, 5xx, a connection error or the idle timeout. round is the loop round, for the
 // trace; final marks the call at the round cap.
-func (e *Engine) callModel(ctx context.Context, x *exec, client provider.Client, req provider.Request, round int, b *runBudget, final bool) ([]provider.ToolCall, string, error) {
+func (e *Engine) callModel(ctx context.Context, x *exec, client provider.Client, req provider.Request, round int, b *runBudget, stop string) ([]provider.ToolCall, string, error) {
 	retries := 2
 	e.setting(ctx, "chat.model_retries", &retries)
 	if x.durable { // a reply cut off by a shutdown is asked for again after the restart
@@ -539,7 +594,7 @@ func (e *Engine) callModel(ctx context.Context, x *exec, client provider.Client,
 		started := time.Now()
 		a := e.streamOnce(ctx, x, client, req)
 		again := a.err != nil && !a.got && try < retries && ctx.Err() == nil && retryable(a.err)
-		x.traceModel(round, req, started, a, modelTrace{attempt: try + 1, retry: again, final: final})
+		x.traceModel(round, req, started, a, modelTrace{attempt: try + 1, retry: again, stop: stop})
 		if a.use != nil {
 			b.observe(x, round, req.Messages, a.use.PromptTokens)
 		}
@@ -631,6 +686,17 @@ func (st *loopState) repeated(c provider.ToolCall) string {
 	return fmt.Sprintf("Not run: %s was already called with these exact arguments %d times in a row. Repeating it will not give a different result. "+
 		"Try different arguments or another approach, or answer with what you already have.", c.Name, st.lastCount-1)
 }
+
+// stuck reports a run that went on making the same call after it was refused three times. The next model call is then
+// the closing one: a model that cannot get out would otherwise take every round up to the cap.
+// ponytail: only identical calls in a row count; calls that alternate or change their arguments end at the round cap.
+func (st *loopState) stuck() bool {
+	return st.repeatLimit > 0 && st.lastCount >= st.repeatLimit+2
+}
+
+// repeatStopNote replaces finalReportNote when the run is stuck.
+const repeatStopNote = "[You kept making the same tool call after it was refused. Do not call any more tools. Answer now with what " +
+	"you already have, and say what you could not find out or do.]"
 
 // readOnlySets are the built-in sets whose calls never change anything, so one round's calls may run together.
 var readOnlySets = map[string]bool{"builtin:web": true, "builtin:knowledge": true, "builtin:files": true}

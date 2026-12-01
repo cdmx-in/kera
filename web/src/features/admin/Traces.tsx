@@ -97,6 +97,7 @@ const icons: Record<StepKind, typeof Brain> = { model: Brain, tool: Wrench, retr
 const kindLabel: Record<StepKind, string> = { model: 'Model', tool: 'Tool', retrieval: 'Retrieval', compaction: 'Compaction' }
 
 function statusOf(s: TraceStep): StepStatus {
+  if (s.error === 'cancelled') return 'warning' // somebody stopped the run: nothing failed
   if (s.error || s.detail?.is_error === true || s.detail?.known === false) return 'failed'
   if (s.detail?.truncated === true || (s.kind === 'retrieval' && s.detail?.hits === 0)) return 'warning'
   return 'ok'

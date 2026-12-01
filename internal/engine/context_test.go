@@ -122,6 +122,7 @@ type ctxModel struct {
 	reqs        []ctxReq // chat requests, in order
 	sums        []ctxReq // summary requests
 	failSummary bool     // answer the summary prompt with a 500
+	onSummary   func()   // when set, the summary prompt calls it and is never answered
 	handle      func(n int, r ctxReq, s *sse)
 	report      func(n int, r ctxReq) int // prompt tokens to report (default: the estimate)
 
@@ -172,8 +173,13 @@ func (h *harness) ctxModel(t *testing.T, handle func(n int, r ctxReq, s *sse)) *
 		case strings.HasPrefix(sys, "Summarise the conversation"):
 			m.mu.Lock()
 			m.sums = append(m.sums, req)
-			fail := m.failSummary
+			fail, stall := m.failSummary, m.onSummary
 			m.mu.Unlock()
+			if stall != nil {
+				stall()
+				<-r.Context().Done()
+				return
+			}
 			if fail {
 				http.Error(w, "summary backend down", http.StatusInternalServerError)
 				return

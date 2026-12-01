@@ -123,7 +123,7 @@ func webSearchTool(opts json.RawMessage) json.RawMessage {
 // text (file_context full) or a listing for the file tools (file_context tools).
 func (e *Engine) attachFiles(ctx context.Context, x *exec) error {
 	vision := x.m.Capabilities["vision"] != false
-	full := x.m.FileContext == "full"
+	full := x.m.FileContext == "full" || jsonOnOllama(x) // a JSON run on Ollama has no view_file to read them with
 	var listing []string
 	waited := false
 	for i := range x.turns {
@@ -303,13 +303,16 @@ func (e *Engine) knowledge(ctx context.Context, x *exec) error {
 // invented specifics; reranked passages scored best). Otherwise retrieve.
 // Explicit retrieve, full and tools are kept as they are.
 func (e *Engine) knowledgeMode(ctx context.Context, x *exec, r retrieval.Retriever, mode string) string {
+	if mode == "tools" && jsonOnOllama(x) {
+		return "retrieve" // the run has no tools, so the passages go into the prompt
+	}
 	if mode != "" && mode != "auto" {
 		return mode
 	}
 	if rr, ok := r.(retrieval.Reranking); ok && rr.Reranks(ctx) {
 		return "retrieve"
 	}
-	if len(x.req.Tools) == 0 && !x.disableServers && len(x.serverIDs()) > 0 && e.builtinAllowed(ctx, x, "builtin:knowledge") {
+	if len(x.req.Tools) == 0 && !jsonOnOllama(x) && !x.disableServers && len(x.serverIDs()) > 0 && e.builtinAllowed(ctx, x, "builtin:knowledge") {
 		return "tools"
 	}
 	return "retrieve"

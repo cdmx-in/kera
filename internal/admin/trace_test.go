@@ -34,6 +34,8 @@ func TestTraceRoutes(t *testing.T) {
 		}
 	}
 
+	e.exec(`UPDATE run_step SET error = 'cancelled' WHERE run_id = 'run-old'`) // a stopped run is not a failed one
+
 	var runs []traceRun
 	e.ok("GET", "/api/v1/admin/runs", nil, &runs)
 	if len(runs) != 2 || runs[0].RunID != "run-new" || runs[1].RunID != "run-old" { // the 30-day-old run is outside the default 7 days

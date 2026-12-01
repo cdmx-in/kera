@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -62,7 +63,11 @@ func finishStream(s *sseWriter, run *Run, model string, created int64) error {
 	send := func(v any) error { return s.data(mustMarshal(v, "{}")) }
 	run.mu.Lock()
 	calls, finish, u, stopped := run.passthrough, coalesce(run.finish, "stop"), run.usage, run.state.Status == "stopped"
+	failed := run.state.Status == "error"
 	run.mu.Unlock()
+	if failed {
+		return nil // the error chunk ends the stream: a finish_reason or [DONE] after it would pass as a complete answer
+	}
 	if len(calls) > 0 {
 		if err := send(chunk(run, model, created, deltaChoice(map[string]any{"tool_calls": wireCalls(calls)}, nil))); err != nil {
 			return err
@@ -111,12 +116,21 @@ func detachedError(run *Run) (code, msg string) {
 		"Do not send the request again: the outcome appears in chat " + run.ChatID + ", message " + run.MessageID + "."
 }
 
+// stopOrphan stops a run, if it is still going, whose caller has gone and cannot read its answer: it is not saved, yet it
+// would go on holding the model while a caller that gave up sends it again.
+func stopOrphan(run *Run) {
+	if !run.Finished() {
+		slog.Info("run stopped: the caller disconnected and the request has no chat_id", "run", run.ID)
+		run.stop(errCancelled)
+	}
+}
+
 // respondOpenAI waits for the run and returns one chat.completion. The
 // content is the final answer only (the text of the last model round).
 func respondOpenAI(w http.ResponseWriter, r *http.Request, run *Run, model string) {
 	follow(r, run, 0, func(event) error { return nil }, func() error { return nil })
 	if !run.Finished() {
-		return // client went away; the run continues and is persisted
+		return // the client went away: a run with a chat goes on and is saved (see stopOrphan)
 	}
 	if run.detached() != nil {
 		code, msg := detachedError(run)
@@ -137,7 +151,8 @@ func respondOpenAI(w http.ResponseWriter, r *http.Request, run *Run, model strin
 		}
 		// a refusal of the request itself (guardrails, local lock) is the caller's 400, not an upstream failure
 		status, typ := http.StatusBadGateway, "server_error"
-		if code == "guardrail_blocked" || code == "local_lock" || code == "hook_error" || code == "context_length_exceeded" {
+		if code == "guardrail_blocked" || code == "local_lock" || code == "hook_error" || code == "context_length_exceeded" ||
+			code == "unsupported_response_format" {
 			status, typ = http.StatusBadRequest, "invalid_request_error"
 		}
 		api.JSON(w, status, map[string]any{"detail": run.state.Error, "code": code,

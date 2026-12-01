@@ -363,6 +363,9 @@ func (e *Engine) compactRun(ctx context.Context, x *exec, b *runBudget, msgs []p
 	if err != nil {
 		slog.Warn("mid-run compaction failed, clearing instead", "run", x.run.ID, "err", err)
 		step.Err, step.Duration = "compaction_failed", time.Since(started)
+		if ctx.Err() != nil {
+			step.Err = "cancelled" // the run was stopped while summarising
+		}
 		x.run.compaction("done", "", 0, 0)
 		out := e.clearOld(x, b, msgs, round, compactKeepRounds, int(b.clearTo*float64(b.window)))
 		step.Detail["tokens_after"] = b.size(out)

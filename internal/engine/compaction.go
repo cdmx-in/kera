@@ -105,9 +105,13 @@ func (e *Engine) compact(ctx context.Context, x *exec, overhead int) error {
 	}
 	summary, _, err := e.complete(ctx, tm, summaryPrompt, b.String())
 	if err != nil || strings.TrimSpace(summary) == "" {
+		x.run.compaction("done", "", 0, 0)
+		if ctx.Err() != nil { // stopped (or shutting down) while summarising: the run ends here, and nothing failed
+			failed = "cancelled"
+			return context.Cause(ctx)
+		}
 		slog.Warn("compaction failed, continuing with the full conversation", "err", err)
 		failed = "compaction_failed"
-		x.run.compaction("done", "", 0, 0)
 		return nil
 	}
 	summary = strings.TrimSpace(summary)

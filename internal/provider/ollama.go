@@ -50,8 +50,15 @@ func (o *ollama) payload(req Request) map[string]any {
 		msgs = append(msgs, mm)
 	}
 	body := map[string]any{"model": req.Model, "messages": msgs, "stream": true}
-	if len(req.Tools) > 0 {
+	// Ollama has no tool_choice: "none" is not offering the tools (the engine refuses the forcing modes)
+	if len(req.Tools) > 0 && (req.ToolChoice == nil || req.ToolChoice.Mode != "none") {
 		body["tools"] = functionTools(req.Tools)
+	}
+	switch kind, spec := JSONFormat(req.Params); kind {
+	case "json_object":
+		body["format"] = "json"
+	case "json_schema":
+		body["format"] = spec["schema"]
 	}
 	opts := map[string]any{}
 	pick(req.Params, opts, ollamaOptions, ollamaRename)

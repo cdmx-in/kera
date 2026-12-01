@@ -69,6 +69,11 @@ func (e *Engine) completions(w http.ResponseWriter, r *http.Request) {
 	default:
 		respondOpenAI(w, r, run, req.Model)
 	}
+	// The web app (events) reconnects to its runs. For the others, an early return means the caller left, and without a
+	// chat_id of its own it cannot come back for the answer. The request is asked, not run.ChatID: newRun makes one up.
+	if req.StreamFormat != "events" && req.ChatID == "" {
+		stopOrphan(run)
+	}
 }
 
 // ownRun finds the caller's run for /chats/{id}/messages/{mid}/...
