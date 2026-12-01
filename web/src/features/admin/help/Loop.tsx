@@ -13,7 +13,7 @@ export function LoopSection() {
   const [sel, setSel] = useState('modelCall')
   const cur = box(sel)
   return (
-    <Section id="loop" title="C. The agent loop" lede="A run is a number of rounds. Each round asks the model, runs the tools it asked for, and adds the results. The loop ends with an answer, at the round cap, or on an error.">
+    <Section id="loop" title="C. The agent loop" lede="A run is a number of rounds. Each round asks the model, runs the tools it asked for, and adds the results. The loop ends with an answer, with a closing call at the round cap or when a refused call keeps repeating, or on an error.">
       <div className="space-y-3 rounded-2xl border border-line bg-surface p-4" data-testid="loop">
         <p className="text-xs text-muted">Start: the prompt is built (system prompt, earlier turns, any retrieved passages, tool definitions).</p>
         <ol className="grid items-stretch gap-y-1.5 lg:grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr]" aria-label="One round">

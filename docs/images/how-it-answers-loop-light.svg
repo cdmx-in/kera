@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="880" height="348" viewBox="0 0 880 348" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="396" viewBox="0 0 880 396" role="img" aria-labelledby="t d">
   <title id="t">The agent loop: one round, and how a run leaves it</title>
-  <desc id="d">A round has four steps: the model call (1), the tool calls it asked for (2), their results (3), and fitting the prompt to the window (4); then the next round starts. A model call that fails before any output goes to Retry and back. The loop ends with a final answer when a round has no tool calls, with a final report at the round cap, or with an error when the retries are used up.</desc>
+  <desc id="d">A round has four steps: the model call (1), the tool calls it asked for (2), their results (3), and fitting the prompt to the window (4); then the next round starts. A model call that fails before any output goes to Retry and back. The loop ends with a final answer when a round has no tool calls; with a closing call without tools at the round cap, or when the model keeps repeating a tool call that was refused three times; or with an error when the retries are used up. If the closing call only copies a tool call, it is made once more with the calls written as text. Stop, or an API caller without a chat_id going away, ends the run as stopped, not failed.</desc>
   <!-- Icons from Lucide (ISC licence). Blocks, numbers and settings match Admin > Help (web/src/features/admin/help/data.ts). -->
   <defs>
     <symbol id="i-file-text" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></g></symbol>
@@ -186,7 +186,7 @@
     }
   </style>
 
-  <rect class="panel" x="0.5" y="0.5" width="879" height="347" rx="16"/>
+  <rect class="panel" x="0.5" y="0.5" width="879" height="395" rx="16"/>
   <rect class="frame md" x="11" y="24" width="858" height="142" rx="14"/>
   <rect class="band" x="10" y="222" width="860" height="116" rx="14"/>
   <g class="band-label loop-label"><rect x="250" y="14" width="180" height="20" rx="10"/><text x="261" y="27.6">ONE ROUND, REPEATED</text></g>
@@ -281,9 +281,9 @@
   <rect class="card" x="664" y="236" width="196" height="90" rx="12"/>
   <rect class="tile" x="678" y="250" width="26" height="26" rx="8"/>
   <use href="#i-flag" class="ico" x="683" y="255" width="16" height="16"/>
-  <text class="t" x="713" y="268">Round cap report</text>
-  <text class="s" x="678" y="290">One last call, a report</text>
-  <g class="chip"><rect x="678" y="298" width="166" height="18" rx="9"/><text x="685" y="310.8">chat.max_tool_iterations</text></g>
+  <text class="t" x="713" y="268">Closing call</text>
+  <text class="s" x="678" y="290">No tools: report or answer</text>
+  <g class="chip"><rect x="678" y="298" width="122" height="18" rx="9"/><text x="685" y="310.8">chat.repeat_limit</text></g>
 
 </g>
   </g>
@@ -292,7 +292,13 @@
   <g class="pill bd "><rect x="26.5" y="170" width="115" height="20" rx="10"/><text x="84" y="184" text-anchor="middle">out of retries</text></g>
   <g class="pill ot "><rect x="197.5" y="198" width="108" height="20" rx="10"/><text x="251.5" y="212" text-anchor="middle">no tool calls</text></g>
   <g class="pill md "><rect x="316.5" y="170" width="150" height="20" rx="10"/><text x="391.5" y="184" text-anchor="middle">fails before output</text></g>
-  <g class="pill ot "><rect x="695" y="170" width="136" height="20" rx="10"/><text x="763" y="184" text-anchor="middle">round cap reached</text></g>
+  <g class="pill ot "><rect x="691" y="170" width="144" height="20" rx="10"/><text x="763" y="184" text-anchor="middle">round cap or stuck</text></g>
   <g class="pill md "><rect x="516.5" y="34" width="87" height="20" rx="10"/><text x="560" y="48" text-anchor="middle">next round</text></g>
+  </g>
+
+  <!-- what the boxes do not show: the closing call made once more, and Stop -->
+  <g id="notes">
+  <circle cx="30" cy="358" r="4.5" class="dot-ot"/><text class="note" x="42" y="362"><tspan font-weight="700">Closing call:</tspan> if the model only copies a tool call, it is asked once more with the calls written as text.</text>
+  <circle cx="30" cy="378" r="4.5" class="junction"/><text class="note" x="42" y="382"><tspan font-weight="700">Stop</tspan>, or an API caller without a chat_id going away, ends the run where it is: stopped, not failed.</text>
   </g>
 </svg>

@@ -32,7 +32,7 @@ flowchart TD
     mode --> lTools(["tools: nothing added"]) --> guardIn
     retrieve --> place
     place --> guardIn
-    calls --> lNo(["no, or the round cap"]) --> answer["Answer with citations"]
+    calls --> lNo(["no, the round cap, or stuck"]) --> answer["Answer with citations"]
     answer --> guardOut["Guardrails out"]
     guardOut --> save["Save and trace"]
     classDef cIn fill:#dbeafe,stroke:#2563eb,color:#1a1a1a,stroke-width:1.5px
@@ -252,7 +252,7 @@ Read: [Context management inside a run](context-management.md)
 
 ### 10. Answer with citations
 
-- When the model answers without tool calls, the loop ends. At the round cap the model gets one more call without tools and a line asking for a final report, so a long task ends with a report instead of a status line.
+- When the model answers without tool calls, the loop ends. At the round cap, or after the repeat guard has refused the same call three times in a row, the model gets one more call without tools and a line asking for a final report or an answer, so a long task ends with a report instead of a status line.
 - Passages are numbered once per run. The same passage keeps its number in the prompt and in later searches, so [3] means one passage everywhere. The web app turns [n] into a link to the sources list.
 
 | Setting | Default | Where |
@@ -515,7 +515,7 @@ The numbers below are **illustrative**: the passages and their ranks are invente
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="images/how-it-answers-loop-dark.svg">
-    <img src="images/how-it-answers-loop-light.svg" alt="The agent loop: a round runs the model call, the tool calls it asked for, their results and a fit of the prompt to the window, then repeats; a failed call is retried, and the loop ends with a final answer, a round cap report or an error" width="880">
+    <img src="images/how-it-answers-loop-light.svg" alt="The agent loop: a round runs the model call, the tool calls it asked for, their results and a fit of the prompt to the window, then repeats. A call that fails before any output is retried. The loop ends with a final answer, with a closing call without tools at the round cap or when a refused call keeps repeating, or with an error. Stop ends a run as stopped, not failed." width="880">
   </picture>
 </p>
 
@@ -531,7 +531,7 @@ flowchart TD
         results --> fit["Fit to window"]
     end
     fit --> lNext(["next round"]) --> modelCall
-    fit --> lCap(["round cap reached"]) --> cap["Round cap report"]
+    fit --> lCap(["round cap or stuck"]) --> cap["Closing call"]
     calls --> lNo(["no"]) --> final["Final answer"]
     modelCall --> lFails(["fails before output"]) --> retry["Retry"]
     retry --> modelCall
@@ -564,7 +564,7 @@ flowchart TD
 
 </details>
 
-One round is one pass through "Model call", "Run tool calls", "Results" and "Fit to window". The loop ends with an answer, at the round cap, or on an error. A failed call that produced no output is tried again first.
+One round is one pass through "Model call", "Run tool calls", "Results" and "Fit to window". The loop ends with an answer, with a closing call at the round cap or when a refused call keeps repeating, or on an error. A failed call that produced no output is tried again first. Stop, or an API caller without a `chat_id` going away, ends the run as stopped, not failed.
 
 ### 1. Model call
 
@@ -652,6 +652,7 @@ Read: [Context management inside a run](context-management.md)
 ### 6. Final answer
 
 - A round with no tool calls ends the loop. The reply is the answer, with its citations.
+- An API request with tool_choice "none" and no tools of its own gives the model no tools. A call the model makes anyway is not run, and the run ends there.
 
 When it misbehaves:
 
@@ -659,19 +660,22 @@ When it misbehaves:
 
 Read: [Context management inside a run](context-management.md)
 
-### 7. Round cap, then a final report
+### 7. Closing call without tools
 
 - At chat.max_tool_iterations rounds (30 in a chat, 100 in a task) the model gets one more call, without tools, with a line asking it to write what was done, what was found and what is still open.
-- If that call fails, the run still ends normally and keeps the work that was saved.
+- After the repeat guard has refused the same call three times in a row, the run makes the same kind of call at once, with a line asking the model to answer with what it has and say what it could not find out.
+- A model offered no tools can still reply with nothing but a copy of a call it sees in the history (Ollama returns it as a call). That call is not run: the closing call is made once more, with every tool call and its result written as text, so no result is lost.
+- If that call fails, or the model still gives no answer, the run ends normally with a line that says why it stopped, and keeps the work that was saved.
 
 | Setting | Default | Where |
 |---|---|---|
 | `chat.max_tool_iterations` | `30` | Settings > Chat |
 | `cowork.max_tool_iterations` | `100` | Config file (kera apply) |
+| `chat.repeat_limit` | `3` | Settings > Chat |
 
 When it misbehaves:
 
-- The last model step has stop reason round_cap and the flag final_report.
+- The last model step has stop reason round_cap or repeat_stop and the flag final_report; tools_as_text marks a closing call made once more.
 
 Read: [Context management inside a run](context-management.md)
 
@@ -679,6 +683,8 @@ Read: [Context management inside a run](context-management.md)
 
 - When the retries are used up, or a failure comes after output began, the run ends with an error code (for example provider_error or timeout). The work saved so far stays in the chat.
 - A trace step stores the short code and the HTTP status, never the server’s message.
+- On the OpenAI-style API with stream: true, a failed run ends the stream after the error chunk, with no finish_reason and no [DONE], so a client cannot take it for a complete answer.
+- Stop is not an error: the run ends as stopped and the step it cut is marked cancelled, which does not mark the run failed. An API request without a chat_id (other than the events format) is stopped the same way when its caller disconnects.
 
 | Setting | Default | Where |
 |---|---|---|

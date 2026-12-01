@@ -34,7 +34,7 @@ Restart the server in the middle of a task and the task carries on from where it
 - **No blind repeats.** A clean stop first gives open tool calls up to 20 seconds to finish. If a call was still in flight: one that only reads is made again; one that may have changed something is not repeated, and the assistant is told the outcome is unknown.
 - **Questions survive restarts.** When the assistant asks you something in a saved chat, the question waits in the database, with nothing held in memory.
 
-New on `main`, after v1.2.1: until the next release, the quick start's image does not include it. Build [from source](#quick-start) to try it.
+Durable runs are in v1.3.0 and later.
 
 <p align="center">
   <img src="docs/images/durable-restart.gif" alt="Animated recording: a Cowork task is creating a release ticket when the Kera server gets a stop signal. The open call finishes, the server exits and the page says Kera is temporarily unavailable. After the server starts again the task goes on, checks the build, posts an announcement and finishes. The tool server's count stays at one ticket and one announcement." width="860">
@@ -95,7 +95,7 @@ How it differs from Open WebUI, LibreChat, AnythingLLM and Onyx, row by row and 
 ## ✨ Features
 
 - 💬 **Chat.** Streaming Markdown, maths, Mermaid diagrams, token counts, thumbs up/down, Markdown export, folders, archive, temporary chats, slash-command prompts, and dictation that runs on the device.
-- 👥 **Team management.** Email and password, Google or any OIDC sign-in, groups, per-resource access grants, personal API keys, and an OpenAI-compatible API. A subset of the Open WebUI HTTP API is served as well, so existing scripts and clients keep working ([docs/compat](docs/compat/openwebui-api.md)).
+- 👥 **Team management.** Email and password, Google or any OIDC sign-in, groups, per-resource access grants, personal API keys, and an OpenAI-compatible API that takes `response_format` for JSON answers and `tool_choice`, whose `"none"` also turns off the assistant's built-in tools and tool servers. A subset of the Open WebUI HTTP API is served as well, so existing scripts and clients keep working ([docs/compat](docs/compat/openwebui-api.md)).
 - 🤖 **Assistants.** Model presets with their own prompt, tools, knowledge and skills, managed in a workspace or as config (`kera apply -f config.yaml`).
 - 📚 **Knowledge.** Hybrid search (vectors plus full text) with optional reranking. Uploads (PDF, DOCX, PPTX, ODT, text, HTML, spreadsheets) are parsed by an extraction service that the Compose stack runs, and scanned PDFs are OCR'd.
 - 🧰 **Tools.** OpenAPI and MCP tool servers, with per-user OAuth for services like Google Sheets, Gmail and Docs. Built-in web search (SearXNG, Brave or DuckDuckGo).
@@ -109,6 +109,7 @@ How it differs from Open WebUI, LibreChat, AnythingLLM and Onyx, row by row and 
 - 🔗 **Integrations.** Scheduled directory sync from Google Workspace: users come in, departments become groups, and suspended or deleted users are disabled (see [docs/integrations.md](docs/integrations.md)).
 - 🔄 **Pipelines.** Keep a knowledge collection in sync with a source on a schedule, from your own script or with one command. A flow view shows each run step by step, with its logs and errors (see [docs/pipelines.md](docs/pipelines.md)). Or let Kera run the script too: the Compose stack includes a runner, so a timetable, a notebook editor and checks work with no setup ([docs/kera-run-pipelines.md](docs/kera-run-pipelines.md)).
 - 🎨 **Branding.** Your own name, logos and colours, set from the admin console.
+- 🆕 **What's new.** After an update, each person sees once what is new in the running version, only the parts they can use; the account menu opens it again.
 
 <a id="screenshots"></a>
 ## 📸 Screenshots
@@ -233,6 +234,15 @@ From your message to the saved reply. Each colour is a stage and the numbers are
   </picture>
 </p>
 
+The loop ends when a round has no tool calls. At the round cap, or after the repeat guard has refused the same tool call three times in a row, the model gets one closing call without tools and is asked to answer, so a stuck run ends after a few calls instead of running to the cap. A call that failed before any output is tried again first.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/how-it-answers-loop-dark.svg">
+    <img src="docs/images/how-it-answers-loop-light.svg" alt="The agent loop: a round runs the model call, the tool calls it asked for, their results and a fit of the prompt to the window, then repeats. A call that fails before any output is retried. The loop ends with a final answer, with a closing call without tools at the round cap or when a refused call keeps repeating, or with an error. Stop ends a run as stopped, not failed." width="880">
+  </picture>
+</p>
+
 When the assistant has knowledge, the search runs three rankings (by meaning, by words, and by file name and heading), fuses them, optionally reranks, adds the neighbouring chunks of each hit, and numbers the passages so that a citation like [2] means the same passage everywhere in the run.
 
 <p align="center">
@@ -297,9 +307,10 @@ Kera is young: v1.0.0 was released on 2026-11-21. Schema migrations run on start
 - The default stack runs Kera, Postgres and the document extraction service. Reranking, the code interpreter's Jupyter server and the Cowork desktop are separate services (see [Quick start](#quick-start)). OCR reads English until you add languages to the extraction image.
 - Scheduled Cowork tasks are off for non-admin users until you turn on `features.cowork_schedule`.
 - The quick start expects a model server. Small CPU-only models are slow; add a GPU or point Kera at a hosted model.
+- On Ollama, a request for a JSON answer (`response_format`) runs without tools: in JSON mode Ollama stops tool calls without saying so, and the model makes up what a tool would have told it. A request whose answer needs tools (its own `tools`, a tool server, web search or code execution) is refused with `unsupported_response_format`, unless it sends `tool_choice: "none"`.
 - Running more than one Kera instance is not supported yet. Among other things, live token streaming does not cross instances.
 - [Durable runs](docs/durable-runs.md#limits) have limits:
-  - Only runs of saved chats resume, Cowork tasks and scheduled runs among them. Temporary chats, API calls without a `chat_id` and requests that bring their own `tools` end with the process.
+  - Only runs of saved chats resume, Cowork tasks and scheduled runs among them. Temporary chats, API calls without a `chat_id` and requests that bring their own `tools` end with the process. An API call without a `chat_id` (other than `stream_format: "events"`) also stops when its caller disconnects, since nothing could read the answer.
   - A tool call that was in flight and may have changed something is not repeated; the assistant is told the outcome is unknown and to check first. Kera does not know whether it took effect, and does not stop the assistant from calling the tool again. Calls a tool server declares read-only are trusted to be safe to make again.
   - A question waits 30 minutes in a chat and 12 hours in a task, then the assistant is told you did not answer. It does not wait for days, and there is no setting for it. A question in a temporary chat, or a confirmation a tool server asks for in the middle of a call, does not survive a restart.
   - A model call that a restart interrupts is paid for twice, and after a crash usage and spend can undercount.
