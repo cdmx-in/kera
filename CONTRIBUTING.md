@@ -28,6 +28,16 @@ Kera serves a subset of the Open WebUI HTTP API, so existing scripts and clients
 - Keep deployment-specific names, URLs and prompts out of the core; they belong in your own configuration.
 - Small, focused changes review fastest.
 
+## Releases (maintainers)
+
+The version is the git tag: `make`, `deploy.sh` and the release workflow stamp `internal/version` with `git describe --tags`, so a build at a tag reports `v1.3.0` and a build after it `v1.3.0-4-gabc1234` (`-dirty` with uncommitted changes). There is no version file to edit.
+
+1. **Pick the number** from the last tag (`git describe --tags --abbrev=0`), [semver](https://semver.org/): patch for fixes only, minor for new features, major when an upgrade needs people to change their setup (a removed setting, route or environment variable).
+2. **Write What's new** in `web/src/features/whatsnew/releases.ts`: a new entry on top with the version and today's date. It is for the people who use Kera: plain words, nothing the release does not really do, `for` on a note that only admins or people with a permission can use. The app shows the running version's entry once to each person, by itself, and keeps it in the account menu.
+3. **Check**: `make lint && make test`.
+4. **Commit and tag**: `git commit -s -m "release: v1.3.0"`, then an annotated tag `git tag -a v1.3.0 -m "Kera v1.3.0"`, and push both: `git push origin main v1.3.0`.
+5. **The release workflow** checks the entry (it publishes nothing for a tag without a dated one), then publishes the images. Write the GitHub release page for people who run Kera: upgrade steps and migrations, as for earlier releases.
+
 ## Where to start
 
 - Look for issues labelled [`good first issue`](https://github.com/cdmx-in/kera/labels/good%20first%20issue) or [`help wanted`](https://github.com/cdmx-in/kera/labels/help%20wanted).

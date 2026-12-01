@@ -3,7 +3,20 @@ on:
   push: {tags: ['v*']}
 permissions: {contents: read, packages: write}
 jobs:
+  # Every release needs its dated What's new entry (web/src/features/whatsnew/releases.ts): nothing is published without one.
+  notes:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v4
+        with: {version: 11}
+      - uses: actions/setup-node@v7
+        with: {node-version: 24, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml}
+      - working-directory: web
+        env: {KERA_RELEASE: "${{ github.ref_name }}"}
+        run: pnpm install --frozen-lockfile && pnpm exec vitest run src/features/whatsnew
   image:
+    needs: notes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -22,6 +35,7 @@ jobs:
             ghcr.io/cdmx-in/kera:latest
   # The document extractor that deploy/docker-compose.yml runs next to Kera (sidecars/extract), same tags.
   extract-image:
+    needs: notes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

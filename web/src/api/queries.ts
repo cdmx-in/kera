@@ -22,6 +22,11 @@ export function useMe() {
   })
 }
 
+/** The server's build: the git tag ("v1.3.0") or git describe ("v1.3.0-4-gabc1234-dirty"); public route. */
+export function useVersion() {
+  return useQuery({ queryKey: ['version'], queryFn: () => api<{ version: string }>('/api/version'), staleTime: Infinity })
+}
+
 /** The sign-in methods on offer (public route; read fresh, an admin may just have changed them). */
 export function useAuthOptions() {
   return useQuery({ queryKey: ['auth', 'providers'], queryFn: () => api<AuthOptions>('/api/v1/auths/providers'), retry: false, staleTime: 0 })
@@ -97,6 +102,8 @@ export function useApiKeys(enabled: boolean) {
 
 export interface UserSettings {
   ui?: { memory?: boolean; [k: string]: unknown }
+  /** the newest release whose What's new this person dismissed (features/whatsnew) */
+  whats_new_seen?: string
 }
 
 export function useUserSettings() {

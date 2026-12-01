@@ -8,4 +8,5 @@
 - Ids are `text` (UUID v7 from Go; imported ids are kept as they are). Timestamps are `timestamptz`; Open WebUI-compatible routes return epoch seconds.
 - Tests sit next to the code. Database tests call `testdb.New(t)`, which gives each test a fresh migrated database and skips when `KERA_TEST_DATABASE_URL` is unset (`make testdb` starts one).
 - Follow CONTRIBUTING.md, especially the clean-room rule. Keep deployment-specific names, URLs and prompts out of the core (CI enforces this).
+- Versions are git tags (semver); every release needs a dated What's new entry in `web/src/features/whatsnew/releases.ts` (CONTRIBUTING.md, "Releases"). A user-facing change can add its note to the newest, undated entry as it lands.
 - Prefer boring code: small functions, errors wrapped with context. Mark a deliberate shortcut with a `ponytail:` comment that names its limit and the upgrade path.

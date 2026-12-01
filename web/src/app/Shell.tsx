@@ -8,6 +8,7 @@ import { Toaster } from '@/ui/misc'
 import { Sidebar } from '@/features/sidebar/Sidebar'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
 import { BrandSplash } from '@/features/brand/Splash'
+import { WhatsNew } from '@/features/whatsnew/WhatsNew'
 
 /** Signed-in frame: sidebar + routed page. A 401 from /api/v1/auths/ redirects to /auth. */
 export function Shell() {
@@ -41,6 +42,7 @@ export function Shell() {
         </main>
       </div>
       <SettingsDialog />
+      <WhatsNew />
       <Toaster />
     </Tooltip.Provider>
   )

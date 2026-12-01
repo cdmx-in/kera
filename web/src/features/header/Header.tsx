@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router'
-import { EyeOff, LogOut, PanelLeft, Settings, ShieldCheck, SquarePen, LayoutGrid, ListChecks } from 'lucide-react'
+import { EyeOff, LogOut, PanelLeft, Settings, ShieldCheck, SquarePen, LayoutGrid, ListChecks, Sparkles } from 'lucide-react'
 import { api, setToken } from '@/api/client'
-import { can, useMe } from '@/api/queries'
+import { can, useMe, useVersion } from '@/api/queries'
 import { useChat } from '@/stores/chat'
 import { useUI } from '@/stores/ui'
 import { cx } from '@/lib/format'
@@ -10,6 +10,7 @@ import { IconButton } from '@/ui/Dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/ui/Menu'
 import { IntegrationSlots } from '@/features/integrations/registry'
 import { canCowork } from '@/features/cowork/lib'
+import { baseVersion } from '@/features/whatsnew/lib'
 import { ModelPicker } from './ModelPicker'
 
 export function Avatar({ name, src, size = 28 }: { name?: string; src?: string; size?: number }) {
@@ -30,6 +31,8 @@ export async function signOut() {
 export function UserMenu() {
   const { data: me } = useMe()
   const openSettings = useUI((s) => s.openSettings)
+  const openWhatsNew = useUI((s) => s.setWhatsNew)
+  const version = baseVersion(useVersion().data?.version)
   const navigate = useNavigate()
   if (!me) return null
   const workspace = me.role === 'admin' || Object.values(me.permissions?.workspace ?? {}).some(Boolean)
@@ -46,6 +49,10 @@ export function UserMenu() {
         <MenuSeparator />
         <MenuItem onSelect={() => openSettings()} testId="open-settings">
           <Settings size={15} /> Settings
+        </MenuItem>
+        <MenuItem onSelect={() => openWhatsNew(true)} testId="open-whats-new">
+          <Sparkles size={15} /> What’s new
+          {version && <span className="ml-auto pl-4 text-xs text-muted">v{version}</span>}
         </MenuItem>
         {canCowork(me) && (
           <MenuItem onSelect={() => navigate('/cowork')}>

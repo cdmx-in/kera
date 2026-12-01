@@ -32,8 +32,9 @@ test: test-go test-web
 test-go:
 	go vet ./... && go test -race -coverprofile=coverage.out ./...
 
+# KERA_RELEASE: the release tag HEAD carries, if any; the What's new test then wants that release's dated entry.
 test-web:
-	cd web && $(WEB_TYPECHECK) && $(WEB_TEST)
+	cd web && $(WEB_TYPECHECK) && KERA_RELEASE=$${KERA_RELEASE:-$$(git describe --tags --exact-match HEAD 2>/dev/null)} $(WEB_TEST)
 
 # Fast checks with no extra tools: gofmt must list nothing, go vet, the web typecheck.
 lint:
