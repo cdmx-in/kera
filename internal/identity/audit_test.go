@@ -89,6 +89,10 @@ func TestAuditUserAdmin(t *testing.T) {
 	var g struct{ ID string }
 	e.ok("POST", "/api/v1/groups/create", admin, map[string]any{"name": "Finance"}, &g)
 	e.ok("POST", "/api/v1/groups/id/"+g.ID+"/users/add", admin, map[string]any{"user_ids": []string{patID}}, nil)
+	e.ok("POST", "/api/v1/groups/id/"+g.ID+"/update", admin, map[string]any{"name": "Finance team"}, nil)
+	for _, perm := range []string{"read", "write"} {
+		e.ok("PUT", "/api/v1/grants/knowledge/k1", admin, []map[string]string{{"principal": "user:" + patID, "permission": perm}}, nil)
+	}
 	e.ok("DELETE", "/api/v1/groups/id/"+g.ID+"/delete", admin, nil, nil)
 	var key struct{ ID, Key string }
 	e.ok("POST", "/api/v1/auths/api_keys", admin, map[string]any{"name": "ci"}, &key)
@@ -98,12 +102,15 @@ func TestAuditUserAdmin(t *testing.T) {
 	got := e.auditRows(pwNew, pwBob, key.Key)
 	want := []string{
 		`user.role_change ok user pat@example.com {"to": "admin", "from": "user"}`,
-		`user.rename ok user pat@example.com {"name_changed": true}`,
+		`user.rename ok user pat@example.com {"changes": {"name": {"to": "Pat Q", "from": "pat"}}}`,
 		`user.password_set ok user pat@example.com {"api_keys_revoked": false}`,
 		`user.create ok user kim@example.com {"role": "user", "password_set": true}`,
 		`group.create ok user Finance {}`,
 		`group.member_add ok user Finance {"users": ["` + patID + `"]}`,
-		`group.delete ok user Finance {}`,
+		`group.update ok user Finance team {"changed": ["name"], "changes": {"name": {"to": "Finance team", "from": "Finance"}}}`,
+		`access.update ok user  {"id": "k1", "changes": {"grants": {"to": ["user:` + patID + ` read"], "from": []}}}`,
+		`access.update ok user  {"id": "k1", "changes": {"grants": {"to": ["user:` + patID + ` write"], "from": ["user:` + patID + ` read"]}}}`,
+		`group.delete ok user Finance team {}`,
 		`apikey.create ok user ci {}`,
 		`apikey.revoke ok user ci {}`,
 		`user.delete ok user pat@example.com {}`,

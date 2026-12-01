@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { auditQuery, catalogue, categoryOf, metaRows, names, past, secretKey, sentence, when, type AuditEvent } from './audit'
+import { affected, auditQuery, byDay, catalogue, categoryOf, changes, clock, dayLabel, exactTime, metaRows, names, past, rowTime, secretKey, sentence, type AuditEvent } from './audit'
 
 const ev = (o: Partial<AuditEvent> = {}): AuditEvent => ({
   id: 'e1',
@@ -91,25 +91,34 @@ describe('helpers', () => {
       'data',
     ])
   })
-  it('tells the time relative to now', () => {
+  it('tells the time in 12-hour clock, local, under day headings', () => {
     const now = new Date(2026, 2, 10, 15, 0)
-    const at = (d: Date) => when(d.toISOString(), now)
+    const at = (d: Date) => rowTime(d.toISOString(), now)
     expect(at(new Date(2026, 2, 10, 14, 59, 30))).toBe('just now')
     expect(at(new Date(2026, 2, 10, 14, 48))).toBe('12 min ago')
-    expect(at(new Date(2026, 2, 10, 10, 32))).toBe('10:32 today')
-    expect(at(new Date(2026, 2, 9, 23, 5))).toBe('23:05 yesterday')
-    expect(at(new Date(2026, 2, 6, 9, 0))).toBe('Fri 09:00')
-    expect(at(new Date(2026, 0, 3, 9, 0))).toBe('3 Jan, 09:00')
-    expect(at(new Date(2025, 10, 3, 9, 0))).toBe('3 Nov 2025, 09:00')
+    expect(at(new Date(2026, 2, 10, 10, 32))).toBe('10:32 AM')
+    expect(at(new Date(2026, 2, 9, 23, 5))).toBe('11:05 PM')
+    expect([0, 12, 13].map((h) => clock(new Date(2026, 0, 1, h, 7, 9), true))).toEqual(['12:07:09 AM', '12:07:09 PM', '1:07:09 PM'])
+    const day = (d: Date) => dayLabel(d.toISOString(), now)
+    expect([day(new Date(2026, 2, 10, 0, 1)), day(new Date(2026, 2, 9, 23, 59)), day(new Date(2026, 2, 6, 9)), day(new Date(2025, 10, 3, 9))]).toEqual([
+      'Today',
+      'Yesterday',
+      'Friday, 6 March',
+      'Monday, 3 November 2025',
+    ])
+    expect(exactTime(new Date(2026, 2, 10, 15, 4, 5).toISOString())).toMatch(/^Tuesday, 10 March 2026, 3:04:05 PM \S/)
+    const evs = [ev({ id: 'a', at: new Date(2026, 2, 10, 9).toISOString() }), ev({ id: 'b', at: new Date(2026, 2, 10, 0, 5).toISOString() }), ev({ id: 'c', at: new Date(2026, 2, 9, 23).toISOString() })]
+    expect(byDay(evs).map(([, es]) => es.map((e) => e.id))).toEqual([['a', 'b'], ['c']])
   })
   it('hides secret-looking meta like the server does', () => {
     expect(['password', 'api_key', 'tokens', 'value', 'client_secret', 'content'].every(secretKey)).toBe(true)
     expect(['secret_ref', 'changed', 'variable', 'settings'].some(secretKey)).toBe(false)
     expect(metaRows({ changed: ['value'], value: 'leak', secret_ref: 'read-token', write_only: true })).toEqual([
-      ['changed', 'value'],
+      ['changed', ['value']],
       ['secret ref', 'read-token'],
-      ['write only', 'yes'],
+      ['write only', true],
     ])
+    expect(metaRows({ changed: ['value'], secret_ref: 'x' }, new Set(['changed']))).toEqual([['secret ref', 'x']])
   })
   it('turns the filters into the query the server reads', () => {
     const p = auditQuery({ actor: ' pat ', category: 'signin', outcome: 'denied,failed', from: '2026-03-01', to: '2026-03-02', q: '' })
@@ -118,5 +127,43 @@ describe('helpers', () => {
     expect(p.get('outcome')).toBe('denied,failed')
     expect(new Date(p.get('to')!).getTime() - new Date(p.get('from')!).getTime()).toBe(2 * 86400_000) // the to day is whole
     expect(p.has('q')).toBe(false)
+  })
+  it('names a target known only by its id as that, not as a guess', () => {
+    const old = ev({ action: 'skill.delete', target_type: 'skill', target_id: '01a1a5c2-6262-7a29-9c6f-f3a4724d3a9f', target_label: '' })
+    expect(sentence(old)).toBe('priya@example.com deleted the skill 01a1a5c2… (name not recorded)')
+    expect(sentence({ ...old, target_label: 'code-review' })).toBe('priya@example.com deleted the skill code-review')
+    expect(sentence(ev({ action: 'skill.import', target_id: '', target_label: '', meta: { skills: ['a', 'b'] } }))).toBe('priya@example.com imported the skills a and b')
+  })
+})
+
+describe('changes', () => {
+  const fields = (e: AuditEvent) => changes(e).list.map((c) => [c.field, c.from, c.to, c.note ?? ''])
+  it('reads before and after from every shape the server has written', () => {
+    expect(fields(ev({ action: 'user.role_change', meta: { from: 'user', to: 'admin' } }))).toEqual([['role', 'user', 'admin', '']])
+    expect(fields(ev({ action: 'user.rename', meta: { changes: { name: { from: 'Pat', to: 'Pat Q' } } } }))).toEqual([['name', 'Pat', 'Pat Q', '']])
+    expect(fields(ev({ action: 'user.rename', meta: { name_changed: true } }))[0][3]).toMatch(/not recorded/)
+    expect(fields(ev({ action: 'skill.update', meta: { changes: { enabled: { from: true, to: false } } } }))).toEqual([['enabled', true, false, '']])
+    expect(fields(ev({ action: 'model.toggle', meta: { active: false } }))).toEqual([['active', undefined, false, '']])
+    expect(fields(ev({ action: 'pipeline.update', meta: { env_shared: true } }))).toEqual([['its token may read its variables', false, true, '']])
+    expect(fields(ev({ action: 'access.update', meta: { grants: ['user:u2 read'] } }))).toEqual([['grants', undefined, ['user:u2 read'], '']])
+    expect(fields(ev({ action: 'settings.update', meta: { settings: ['site.name'] } }))).toEqual([['site.name', undefined, undefined, 'changed; setting values are not recorded']])
+  })
+  it('says a secret value was replaced without ever holding one, and takes the keys it shows', () => {
+    const c = changes(ev({ meta: { changed: ['value', 'description'], changes: { api_key: { from: 'a', to: 'b' } } } }))
+    expect(c.list.map((x) => [x.field, x.note])).toEqual([
+      ['value', 'replaced; values are never stored'],
+      ['description', 'saved; the value is not recorded'],
+    ])
+    expect([...c.used].sort()).toEqual(['changed', 'changes'])
+  })
+})
+
+describe('affected', () => {
+  it('finds the users an event acted on, other than the actor', () => {
+    expect(affected(ev({ action: 'user.role_change', target_type: 'user', target_id: 'u2', target_label: 'pat@example.com' }))).toEqual([{ id: 'u2', label: 'pat@example.com' }])
+    expect(affected(ev({ action: 'auth.password_change', target_type: 'user', target_id: 'u1', target_label: 'priya@example.com' }))).toEqual([])
+    expect(affected(ev({ action: 'group.member_add', target_type: 'group', meta: { users: ['u2', 'u3'] } })).map((p) => p.id)).toEqual(['u2', 'u3'])
+    expect(affected(ev({ action: 'access.update', target_type: 'model', meta: { changes: { grants: { from: ['user:u2 read', 'group:g1 read'], to: ['user:u2 write', 'user:* read'] } } } })).map((p) => p.id)).toEqual(['u2'])
+    expect(affected(ev({ action: 'auth.sign_in_failed', actor_kind: 'anonymous', actor_id: '', target_type: 'user', target_id: '', target_label: 'email#1a2b3c4d' }))).toEqual([])
   })
 })

@@ -1,133 +1,525 @@
-// Admin > Audit: who did what, when, to what. A ledger of plain sentences (audit.ts builds them), newest first.
-import { useEffect, useId, useState } from 'react'
-import { useInfiniteQuery } from '@tanstack/react-query'
+// Admin > Audit: who did what, when, to what. A ledger of plain sentences (audit.ts builds them), newest first,
+// grouped by day; an event opens in a side panel with everything its row holds, laid out for a person.
+import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { ChevronDown, CircleDot, Database, Download, History, KeyRound, LogIn, ScrollText, Search, ShieldX, SlidersHorizontal, TriangleAlert, Users, Workflow, X, type LucideIcon } from 'lucide-react'
+import { Braces, ChevronRight, CircleDot, Copy, Database, Download, History, KeyRound, LogIn, Monitor, Plug, ScrollText, Search, ShieldX, SlidersHorizontal, Smartphone, SquareTerminal, Tablet, TriangleAlert, UserX, Users, Workflow, X, type LucideIcon } from 'lucide-react'
 import { api, apiFetch } from '@/api/client'
-import { cx } from '@/lib/format'
+import { copyText, cx } from '@/lib/format'
+import { toast } from '@/stores/toast'
+import { Avatar } from '@/features/header/Header'
+import { Dialog, DialogHeader, IconButton } from '@/ui/Dialog'
 import { Select } from '@/ui/Select'
-import { Spinner } from '@/ui/misc'
-import { useSettings, useSaveSettings } from './api'
+import { isMissing, Spinner } from '@/ui/misc'
+import { enc, useGroups, useSettings, useSaveSettings, type AdminUser } from './api'
 import {
   actorName,
+  affected,
   auditQuery,
   categories,
   categoryOf,
+  byDay,
+  changes,
+  dayLabel,
   describe,
   exactTime,
+  kinds,
   metaRows,
   outcomeOptions,
+  relative,
+  rowTime,
+  secretKey,
   targetName,
-  when,
+  unnamed,
   type AuditEvent,
   type Category,
+  type Change,
   type Filters,
+  type Person,
 } from './audit'
-import { useDebounced } from './Users'
+import { clientText, parseUserAgent } from './useragent'
+import { avatarURL, useDebounced } from './Users'
 import { attempt, Badge, Btn, Card, inputAuto, inputCls, Loading, Page } from './ui'
 
 const icons: Record<Category, LucideIcon> = { signin: LogIn, users: Users, secrets: KeyRound, pipelines: Workflow, settings: SlidersHorizontal, data: Database, other: CircleDot }
 const catLabel = (c: Category) => categories.find((x) => x.key === c)?.label ?? 'Other'
 const kindBadge: Record<string, string> = { api_key: 'API key', service: 'Integration', system: 'Command line' }
+const kindLine: Record<string, string> = { user: 'Signed in', api_key: 'Signed in with an API key', service: 'An integration, acting on its own', system: 'The kera command on the server', anonymous: 'Not signed in' }
+const outcomeWord = { ok: 'Succeeded', denied: 'Refused', failed: 'Failed' }
+const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1)
 
 /** Colour belongs to the outcome alone: a refused event is red, a failed one amber, and each also says so in words. */
-function OutcomeChip({ outcome }: { outcome: AuditEvent['outcome'] }) {
-  if (outcome === 'ok') return null
-  const denied = outcome === 'denied'
-  const Icon = denied ? ShieldX : TriangleAlert
+function OutcomeChip({ outcome, always }: { outcome: AuditEvent['outcome']; always?: boolean }) {
+  if (outcome === 'ok' && !always) return null
+  const Icon = outcome === 'denied' ? ShieldX : outcome === 'failed' ? TriangleAlert : null
   return (
     <span
       data-outcome={outcome}
       className={cx(
         'inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-bold uppercase leading-none tracking-[0.08em] ring-1 ring-inset ring-current/15',
-        denied ? 'bg-bad-soft text-bad-ink' : 'bg-warn-soft text-warn-ink',
+        outcome === 'denied' ? 'bg-bad-soft text-bad-ink' : outcome === 'failed' ? 'bg-warn-soft text-warn-ink' : 'bg-ok-soft text-ok-ink',
       )}
     >
-      <Icon size={11} strokeWidth={2.5} aria-hidden /> {denied ? 'Refused' : 'Failed'}
+      {Icon && <Icon size={11} strokeWidth={2.5} aria-hidden />} {outcomeWord[outcome]}
     </span>
   )
 }
 
-function CategoryIcon({ cat }: { cat: Category }) {
+/** A person's picture: their profile image, or their initial when there is none (a deleted user, no id). */
+function PersonAvatar({ id, label, size }: { id: string; label: string; size: number }) {
+  const [failed, setFailed] = useState(false)
+  return (
+    <span className="inline-block shrink-0 align-middle leading-none">
+      {id && !failed ? (
+        <img src={avatarURL(id)} alt="" loading="lazy" width={size} height={size} onError={() => setFailed(true)} className="rounded-full bg-surface-2 object-cover" style={{ width: size, height: size }} />
+      ) : (
+        <Avatar name={label.replace(/^[^\p{L}\p{N}]+/u, '') || '?'} size={size} />
+      )}
+    </span>
+  )
+}
+
+/** Who acted: a person's picture, or an icon for the command line, an integration, a token or nobody signed in. */
+function ActorAvatar({ e, size }: { e: AuditEvent; size: number }) {
+  const Icon = ({ system: SquareTerminal, service: Plug, anonymous: UserX } as Record<string, LucideIcon>)[e.actor_kind] ?? (e.actor_id ? null : KeyRound)
+  if (!Icon) return <PersonAvatar id={e.actor_id} label={actorName(e)} size={size} />
+  return (
+    <span
+      className={cx('grid shrink-0 place-items-center rounded-full ring-1 ring-inset', e.actor_kind === 'anonymous' ? 'bg-surface-2 text-muted ring-line' : 'bg-accent-soft text-accent-ink ring-accent/25')}
+      style={{ width: size, height: size }}
+    >
+      <Icon size={Math.round(size * 0.5)} aria-hidden />
+    </span>
+  )
+}
+
+/** The kind of event as an icon; its name is always written next to it. */
+function CategoryIcon({ cat, size = 15, className }: { cat: Category; size?: number; className?: string }) {
   const Icon = icons[cat]
   return (
-    <span title={catLabel(cat)} className="grid size-8 shrink-0 place-items-center rounded-lg bg-surface-2 text-accent-ink ring-1 ring-inset ring-line">
-      <Icon size={15} aria-hidden />
-      <span className="sr-only">{catLabel(cat)}: </span>
+    <span aria-hidden className={cx('grid shrink-0 place-items-center text-accent-ink', className)}>
+      <Icon size={size} />
     </span>
   )
 }
 
-/** One event: the sentence, then when and how it ended; the button opens the details. */
-export function AuditRow({ e, open, onToggle, onActor }: { e: AuditEvent; open: boolean; onToggle: () => void; onActor?: (e: AuditEvent) => void }) {
-  const detailId = useId()
-  const bad = e.outcome !== 'ok'
+/** The event as a sentence: actor and target stronger, a target user with their picture, an unnamed target as its id. */
+function Sentence({ e }: { e: AuditEvent }) {
+  const userTarget = e.target_type === 'user' && !!e.target_id
   return (
-    <li className={cx('relative', bad && (e.outcome === 'denied' ? 'bg-bad-soft/35' : 'bg-warn-soft/35'))} data-testid="audit-row">
-      {bad && <span aria-hidden className={cx('absolute inset-y-0 left-0 w-1', e.outcome === 'denied' ? 'bg-bad' : 'bg-warn')} />}
+    <>
+      {describe(e).map((p, i) =>
+        p.note ? (
+          <span key={i} className="text-muted">
+            {p.text}
+          </span>
+        ) : p.strong ? (
+          <strong key={i} className={cx('font-semibold', p.id && 'font-mono text-[0.9em]')} title={p.id}>
+            {i > 0 && userTarget && !p.id ? (
+              <>
+                {/* the picture and the name's first letter never part at a line end */}
+                <span className="whitespace-nowrap">
+                  <span className="mr-1 inline-block align-[-3px]">
+                    <PersonAvatar id={e.target_id} label={p.text} size={17} />
+                  </span>
+                  {[...p.text][0]}
+                </span>
+                {[...p.text].slice(1).join('')}
+              </>
+            ) : (
+              p.text
+            )}
+          </strong>
+        ) : (
+          <span key={i}>{p.text}</span>
+        ),
+      )}
+    </>
+  )
+}
+
+function Time({ at, className }: { at: string; className?: string }) {
+  return (
+    <time dateTime={at} title={exactTime(at)} className={cx('whitespace-nowrap tabular-nums', className)}>
+      {rowTime(at)}
+    </time>
+  )
+}
+
+/** One event: who (picture with the kind of event on it), the sentence, how it ended, and when; it opens the details. */
+export function AuditRow({ e, selected, onOpen }: { e: AuditEvent; selected?: boolean; onOpen: () => void }) {
+  const bad = e.outcome !== 'ok'
+  const cat = categoryOf(e.action)
+  return (
+    <li className={cx('relative', selected ? 'bg-accent-soft/50' : bad && (e.outcome === 'denied' ? 'bg-bad-soft/35' : 'bg-warn-soft/35'))} data-testid="audit-row">
+      {(bad || selected) && <span aria-hidden className={cx('absolute inset-y-0 left-0 w-1', selected ? 'bg-accent' : e.outcome === 'denied' ? 'bg-bad' : 'bg-warn')} />}
       <button
         type="button"
-        aria-expanded={open}
-        aria-controls={detailId}
-        onClick={onToggle}
-        className="flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-5"
+        aria-haspopup="dialog"
+        aria-current={selected || undefined}
+        onClick={onOpen}
+        className="group flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-surface-2/60 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent sm:px-5"
       >
-        <CategoryIcon cat={categoryOf(e.action)} />
+        <span className="relative mt-0.5 shrink-0">
+          <ActorAvatar e={e} size={34} />
+          <CategoryIcon cat={cat} size={10} className="absolute -bottom-1 -right-1 size-[18px] rounded-full bg-surface ring-2 ring-surface" />
+        </span>
         <span className="min-w-0 flex-1">
           <span className="block text-sm leading-relaxed text-fg [overflow-wrap:anywhere]">
-            {describe(e).map((p, i) =>
-              p.strong ? (
-                <strong key={i} className="font-semibold">
-                  {p.text}
-                </strong>
-              ) : (
-                <span key={i}>{p.text}</span>
-              ),
-            )}
+            <Sentence e={e} />
           </span>
           <span className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted">
-            <time dateTime={e.at} title={exactTime(e.at)} className="tabular-nums">
-              {when(e.at)}
-            </time>
+            <Time at={e.at} className="sm:hidden" />
+            <span>{catLabel(cat)}</span>
             <OutcomeChip outcome={e.outcome} />
             {kindBadge[e.actor_kind] && <Badge>{kindBadge[e.actor_kind]}</Badge>}
           </span>
         </span>
-        <ChevronDown size={16} aria-hidden className={cx('mt-1.5 shrink-0 text-muted transition-transform motion-reduce:transition-none', open && 'rotate-180')} />
+        {/* on a phone the time moves under the sentence, which keeps the width */}
+        <span className="flex shrink-0 items-center gap-1 pt-0.5 text-xs text-muted">
+          <Time at={e.at} className="hidden sm:inline" />
+          <ChevronRight size={15} aria-hidden className="transition-transform group-hover:translate-x-0.5 motion-reduce:transition-none" />
+        </span>
       </button>
-      {open && <AuditDetails id={detailId} e={e} onActor={onActor} />}
     </li>
   )
 }
 
-/** The structured record behind a sentence: names and addresses only, never a value. */
-export function AuditDetails({ id, e, onActor }: { id?: string; e: AuditEvent; onActor?: (e: AuditEvent) => void }) {
-  const rows: [string, React.ReactNode][] = [
-    ['When', exactTime(e.at)],
-    ['Action', <code key="a" className="rounded bg-surface-2 px-1 py-0.5 text-xs">{e.action}</code>],
-    ['Who', [actorName(e), kindBadge[e.actor_kind] ?? (e.actor_kind === 'anonymous' ? 'not signed in' : ''), e.actor_id].filter(Boolean).join(' · ')],
-  ]
-  if (targetName(e)) rows.push(['Target', [e.target_type.replace(/_/g, ' '), targetName(e), e.target_label && e.target_id !== e.target_label ? e.target_id : ''].filter(Boolean).join(' · ')])
-  rows.push(['Outcome', e.outcome === 'ok' ? 'Succeeded' : e.outcome === 'denied' ? 'Refused' : 'Failed'])
-  if (e.ip) rows.push(['IP address', e.ip])
-  if (e.user_agent) rows.push(['Browser or client', e.user_agent])
-  for (const [k, v] of metaRows(e.meta)) rows.push([k[0].toUpperCase() + k.slice(1), v])
+function Section({ title, children }: { title: ReactNode; children: ReactNode }) {
   return (
-    <div id={id} className="border-t border-line/70 bg-bg-soft/60 px-4 py-3 sm:pl-16 sm:pr-5">
-      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">
-        {rows.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-xs font-medium text-muted sm:pt-0.5">{k}</dt>
-            <dd className="mb-1 min-w-0 [overflow-wrap:anywhere] sm:mb-0">{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {onActor && e.actor_id && (
-        <Btn variant="ghost" className="mt-2 -ml-3" onClick={() => onActor(e)}>
-          <History size={14} aria-hidden /> Everything by {actorName(e)}
-        </Btn>
-      )}
+    <section>
+      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">{title}</h3>
+      {children}
+    </section>
+  )
+}
+
+const dlCls = 'grid grid-cols-[minmax(5.5rem,auto)_minmax(0,1fr)] gap-x-4 gap-y-2.5 text-sm'
+
+function Row({ k, children }: { k: ReactNode; children: ReactNode }) {
+  return (
+    <div className="contents">
+      <dt className="pt-0.5 text-xs text-muted">{k}</dt>
+      <dd className="min-w-0 [overflow-wrap:anywhere]">{children}</dd>
     </div>
+  )
+}
+
+/** A face, a name and a line under it. */
+function PersonRow({ avatar, name, sub }: { avatar: ReactNode; name: ReactNode; sub?: ReactNode }) {
+  return (
+    <div className="flex min-w-0 items-center gap-3">
+      {avatar}
+      <div className="min-w-0">
+        <div className="font-medium [overflow-wrap:anywhere]">{name}</div>
+        {sub && <div className="text-xs text-muted [overflow-wrap:anywhere]">{sub}</div>}
+      </div>
+    </div>
+  )
+}
+
+/** A user known by id only: their account now, or that it no longer exists. */
+function useUser(id: string, enabled = true) {
+  const q = useQuery({ queryKey: ['admin', 'users', 'one', id], queryFn: () => api<AdminUser>(`/api/v1/users/${enc(id)}`), enabled: !!id && enabled, retry: false, staleTime: 300_000 })
+  return { user: q.data, gone: isMissing(q.error), loading: q.isLoading }
+}
+
+function AffectedPerson({ p }: { p: Person }) {
+  const { user, gone, loading } = useUser(p.id, !p.label)
+  const name = p.label || user?.email || ''
+  return (
+    <PersonRow
+      avatar={<PersonAvatar id={p.id} label={name} size={32} />}
+      name={name || (gone ? 'A deleted user' : loading ? 'Loading…' : 'Unknown user')}
+      sub={p.id && <code className="text-[11px]">{p.id}</code>}
+    />
+  )
+}
+
+/** A grant as people read it: "pat@example.com · can read", "Finance (group) · can edit", "Everyone · can read". */
+function Principal({ p }: { p: string }) {
+  const m = p.match(/^(?:(user|group):)?(\S+) (read|write)$/)
+  const user = useUser(m?.[1] === 'user' && m[2] !== '*' ? m[2] : '')
+  const groups = useGroups()
+  if (!m) return <>{p}</>
+  const [, type, id, perm] = m
+  const can = perm === 'write' ? 'can edit' : 'can read'
+  if (id === '*') return <>Everyone · {can}</>
+  if (type === 'group') {
+    const g = groups.data?.find((x) => x.id === id)
+    return (
+      <span className="inline-flex items-center gap-1.5">
+        <Users size={13} aria-hidden className="text-muted" /> {g ? g.name : groups.isLoading ? id : 'A deleted group'} · {can}
+      </span>
+    )
+  }
+  const label = user.user?.email ?? (user.gone ? 'A deleted user' : id)
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <PersonAvatar id={id} label={label} size={16} /> {label} · {can}
+    </span>
+  )
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
+/** A recorded value, readable: words for yes and no, chips for lists, an indented outline for objects, long text in a scroll box. */
+function Value({ v }: { v: unknown }) {
+  if (v === undefined) return <span className="italic text-muted">not recorded</span>
+  if (v === null || v === '') return <span className="italic text-muted">empty</span>
+  if (typeof v === 'boolean') return <>{v ? 'Yes' : 'No'}</>
+  if (typeof v === 'number') return <span className="tabular-nums">{v.toLocaleString('en-US')}</span>
+  if (Array.isArray(v))
+    return v.length ? (
+      <ul className="flex flex-wrap gap-1">
+        {v.map((x, i) => (
+          <li key={i} className="max-w-full rounded-md bg-surface-2 px-1.5 py-0.5 text-xs ring-1 ring-inset ring-line [overflow-wrap:anywhere]">
+            <Value v={x} />
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <span className="italic text-muted">none</span>
+    )
+  if (isObj(v))
+    return (
+      <dl className="space-y-1 border-l-2 border-line pl-3">
+        {Object.entries(v)
+          .filter(([k]) => !secretKey(k))
+          .map(([k, x]) => (
+            <div key={k} className="flex flex-wrap gap-x-2">
+              <dt className="text-muted">{k.replace(/_/g, ' ')}</dt>
+              <dd className="min-w-0">
+                <Value v={x} />
+              </dd>
+            </div>
+          ))}
+      </dl>
+    )
+  const text = String(v)
+  return text.length > 160 ? <span className="block max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-bg-soft p-2 font-mono text-xs">{text}</span> : <>{text}</>
+}
+
+const tagCls = 'mt-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase leading-none tracking-[0.06em]'
+
+/** Before and after: two tinted lines for a value, one line per item for a list (added, removed, kept), key by key for objects. */
+function Diff({ from, to, item }: { from: unknown; to: unknown; item?: (x: unknown) => ReactNode }) {
+  if (Array.isArray(from) || Array.isArray(to)) {
+    const was = Array.isArray(from) ? from : null
+    const now = Array.isArray(to) ? to : []
+    const has = (xs: unknown[], x: unknown) => xs.some((y) => same(x, y))
+    const lines: [string, unknown][] = was
+      ? [...was.filter((x) => !has(now, x)).map((x): [string, unknown] => ['removed', x]), ...now.filter((x) => !has(was, x)).map((x): [string, unknown] => ['added', x]), ...now.filter((x) => has(was, x)).map((x): [string, unknown] => ['kept', x])]
+      : now.map((x): [string, unknown] => ['now', x])
+    return (
+      <ul className="space-y-1">
+        {!was && <li className="text-xs italic text-muted">The list before was not recorded. After:</li>}
+        {lines.map(([how, x], i) => (
+          <li key={i} className={cx('flex items-start gap-2 rounded-md px-2 py-1', how === 'removed' && 'bg-bad-soft/60 text-bad-ink', how === 'added' && 'bg-ok-soft/60 text-ok-ink')}>
+            <span aria-hidden className="w-3 shrink-0 font-mono font-semibold">
+              {how === 'removed' ? '−' : how === 'added' ? '+' : ''}
+            </span>
+            <span className="sr-only">{how === 'now' ? '' : how + ': '}</span>
+            <span className={cx('min-w-0 [overflow-wrap:anywhere]', how === 'kept' && 'text-muted')}>{item ? item(x) : <Value v={x} />}</span>
+          </li>
+        ))}
+        {!lines.length && <li className="italic text-muted">none before or after</li>}
+      </ul>
+    )
+  }
+  if (isObj(from) && isObj(to))
+    return (
+      <dl className="space-y-1.5">
+        {[...new Set([...Object.keys(from), ...Object.keys(to)])]
+          .filter((k) => !secretKey(k))
+          .map((k) => (
+            <div key={k}>
+              <dt className={cx('text-xs', same(from[k], to[k]) ? 'text-muted' : 'font-medium')}>{k.replace(/_/g, ' ')}</dt>
+              <dd className="mt-0.5 min-w-0 pl-3">{same(from[k], to[k]) ? <Value v={to[k]} /> : <Diff from={from[k]} to={to[k]} />}</dd>
+            </div>
+          ))}
+      </dl>
+    )
+  return (
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 gap-y-1.5">
+      <span className={cx(tagCls, 'bg-bad-soft text-bad-ink')}>Before</span>
+      <span className="min-w-0 [overflow-wrap:anywhere]">
+        <Value v={from} />
+      </span>
+      <span className={cx(tagCls, 'bg-ok-soft text-ok-ink')}>After</span>
+      <span className="min-w-0 font-medium [overflow-wrap:anywhere]">
+        <Value v={to} />
+      </span>
+    </div>
+  )
+}
+
+function Changes({ list }: { list: Change[] }) {
+  return (
+    <ul className="divide-y divide-line/70 overflow-hidden rounded-xl border border-line">
+      {list.map((c, i) => (
+        <li key={i} className="px-3 py-2.5 text-sm">
+          <div className="mb-1.5 text-xs font-semibold [overflow-wrap:anywhere]">{c.field.includes('.') ? <code>{c.field}</code> : cap(c.field.replace(/_/g, ' '))}</div>
+          {c.note ? <p className="text-xs text-muted">{cap(c.note)}</p> : <Diff from={c.from} to={c.to} item={c.field === 'grants' ? (x) => <Principal p={String(x)} /> : undefined} />}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** Where the request came from: the client in words with an icon, and the raw string, which its sender controls. */
+function Client({ e }: { e: AuditEvent }) {
+  if (!e.user_agent)
+    return <span className="text-muted">{e.actor_kind === 'system' ? 'The kera command on the server: no network request' : e.actor_kind === 'service' ? 'Kera itself, during an integration run' : 'Not recorded'}</span>
+  const c = parseUserAgent(e.user_agent)
+  const Icon = !c ? null : c.kind === 'browser' ? { phone: Smartphone, tablet: Tablet, desktop: Monitor }[c.device ?? 'desktop'] : c.kind === 'library' ? Braces : SquareTerminal
+  return (
+    <div className="space-y-1">
+      {c && Icon && (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Icon size={16} aria-hidden className="text-accent-ink" />
+          <span className="font-medium">{clientText(c)}</span>
+          <Badge>{c.kind === 'browser' ? cap(c.device ?? 'desktop') + ' browser' : c.kind === 'library' ? 'Library' : 'Command line'}</Badge>
+        </p>
+      )}
+      <div className="flex items-start gap-1">
+        <code className={cx('min-w-0 flex-1 pt-1.5 [overflow-wrap:anywhere]', c ? 'text-[11px] text-muted' : 'text-xs')}>{e.user_agent}</code>
+        <IconButton label="Copy the user agent" onClick={async () => (await copyText(e.user_agent)) && toast('Copied')}>
+          <Copy size={14} />
+        </IconButton>
+      </div>
+    </div>
+  )
+}
+
+/** Everything one event holds, for a person: what happened, when, who, to whom, what changed, and from where. Never a value. */
+export function AuditDetails({ e, onActor }: { e: AuditEvent; onActor?: (e: AuditEvent) => void }) {
+  const cat = categoryOf(e.action)
+  const diff = changes(e)
+  const people = affected(e)
+  const skip = new Set(diff.used)
+  if (e.meta?.id === e.target_id) skip.add('id') // the route's id, which the target shows
+  if (e.action.startsWith('group.member_')) skip.add('users') // shown as affected users
+  const extra = metaRows(e.meta, skip)
+  const type = kinds[e.target_type] ?? e.target_type.replace(/_/g, ' ')
+  return (
+    <div className="space-y-6 p-4 sm:p-5">
+      <div className="flex items-start gap-3">
+        <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent-soft ring-1 ring-inset ring-accent/20">
+          <CategoryIcon cat={cat} size={18} />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] leading-relaxed [overflow-wrap:anywhere]">
+            <Sentence e={e} />
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <OutcomeChip outcome={e.outcome} always />
+            <Badge>{catLabel(cat)}</Badge>
+          </div>
+        </div>
+      </div>
+
+      <Section title="When">
+        <time dateTime={e.at} className="block text-sm">
+          {exactTime(e.at)}
+        </time>
+        <span className="text-xs text-muted">{cap(relative(e.at))}, in your time zone</span>
+      </Section>
+
+      <Section title="Who">
+        <PersonRow avatar={<ActorAvatar e={e} size={36} />} name={actorName(e)} sub={[kindLine[e.actor_kind], e.actor_id].filter(Boolean).join(' · ')} />
+        {onActor && e.actor_id && (
+          <Btn variant="ghost" className="mt-1 -ml-3" onClick={() => onActor(e)}>
+            <History size={14} aria-hidden /> Everything by {actorName(e)}
+          </Btn>
+        )}
+      </Section>
+
+      {people.length > 0 && (
+        <Section title={people.length === 1 ? 'Affected user' : `Affected users (${people.length})`}>
+          <ul className="space-y-2.5">
+            {people.map((p) => (
+              <li key={p.id || p.label}>
+                <AffectedPerson p={p} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      <Section title="What">
+        <dl className={dlCls}>
+          <Row k="Action">
+            <code className="rounded bg-surface-2 px-1 py-0.5 text-xs">{e.action}</code>
+          </Row>
+          {(e.target_id || e.target_label) && (
+            <Row k={cap(type || 'target')}>
+              {unnamed(e) ? (
+                <>
+                  <code className="text-xs">{e.target_id}</code>
+                  <p className="mt-1 text-xs text-muted">
+                    Only its id was recorded{e.action.endsWith('.delete') && e.outcome === 'ok' ? ', and this event deleted it, so its name cannot be looked up' : ''}.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <span className="font-medium">{targetName(e)}</span>
+                  {e.target_label && e.target_id && e.target_id !== e.target_label && <code className="block text-[11px] text-muted">{e.target_id}</code>}
+                </>
+              )}
+            </Row>
+          )}
+        </dl>
+      </Section>
+
+      {diff.list.length > 0 && (
+        <Section title="Changes">
+          <Changes list={diff.list} />
+        </Section>
+      )}
+
+      {extra.length > 0 && (
+        <Section title="Details">
+          <dl className={dlCls}>
+            {extra.map(([k, v]) => (
+              <Row key={k} k={cap(k)}>
+                <Value v={v} />
+              </Row>
+            ))}
+          </dl>
+        </Section>
+      )}
+
+      <Section title="Source">
+        <dl className={dlCls}>
+          <Row k="IP address">{e.ip ? <code className="text-xs">{e.ip}</code> : <span className="text-muted">Not recorded</span>}</Row>
+          <Row k="Browser or client">
+            <Client e={e} />
+          </Row>
+        </dl>
+      </Section>
+
+      <p className="border-t border-line pt-3 text-[11px] text-muted">
+        Event <code>{e.id}</code>
+      </p>
+    </div>
+  )
+}
+
+/** The details in a side panel: Esc, the close button or a click outside closes it, and focus goes back to the row. */
+function DetailsPanel({ e, onClose, onActor }: { e: AuditEvent | null; onClose: () => void; onActor: (e: AuditEvent) => void }) {
+  return (
+    <Dialog open={!!e} onClose={onClose} drawer label="Event details" testId="audit-details">
+      {e && (
+        <div className="flex h-full flex-col">
+          <DialogHeader title="Event details" onClose={onClose} />
+          <div className="flex-1 overflow-y-auto">
+            <AuditDetails e={e} onActor={onActor} />
+          </div>
+        </div>
+      )}
+    </Dialog>
   )
 }
 
@@ -173,7 +565,7 @@ export function AuditPage() {
       { replace: true },
     )
   const [reset, setReset] = useState(0) // remounts the text filters when everything is cleared
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [open, setOpen] = useState<AuditEvent | null>(null)
   const qs = auditQuery(f).toString()
   const events = useInfiniteQuery({
     queryKey: ['admin', 'audit', qs],
@@ -182,6 +574,7 @@ export function AuditPage() {
     getNextPageParam: (last) => last.next || undefined,
   })
   const list = events.data?.pages.flatMap((p) => p.events) ?? []
+  const byActor = (x: AuditEvent) => (setOpen(null), set({ actor: x.actor_id, name: x.actor_label || x.actor_id }), setReset((n) => n + 1))
   const filtered = Object.values(f).some(Boolean)
   const [exporting, setExporting] = useState(false)
   const exportCsv = async () => {
@@ -194,7 +587,7 @@ export function AuditPage() {
     <Page
       title="Audit log"
       actions={
-        <Btn onClick={() => void exportCsv()} disabled={exporting} data-testid="audit-export">
+        <Btn onClick={() => void exportCsv()} disabled={exporting} data-testid="audit-export" title="Times in the file are UTC, written as RFC 3339 (2026-03-10T15:04:05Z), so scripts and spreadsheets read them the same anywhere">
           {exporting ? <Spinner /> : <Download size={15} aria-hidden />} Export CSV
         </Btn>
       }
@@ -248,17 +641,18 @@ export function AuditPage() {
             <Loading q={events} />
           </div>
         ) : list.length ? (
-          <ol aria-label="Audit events" className="divide-y divide-line/70">
-            {list.map((e) => (
-              <AuditRow
-                key={e.id}
-                e={e}
-                open={openId === e.id}
-                onToggle={() => setOpenId(openId === e.id ? null : e.id)}
-                onActor={(x) => (set({ actor: x.actor_id, name: x.actor_label || x.actor_id }), setReset((n) => n + 1))}
-              />
+          <div aria-label="Audit events" role="group">
+            {byDay(list).map(([day, evs]) => (
+              <section key={day} aria-label={dayLabel(evs[0].at)}>
+                <h4 className="border-b border-line/70 bg-surface-2/50 px-4 py-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted sm:px-5">{dayLabel(evs[0].at)}</h4>
+                <ol className="divide-y divide-line/70 border-b border-line/70 last:border-b-0">
+                  {evs.map((e) => (
+                    <AuditRow key={e.id} e={e} selected={open?.id === e.id} onOpen={() => setOpen(e)} />
+                  ))}
+                </ol>
+              </section>
             ))}
-          </ol>
+          </div>
         ) : (
           <AuditEmpty filtered={filtered} />
         )}
@@ -274,6 +668,7 @@ export function AuditPage() {
         {events.data ? `${list.length} events shown` : ''}
       </p>
       <Retention />
+      <DetailsPanel e={open} onClose={() => setOpen(null)} onActor={byActor} />
     </Page>
   )
 }

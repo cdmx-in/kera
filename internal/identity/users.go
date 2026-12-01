@@ -163,7 +163,7 @@ func (h *handler) updateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	e := audit.Event{TargetID: id, TargetLabel: before.Email, Meta: map[string]any{}}
 	if body.Name != nil && strings.TrimSpace(*body.Name) != before.Name {
-		e.Action, e.Meta["name_changed"] = "user.rename", true
+		e.Action, e.Meta["changes"] = "user.rename", map[string]any{"name": map[string]any{"from": before.Name, "to": strings.TrimSpace(*body.Name)}}
 	}
 	if body.Role != nil && *body.Role != before.Role {
 		e.Action, e.Meta["from"], e.Meta["to"] = "user.role_change", before.Role, *body.Role

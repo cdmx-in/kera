@@ -19,6 +19,7 @@ import (
 	"github.com/cdmx-in/kera/internal/access"
 	"github.com/cdmx-in/kera/internal/api"
 	"github.com/cdmx-in/kera/internal/app"
+	"github.com/cdmx-in/kera/internal/audit"
 	"github.com/cdmx-in/kera/internal/ids"
 	"github.com/cdmx-in/kera/internal/tools"
 )
@@ -124,11 +125,31 @@ func (h *handler) update(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, r, fmt.Errorf("update skill: %w", err))
 		return
 	}
+	changes := map[string]any{} // switches only: the skill's text is content and stays out of the log
+	for k, c := range map[string]struct {
+		was bool
+		now *bool
+	}{"enabled": {s.Enabled, f.Enabled}, "lazy": {s.Lazy, f.Lazy}} {
+		if c.now != nil && *c.now != c.was {
+			changes[k] = map[string]any{"from": c.was, "to": *c.now}
+		}
+	}
+	e := audit.Event{TargetID: s.ID, TargetLabel: s.Name}
+	if len(changes) > 0 {
+		e.Meta = map[string]any{"changes": changes}
+	}
+	audit.Record(r.Context(), e)
 	h.get(w, r)
 }
 
 func (h *handler) delete(w http.ResponseWriter, r *http.Request) {
-	err := Delete(r.Context(), h.db, r.PathValue("id"))
+	s, err := h.load(r) // its name, for the audit event: the id alone says nothing once the skill is gone
+	if err != nil {
+		api.Fail(w, r, err)
+		return
+	}
+	audit.Record(r.Context(), audit.Event{TargetID: s.ID, TargetLabel: s.Name})
+	err = Delete(r.Context(), h.db, s.ID)
 	if errors.Is(err, ErrNotFound) {
 		err = errNotFound
 	}
@@ -172,6 +193,11 @@ func (h *handler) importZip(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, r, err)
 		return
 	}
+	e := audit.Event{Meta: map[string]any{"skills": names(res)}}
+	if len(res) == 1 {
+		e.TargetID, e.TargetLabel = res[0].ID, res[0].Name
+	}
+	audit.Record(r.Context(), e)
 	if warns == nil {
 		warns = []string{}
 	}
@@ -183,6 +209,14 @@ type Result struct {
 	Name    string `json:"name"`
 	ID      string `json:"id"`
 	Outcome string `json:"outcome"`
+}
+
+func names(res []Result) []string {
+	out := make([]string, 0, len(res))
+	for _, x := range res {
+		out = append(out, x.Name)
+	}
+	return out
 }
 
 // Import upserts every skill in one transaction (not managed) and adds the

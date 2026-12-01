@@ -64,7 +64,7 @@ const people = (m: Meta) => {
   return n ? plural(n, 'person', 'people') : 'people'
 }
 
-const kinds: Record<string, string> = { model: 'model', knowledge: 'knowledge collection', tool_server: 'tool server', prompt: 'prompt', chat: 'chat', folder: 'folder', skill: 'skill' }
+export const kinds: Record<string, string> = { model: 'model', knowledge: 'knowledge collection', tool_server: 'tool server', prompt: 'prompt', chat: 'chat', folder: 'folder', skill: 'skill' }
 
 /** The catalogue. Keys are the server's action names. */
 export const catalogue: Record<string, Entry> = {
@@ -112,7 +112,7 @@ export const catalogue: Record<string, Entry> = {
   'connection.test': { say: 'test a model connection' },
   'connection.delete': { say: 'delete the model connection {t}' },
   'integration.run': { say: 'start the integration {t}' },
-  'skill.import': { say: 'import a skill' },
+  'skill.import': { say: (m, e) => (targetName(e) ? 'import the skill {t}' : list(m.skills).length ? `import the skills ${names(list(m.skills))}` : 'import a skill') },
   'skill.update': { say: 'update the skill {t}' },
   'skill.delete': { say: 'delete the skill {t}' },
   'brand.asset_upload': { say: 'upload a brand image' },
@@ -198,7 +198,14 @@ export interface Part {
   text: string
   /** actor or target: shown stronger */
   strong?: boolean
+  /** a target known only by its id: text is the id cut short, id the whole of it */
+  id?: string
+  /** a remark in a quieter voice: "(name not recorded)" */
+  note?: boolean
 }
+
+/** A target with an opaque id and no recorded name: older events, and events whose target was never named. */
+export const unnamed = (e: AuditEvent) => !e.target_label && /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(e.target_id)
 
 /** The event as sentence parts: actor, verb, target, detail. */
 export function describe(e: AuditEvent): Part[] {
@@ -217,7 +224,8 @@ export function describe(e: AuditEvent): Part[] {
   const verb = e.outcome === 'ok' ? past(phrase) : `tried to ${phrase}`
   const [before, after = ''] = verb.split('{t}')
   const parts: Part[] = [{ text: actorName(e), strong: e.actor_kind !== 'anonymous' }, { text: ' ' + before }]
-  if (verb.includes('{t}')) parts.push({ text: targetName(e) || 'something', strong: true }, { text: after })
+  if (verb.includes('{t}') && unnamed(e)) parts.push({ text: e.target_id.slice(0, 8) + '…', strong: true, id: e.target_id }, { text: ' (name not recorded)', note: true }, { text: after })
+  else if (verb.includes('{t}')) parts.push({ text: targetName(e) || 'something', strong: true }, { text: after })
   if (extra) parts.push({ text: extra })
   return parts.filter((p) => p.text)
 }
@@ -233,33 +241,134 @@ export function secretKey(k: string): boolean {
   return secretWords.some((w) => s.endsWith(w))
 }
 
-/** Meta as label/value rows for the detail panel: names only, secret-looking keys left out. */
-export function metaRows(m: Meta): [string, string][] {
+/** Meta as label/value rows for the details: secret-looking keys left out, and the keys in skip (shown as changes). */
+export function metaRows(m: Meta, skip: Set<string> = new Set()): [string, unknown][] {
   return Object.entries(m ?? {})
-    .filter(([k]) => !secretKey(k))
-    .map(([k, v]) => [k.replace(/_/g, ' '), Array.isArray(v) ? v.join(', ') || '(none)' : typeof v === 'boolean' ? (v ? 'yes' : 'no') : typeof v === 'object' && v ? JSON.stringify(v) : String(v)])
+    .filter(([k]) => !secretKey(k) && !skip.has(k))
+    .map(([k, v]) => [k.replace(/_/g, ' '), v])
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
-const clock = (d: Date) => `${pad(d.getHours())}:${pad(d.getMinutes())}`
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 
-/** "just now", "12 min ago", "10:32 today", "10:32 yesterday", "Tue 10:32", "3 Nov, 10:32", "3 Nov 2025, 10:32" (local time). */
-export function when(iso: string, now = new Date()): string {
-  const d = new Date(iso)
-  const s = (now.getTime() - d.getTime()) / 1000
-  if (s >= 0 && s < 60) return 'just now'
-  if (s >= 0 && s < 3600) return `${Math.floor(s / 60)} min ago`
-  const days = Math.round((dayStart(now) - dayStart(d)) / 86400_000)
-  if (days === 0) return `${clock(d)} today`
-  if (days === 1) return `${clock(d)} yesterday`
-  if (days > 1 && days < 7) return `${d.toLocaleDateString('en-GB', { weekday: 'short' })} ${clock(d)}`
-  const opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', ...(d.getFullYear() !== now.getFullYear() && { year: 'numeric' }) }
-  return `${d.toLocaleDateString('en-GB', opts)}, ${clock(d)}`
+/** "3:04 PM" in the viewer's time zone; with seconds "3:04:05 PM". */
+export function clock(d: Date, seconds = false): string {
+  const h = d.getHours()
+  return `${h % 12 || 12}:${pad(d.getMinutes())}${seconds ? ':' + pad(d.getSeconds()) : ''} ${h < 12 ? 'AM' : 'PM'}`
 }
 
-/** The exact time, for the tooltip and the detail panel. */
-export const exactTime = (iso: string) => new Date(iso).toLocaleString('en-GB', { dateStyle: 'full', timeStyle: 'long' })
+/** The time on a row, under its day's heading: "just now", "12 min ago", then "3:04 PM". */
+export function rowTime(iso: string, now = new Date()): string {
+  const s = (now.getTime() - new Date(iso).getTime()) / 1000
+  if (s >= 0 && s < 60) return 'just now'
+  if (s >= 0 && s < 3600) return `${Math.floor(s / 60)} min ago`
+  return clock(new Date(iso))
+}
+
+/** A day's heading: "Today", "Yesterday", "Monday, 30 November", "Monday, 3 November 2025". */
+export function dayLabel(iso: string, now = new Date()): string {
+  const d = new Date(iso)
+  const days = Math.round((dayStart(now) - dayStart(d)) / 86400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return longDate(d, d.getFullYear() !== now.getFullYear())
+}
+
+/** "Tuesday, 10 March 2026", built from its parts: ICU puts the comma in some versions and not others. */
+const longDate = (d: Date, year = true) =>
+  `${d.toLocaleDateString('en-GB', { weekday: 'long' })}, ${d.getDate()} ${d.toLocaleDateString('en-GB', { month: 'long' })}${year ? ' ' + d.getFullYear() : ''}`
+
+/** Events (newest first) under their local day: [[day, events], ...]. */
+export function byDay(list: AuditEvent[]): [string, AuditEvent[]][] {
+  const out: [string, AuditEvent[]][] = []
+  for (const e of list) {
+    const day = new Date(dayStart(new Date(e.at))).toISOString()
+    if (out.at(-1)?.[0] === day) out.at(-1)![1].push(e)
+    else out.push([day, [e]])
+  }
+  return out
+}
+
+/** The exact moment, in the viewer's time zone: "Tuesday, 10 March 2026, 3:04:05 PM GMT+5:30". */
+export function exactTime(iso: string): string {
+  const d = new Date(iso)
+  const zone = new Intl.DateTimeFormat('en-US', { timeZoneName: 'short' }).formatToParts(d).find((p) => p.type === 'timeZoneName')?.value
+  return `${longDate(d)}, ${clock(d, true)}${zone ? ' ' + zone : ''}`
+}
+
+const rtf = new Intl.RelativeTimeFormat('en', { numeric: 'auto' })
+
+/** "12 minutes ago", "yesterday", "3 months ago". */
+export function relative(iso: string, now = new Date()): string {
+  const s = (new Date(iso).getTime() - now.getTime()) / 1000
+  for (const [unit, size] of [['year', 31536000], ['month', 2592000], ['day', 86400], ['hour', 3600], ['minute', 60]] as const) {
+    if (Math.abs(s) >= size) return rtf.format(Math.round(s / size), unit)
+  }
+  return 'just now'
+}
+
+/** One line of the before/after view. from or to undefined: not recorded; note says why there is no value. */
+export interface Change {
+  field: string
+  from?: unknown
+  to?: unknown
+  note?: string
+}
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * What changed, from what the event recorded: changes ({field: {from, to}}, written since the audit page showed
+ * them), the older shapes (user.role_change from/to, single switches, lists of field or setting names), and
+ * nothing else. used names the meta keys this took, so the details do not show them twice.
+ */
+export function changes(e: AuditEvent): { list: Change[]; used: Set<string> } {
+  const m = e.meta ?? {}
+  const out: Change[] = []
+  const used = new Set<string>()
+  const take = (k: string, c: Change) => (used.add(k), out.push(c))
+  if (isObj(m.changes)) {
+    used.add('changes')
+    for (const [field, v] of Object.entries(m.changes)) if (isObj(v) && !secretKey(field)) out.push({ field, from: v.from, to: v.to })
+  }
+  if (e.action === 'user.role_change' && (m.from || m.to)) (used.add('from'), take('to', { field: 'role', from: m.from || undefined, to: m.to || undefined }))
+  if (e.action === 'model.toggle' && typeof m.active === 'boolean') take('active', { field: 'active', to: m.active })
+  // recorded only when it changed (pipeline/http.go), so the value before is the other one
+  if (e.action === 'pipeline.update' && typeof m.env_shared === 'boolean') take('env_shared', { field: 'its token may read its variables', from: !m.env_shared, to: m.env_shared })
+  if (e.action === 'pipeline.override') for (const k of ['adopt', 'mass_delete']) if (k in m) take(k, { field: k.replace(/_/g, ' '), to: m[k] })
+  if (e.action === 'access.update' && Array.isArray(m.grants)) take('grants', { field: 'grants', to: m.grants })
+  if (m.name_changed === true && !out.some((c) => c.field === 'name')) take('name_changed', { field: 'name', note: 'changed; the old and new names were not recorded' })
+  for (const f of list(m.changed)) {
+    used.add('changed')
+    if (!out.some((c) => c.field === f)) out.push({ field: f, note: f === 'value' || secretKey(f) ? 'replaced; values are never stored' : 'saved; the value is not recorded' })
+  }
+  for (const f of list(m.settings)) (used.add('settings'), out.push({ field: f, note: 'changed; setting values are not recorded' }))
+  return { list: out, used }
+}
+
+/** A user an event acted on, other than the actor: by id when known, with the name or email recorded then. */
+export interface Person {
+  id: string
+  label: string
+}
+
+/** The users an event affected: its target when that is a user, the members a group change named, the users a grant names. */
+export function affected(e: AuditEvent): Person[] {
+  const m = e.meta ?? {}
+  const out: Person[] = []
+  const add = (id: string, label = '') => {
+    if ((id || label) && (!id || id !== e.actor_id) && !out.some((p) => (id ? p.id === id : p.label === label))) out.push({ id, label })
+  }
+  if (e.target_type === 'user' && (e.target_id || e.target_label.includes('@'))) add(e.target_id, e.target_label)
+  if (e.action.startsWith('group.member_')) for (const id of list(m.users)) add(id)
+  if (e.action === 'apikey.create' && str(m.owner)) add('', str(m.owner))
+  const grants = isObj(m.changes) && isObj(m.changes.grants) ? [...list(m.changes.grants.from), ...list(m.changes.grants.to)] : list(m.grants)
+  for (const g of grants) {
+    const id = g.match(/^user:(\S+)/)?.[1]
+    if (id && id !== '*') add(id)
+  }
+  return out
+}
 
 export interface Filters {
   actor: string

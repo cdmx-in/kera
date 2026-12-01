@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -173,6 +174,7 @@ func (h *handler) updateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	before, _ := h.group(r.Context(), id) // its old name, for the audit event; a missing group fails below
 	tag, err := h.a.DB.Exec(r.Context(), `UPDATE "group" SET name = COALESCE($2, name), description = COALESCE($3, description),
 		permissions = COALESCE($4, permissions), updated_at = now() WHERE id = $1`, id, f.Name, f.Description, f.Permissions)
 	if err != nil {
@@ -194,7 +196,11 @@ func (h *handler) updateGroup(w http.ResponseWriter, r *http.Request) {
 		changed = append(changed, "permissions")
 	}
 	g, _ := h.group(r.Context(), id)
-	audit.Record(r.Context(), audit.Event{TargetLabel: g.Name, Meta: map[string]any{"changed": changed}})
+	meta := map[string]any{"changed": changed}
+	if g.Name != before.Name {
+		meta["changes"] = map[string]any{"name": map[string]any{"from": before.Name, "to": g.Name}}
+	}
+	audit.Record(r.Context(), audit.Event{TargetLabel: g.Name, Meta: meta})
 	h.writeGroup(w, r, id)
 }
 
@@ -323,9 +329,22 @@ func (h *handler) putGrants(w http.ResponseWriter, r *http.Request) {
 	}
 	who := make([]string, 0, len(grants))
 	for _, g := range grants {
-		who = append(who, g.Principal+" "+string(g.Permission))
+		ptype, pid, _ := access.ParsePrincipal(g.Principal) // checked above; "*" is written as stored ("user:*"), like the old grants
+		who = append(who, ptype+":"+pid+" "+string(g.Permission))
 	}
-	audit.Record(r.Context(), audit.Event{TargetType: typ, TargetID: id, Meta: map[string]any{"grants": who}})
+	// The resource's name and the grants it had, for the audit event. Chats, folders and prompts stay unnamed:
+	// their titles are content.
+	var name string
+	if slices.Contains([]string{access.Model, access.Knowledge, access.ToolServer, access.Skill}, typ) {
+		_ = h.a.DB.QueryRow(r.Context(), `SELECT name FROM `+typ+` WHERE id = $1`, id).Scan(&name) // typ is one of these four table names
+	}
+	was := []string{}
+	if rows, err := h.a.DB.Query(r.Context(), `SELECT principal_type || ':' || principal_id || ' ' || permission FROM access_grant
+		WHERE resource_type = $1 AND resource_id = $2 ORDER BY 1`, typ, id); err == nil {
+		was, _ = pgx.CollectRows(rows, pgx.RowTo[string])
+	}
+	audit.Record(r.Context(), audit.Event{TargetType: typ, TargetID: id, TargetLabel: name,
+		Meta: map[string]any{"changes": map[string]any{"grants": map[string]any{"from": nonNil(was), "to": who}}}})
 	if err := access.Replace(r.Context(), h.a.DB, typ, id, grants, false); err != nil {
 		api.Fail(w, r, fmt.Errorf("replace grants: %w", err))
 		return
