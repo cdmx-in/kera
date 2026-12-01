@@ -39,6 +39,24 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.4.1',
+    date: '2026-12-01',
+    items: [
+      {
+        icon: Activity,
+        title: 'A stability fix',
+        for: 'admin',
+        text: 'This release includes a stability fix. Upgrading is recommended.',
+      },
+      {
+        icon: Braces,
+        title: 'Configuration files apply again',
+        for: 'admin',
+        text: 'Applying a configuration file could fail after an assistant had been saved in the web editor. It works again.',
+      },
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-12-01',
     items: [
