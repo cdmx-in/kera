@@ -39,6 +39,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.5.0',
+    date: '2026-12-01',
+    items: [
+      {
+        icon: SearchCheck,
+        title: 'Source check, built in',
+        for: 'admin',
+        text: 'An assistant that answers from knowledge can now list, under its replies, the statements whose numbers or codes are not in the passage they cite. There is nothing to install: switch it on in the assistant editor, under Capabilities. It is off until you do.',
+        link: { to: '/admin/help', label: 'How it works' },
+        limits: [
+          'It looks only at statements with a citation number. On test replies it caught most numbers that were changed on purpose, but none of the mistakes the model made by itself.',
+          'A note is a hint to check a number. A reply without a note is not verified.',
+          'About 1 in 25 correct replies got a note in the test, mostly for a value the assistant had worked out itself.',
+          'If you run the source check service from 1.4.0, it keeps working and its assistants are left to it. Rebuilding it changes its default threshold.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-12-01',
     items: [
