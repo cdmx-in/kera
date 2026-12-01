@@ -196,7 +196,10 @@ func Scan(text string) (string, map[string]int) {
 			tail := ""
 			if r.Verify != nil && !r.Verify(m) {
 				var ok bool
-				if tail, ok = shorten(m, r.Verify); !trimmed[r.ID] || !ok {
+				if !trimmed[r.ID] {
+					return m
+				}
+				if tail, ok = shorten(m, r.Verify); !ok {
 					return m
 				}
 			}
