@@ -130,6 +130,9 @@ func coalesceKind(k string) string {
 func enabledFeatures(f map[string]any) []string {
 	out := []string{}
 	for k, v := range f {
+		if k == "source_check" { // an assistant's setting, not something to switch per message
+			continue
+		}
 		switch x := v.(type) {
 		case nil:
 		case bool:

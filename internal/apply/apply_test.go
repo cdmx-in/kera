@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -638,27 +639,37 @@ func TestEmbeddingPrefixesInApply(t *testing.T) {
 // What the web editor and the API store for features must not stop an apply, not even one of a file without models.
 func TestEditorFeaturesDoNotBreakApply(t *testing.T) {
 	fx := setup(t)
+	ctx := context.Background()
 	mustExec(t, fx.db, `INSERT INTO model (id, name, features) VALUES
 		('off', 'Off', '{"web_search": false, "memory": false, "code_interpreter": false}'),
-		('on', 'On', '{"web_search": true}'),
-		('odd', 'Odd', '{"web_search": "native", "memory": "off", "guardrails": "off"}')`)
-	f, err := Parse([]byte("site:\n  name: Scratch\n"), ".", lookup(nil))
+		('on', 'On', '{"web_search": true, "source_check": true}'),
+		('odd', 'Odd', '{"source_check": "off", "web_search": "native"}')`)
+	f, err := Parse([]byte("site:\n  name: Scratch\nchat:\n  source_check: false\n"), ".", lookup(nil))
 	if err != nil {
 		t.Fatal(err)
 	}
 	mustApply(t, fx, f, Options{})
-	for _, c := range []struct{ in, web string }{
-		{`{"web_search": false}`, "false"},
-		{`{"web_search": true}`, "builtin"},
-		{`{"web_search": "native"}`, "native"},
-		{`{"memory": "off", "code_interpreter": "yes", "guardrails": "off", "web_search": 1}`, ""},
+	if fx.st.Bool(ctx, "chat.source_check") {
+		t.Fatal("chat.source_check was not set from the file")
+	}
+	var got ModelFeatures
+	for _, c := range []struct{ in, web, source string }{
+		{`{"web_search": false, "source_check": true}`, "false", "true"},
+		{`{"web_search": true}`, "builtin", "unset"},
+		{`{"web_search": "native", "source_check": "off"}`, "native", "unset"},
+		{`{"memory": true}`, "", "unset"},
+		{`{"memory": "off", "code_interpreter": "off", "guardrails": "off", "web_search": 1, "source_check": "true"}`, "", "unset"},
 	} {
-		var got ModelFeatures
+		got = ModelFeatures{}
 		if err := json.Unmarshal([]byte(c.in), &got); err != nil {
 			t.Fatal(err)
 		}
-		if got.WebSearch != c.web {
-			t.Errorf("%s: web search %q, want %q", c.in, got.WebSearch, c.web)
+		source := "unset"
+		if got.SourceCheck != nil {
+			source = strconv.FormatBool(*got.SourceCheck)
+		}
+		if got.WebSearch != c.web || source != c.source {
+			t.Errorf("%s: web %q source %q, want %q %q", c.in, got.WebSearch, source, c.web, c.source)
 		}
 	}
 }

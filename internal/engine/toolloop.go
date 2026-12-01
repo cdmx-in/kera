@@ -972,7 +972,9 @@ func (e *Engine) runTool(ctx context.Context, x *exec, table map[string]toolEntr
 	if capped {
 		shown = cutResult(shown, b.callChars)
 	}
-	if !res.IsError {
+	if res.IsError {
+		x.evidence.note(shown)
+	} else {
 		x.evidence.add(Evidence{Name: c.Name, Text: shown})
 	}
 	x.run.trace.add(traceStep{Kind: stepTool, Name: c.Name, Round: round, Started: started, Duration: time.Since(started),

@@ -100,6 +100,8 @@ func fakeModel(t *testing.T) *httptest.Server {
 				case <-time.After(20 * time.Millisecond):
 				}
 			}
+		case strings.Contains(lastText, "wrong fee"): // a cited statement whose value is in no source
+			text("The fee is 4,711 EUR [1].")
 		case strings.Contains(lastText, "echo system"):
 			text(sys)
 		case strings.Contains(lastText, "echo messages"): // the whole conversation as "role: text", split by "\n---\n"

@@ -18,6 +18,7 @@ import {
   Library,
   Lightbulb,
   Plus,
+  SearchCheck,
   SearchX,
   ShieldCheck,
   SlidersHorizontal,
@@ -562,6 +563,12 @@ function Capabilities({ f, set }: { f: ModelForm; set: SetFn }) {
               <Brain size={15} className="text-muted" /> Memory
             </span>
             <Switch checked={f.memory} onChange={(v) => set('memory', v)} label="Memory" />
+          </label>
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-line px-3 py-2 text-sm">
+            <span className="flex items-center gap-2">
+              <SearchCheck size={15} className="text-muted" /> Source check
+            </span>
+            <Switch checked={f.sourceCheck} onChange={(v) => set('sourceCheck', v)} label="Source check" />
           </label>
         </div>
         <div className="space-y-2 border-t border-line pt-4">

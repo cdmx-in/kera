@@ -280,6 +280,16 @@ func (r *Registry) guarded(cl provider.Client, c Connection, local bool, feature
 	return guard.Wrap(cl, p, local, mod, r.audit(modelID))
 }
 
+// MasksInput reports a run whose guardrails redact personal data from text sent to the model (guardrails.pii = redact),
+// so the model may have read something other than the stored text.
+func (r *Registry) MasksInput(m *Resolved) bool {
+	if r.Settings == nil || r.DB == nil {
+		return false
+	}
+	p := r.policy(m.Features)
+	return p.PII == guard.Redact && !(p.LocalExempt && m.Local)
+}
+
 func (r *Registry) policy(features map[string]any) guard.Policy {
 	ctx := context.Background()
 	get := func(key string, dst any) { _ = r.Settings.Get(ctx, key, dst) }

@@ -84,6 +84,14 @@ func (e *Engine) buildContext(ctx context.Context, x *exec) error {
 	if err := e.attachFiles(ctx, x); err != nil {
 		return err
 	}
+	// before the passages join the system prompt: what the model was told and the conversation, for the source check
+	x.evidence.note(strings.Join(x.system, "\n"))
+	for _, t := range x.turns {
+		x.evidence.note(t.msg.Content)
+		for _, c := range t.msg.ToolCalls { // an API client's own tools: what it asked them for
+			x.evidence.note(string(c.Arguments))
+		}
+	}
 	if err := e.knowledge(ctx, x); err != nil {
 		return err
 	}
@@ -280,6 +288,7 @@ func (e *Engine) knowledge(ctx context.Context, x *exec) error {
 	var tmpl, placement string
 	e.setting(ctx, "rag.template", &tmpl)
 	e.setting(ctx, "rag.placement", &placement)
+	x.evidence.note(strings.ReplaceAll(tmpl, "{{CONTEXT}}", ""))
 	if placement == "data" {
 		x.system = append(x.system, ragInstructions(tmpl))
 		x.data = dataBlock(docs)
@@ -289,6 +298,11 @@ func (e *Engine) knowledge(ctx context.Context, x *exec) error {
 	var srcs []Source
 	for _, d := range docs {
 		x.evidence.add(Evidence{Cite: d.num, Name: d.name, Text: d.text})
+		if d.page > 0 {
+			x.evidence.note(fmt.Sprintf("%s page %d", d.section, d.page))
+		} else {
+			x.evidence.note(d.section)
+		}
 		srcs = append(srcs, Source{ID: strconv.Itoa(d.num), Name: d.name, FileID: d.fileID, Page: d.page,
 			Snippet: clip(strings.TrimSpace(d.text), 300), Score: d.score})
 	}

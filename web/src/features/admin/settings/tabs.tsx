@@ -84,6 +84,13 @@ export function ChatTab() {
           ],
         },
         {
+          title: 'Source check',
+          hint: 'Lists under a reply the statements whose numbers or codes are not in the passage they cite. Switch it on for an assistant in its editor (Capabilities); no assistant has it on by default. It uses no model, does not change the reply and misses most kinds of mistake: a reply without a note is not verified.',
+          fields: [
+            f('chat.source_check', 'bool', 'Off: the built-in check never runs, whatever the editor of an assistant says. A sidecar connected as a hook server is not affected.', 'Allow the source check'),
+          ],
+        },
+        {
           title: 'Memory',
           fields: [
             f('chat.memory.enable', 'bool', 'Let the assistant remember details across chats (users opt in).', 'Enable memory'),

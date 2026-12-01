@@ -44,6 +44,16 @@ describe('model form', () => {
     expect(b.meta.hidden).toBe(true)
   })
 
+  it('has the source check off unless it was switched on', () => {
+    expect(rowToForm({ id: 'm', name: '' }).sourceCheck).toBe(false)
+    const form = rowToForm({ id: 'm', name: '', meta: { features: { source_check: true } } })
+    expect(form.sourceCheck).toBe(true)
+    const features = () => (formToBody(form) as { meta: { features: Record<string, unknown> } }).meta.features
+    expect(features()).toMatchObject({ source_check: true })
+    form.sourceCheck = false
+    expect(features()).not.toHaveProperty('source_check')
+  })
+
   it('drops defaults and empty entries', () => {
     const f = rowToForm({ id: 'm', name: '' })
     f.builtins = { memory: 'default', time: 'on' }

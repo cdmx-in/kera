@@ -204,6 +204,7 @@ type Chat struct {
 	Compaction        *Compaction `yaml:"compaction,omitempty"`
 	MaxToolIterations *int        `yaml:"max_tool_iterations,omitempty"`
 	LocalLock         *bool       `yaml:"local_lock,omitempty"`
+	SourceCheck       *bool       `yaml:"source_check,omitempty"`
 	Memory            *Memory     `yaml:"memory,omitempty"`
 }
 
@@ -461,6 +462,9 @@ type ModelFeatures struct {
 	WebSearch       string `yaml:"web_search,omitempty" json:"web_search,omitempty"`
 	CodeInterpreter *bool  `yaml:"code_interpreter,omitempty" json:"code_interpreter,omitempty"`
 	Memory          *bool  `yaml:"memory,omitempty" json:"memory,omitempty"`
+	// SourceCheck: true lists under this model's replies the statements whose numbers or codes are not in the passage
+	// they cite. Off unless set; the setting chat.source_check: false forbids it everywhere.
+	SourceCheck *bool `yaml:"source_check,omitempty" json:"source_check,omitempty"`
 	// Guardrails overrides the guardrails.* settings for this model (keys pii,
 	// output_pii, injection, moderation, local_exempt, blocklist).
 	Guardrails map[string]any `yaml:"guardrails,omitempty" json:"guardrails,omitempty"`
@@ -474,7 +478,7 @@ func (f *ModelFeatures) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return err
 	}
-	*f = ModelFeatures{CodeInterpreter: switchOf(raw["code_interpreter"]), Memory: switchOf(raw["memory"])}
+	*f = ModelFeatures{CodeInterpreter: switchOf(raw["code_interpreter"]), Memory: switchOf(raw["memory"]), SourceCheck: boolOf(raw["source_check"])}
 	switch v := raw["web_search"].(type) {
 	case string:
 		f.WebSearch = v
@@ -482,6 +486,14 @@ func (f *ModelFeatures) UnmarshalJSON(b []byte) error {
 		f.WebSearch = map[bool]string{false: "false", true: "builtin"}[v]
 	}
 	f.Guardrails, _ = raw["guardrails"].(map[string]any)
+	return nil
+}
+
+// boolOf is a stored bool; the engine reads nothing else for the source check.
+func boolOf(v any) *bool {
+	if b, ok := v.(bool); ok {
+		return &b
+	}
 	return nil
 }
 

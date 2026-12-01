@@ -68,6 +68,7 @@ chat:
   compaction: {enable: true, threshold: 120000, retention: 30}
   max_tool_iterations: ${MAX_ITER:-256}
   local_lock: true
+  source_check: false
   memory: {enable: true, review_every: 5, local_only: true}
 
 rag:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 	"sync"
 )
 
@@ -25,6 +26,42 @@ type evidenceLog struct {
 	mu         sync.Mutex
 	Items      []Evidence `json:"items,omitempty"`
 	Incomplete bool       `json:"incomplete,omitempty"`
+	// Builtin: the built-in source check reads the log too. Notes is text only it reads (the conversation, the
+	// instructions, headings); it is never sent to a hook. NotesFull: it stopped growing, so it is not all of it.
+	Builtin   bool     `json:"builtin,omitempty"`
+	Notes     []string `json:"notes,omitempty"`
+	NotesFull bool     `json:"notes_full,omitempty"`
+	notesLen  int
+}
+
+// note adds text for the built-in source check, if it reads the log.
+func (l *evidenceLog) note(text string) {
+	if l == nil || !l.Builtin || text == "" {
+		return
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.notesLen == 0 { // a log read back from a checkpoint
+		for _, n := range l.Notes {
+			l.notesLen += len(n)
+		}
+	}
+	if l.NotesFull || l.notesLen+len(text) > maxCheckBytes {
+		l.NotesFull = true
+		return
+	}
+	l.Notes = append(l.Notes, text)
+	l.notesLen += len(text)
+}
+
+// notes is the text added by note, and whether it is all of it.
+func (l *evidenceLog) notes() (string, bool) {
+	if l == nil {
+		return "", false
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return strings.Join(l.Notes, "\n"), !l.NotesFull
 }
 
 func (l *evidenceLog) add(ev Evidence) {
@@ -61,7 +98,7 @@ func (l *evidenceLog) clone() *evidenceLog {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return &evidenceLog{Items: slices.Clone(l.Items), Incomplete: l.Incomplete}
+	return &evidenceLog{Items: slices.Clone(l.Items), Incomplete: l.Incomplete, Builtin: l.Builtin, Notes: slices.Clone(l.Notes), NotesFull: l.NotesFull, notesLen: l.notesLen}
 }
 
 func (h hookServer) wantsEvidence() bool {
@@ -71,9 +108,9 @@ func (h hookServer) wantsEvidence() bool {
 	return json.Unmarshal(h.Config, &c) == nil && c.Evidence
 }
 
-// collectsEvidence reports an outlet hook of this run that asks for the evidence. When the hooks cannot be read,
-// nothing is collected, and a hook that asks later is told the list is incomplete.
-func (e *Engine) collectsEvidence(ctx context.Context, x *exec) bool {
+// collectsEvidence reports an outlet hook of this run that asks for the evidence. When the hooks cannot be read, the
+// error says so: nothing is collected for a hook then, and a hook that asks later is told the list is incomplete.
+func (e *Engine) collectsEvidence(ctx context.Context, x *exec) (bool, error) {
 	hooks, err := e.hooksFor(ctx, x, "outlet")
-	return err == nil && slices.ContainsFunc(hooks, hookServer.wantsEvidence)
+	return slices.ContainsFunc(hooks, hookServer.wantsEvidence), err
 }

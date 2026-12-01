@@ -340,7 +340,10 @@ func (e *Engine) process(ctx context.Context, x *exec) error {
 		x.turns = append([]turn{{msg: provider.Message{Role: "user", Content: p}}}, x.turns...)
 	}
 	if ck == nil {
-		if e.collectsEvidence(ctx, x) { // before the context is built, which adds the first passages
+		// before the context is built, which adds the first passages
+		if builtin := e.sourceCheckOn(ctx, x); builtin {
+			x.evidence = &evidenceLog{Builtin: true}
+		} else if hook, err := e.collectsEvidence(ctx, x); hook && err == nil {
 			x.evidence = &evidenceLog{}
 		}
 		if err := e.runHooks(ctx, x, "inlet"); err != nil {
@@ -375,7 +378,9 @@ func (e *Engine) process(ctx context.Context, x *exec) error {
 	}
 	if ck == nil {
 		if t, ok := table["execute_code"]; ok && t.provider.ID() == sandbox.ID {
-			x.system = append(x.system, sandbox.Prompt(ctx, e.Settings))
+			p := sandbox.Prompt(ctx, e.Settings)
+			x.system = append(x.system, p)
+			x.evidence.note(p)
 		}
 		if err := e.compact(ctx, x, x.overheadTokens(specs)); err != nil { // after the prompt and the tools exist, so they count
 			return err
@@ -384,7 +389,11 @@ func (e *Engine) process(ctx context.Context, x *exec) error {
 	if err := e.loop(ctx, x, table, specs); err != nil {
 		return err
 	}
-	return e.runHooks(ctx, x, "outlet")
+	if err := e.runHooks(ctx, x, "outlet"); err != nil {
+		return err
+	}
+	e.sourceCheck(ctx, x)
+	return nil
 }
 
 // finish emits usage and background-task results, closes the run and persists.

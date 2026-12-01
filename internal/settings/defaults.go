@@ -69,6 +69,12 @@ var Defaults = map[string]json.RawMessage{
 	"chat.repeat_limit":         raw(`3`),
 	"chat.parallel_tools":       raw(`true`),
 
+	// Source check (internal/engine/sourcecheck.go): when a reply cites knowledge passages, numbers and codes in the
+	// statements that cite one must occur in it, and the statements where they do not are listed under the reply. No
+	// model is used and the reply does not change. It runs only for assistants with features.source_check: true; false
+	// here forbids it for all of them.
+	"chat.source_check": raw(`true`),
+
 	// Durable runs (internal/engine/durable.go, docs/durable-runs.md): a run of a stored chat that a restart or a crash
 	// interrupts goes on from its last checkpoint. Off: it ends with an error that says the server restarted.
 	"runs.resume": raw(`true`),

@@ -60,6 +60,7 @@ export interface ModelForm {
   webSearch: WebSearchMode
   codeInterpreter: boolean
   memory: boolean
+  sourceCheck: boolean // the source check of replies (features.source_check), off unless switched on
   extraFeatures: Json // feature keys the editor has no control for, kept as they are
   defaultFeatures: string[]
   fileContext: 'tools' | 'full'
@@ -87,6 +88,8 @@ export function rowToForm(r: ModelRow): ModelForm {
   const webSearch: WebSearchMode = ws === 'native' ? 'native' : ws === 'builtin' || ws === true ? 'builtin' : 'off'
   const codeInterpreter = bool(f.code_interpreter)
   const memory = bool(f.memory)
+  const sourceCheck = f.source_check === true // what the engine reads
+  delete f.source_check
   for (const k of FEATURES) delete f[k]
   const builtins: Record<string, Toggle> = {}
   for (const [k, v] of Object.entries(m.builtinTools ?? {})) builtins[k] = v ? 'on' : 'off'
@@ -102,6 +105,7 @@ export function rowToForm(r: ModelRow): ModelForm {
     webSearch,
     codeInterpreter,
     memory,
+    sourceCheck,
     extraFeatures: f,
     defaultFeatures: [...(m.defaultFeatures ?? [])],
     fileContext: m.fileContext === 'full' ? 'full' : 'tools',
@@ -132,7 +136,7 @@ export function formToBody(f: ModelForm): Json {
   const params = parseParams(f.paramsText)
   delete params.system
   if (f.system.trim()) params.system = f.system
-  const features: Json = { ...f.extraFeatures, web_search: f.webSearch === 'off' ? false : f.webSearch, code_interpreter: f.codeInterpreter, memory: f.memory }
+  const features: Json = { ...f.extraFeatures, web_search: f.webSearch === 'off' ? false : f.webSearch, code_interpreter: f.codeInterpreter, memory: f.memory, ...(f.sourceCheck && { source_check: true }) }
   const builtinTools: Record<string, boolean> = {}
   for (const [k, v] of Object.entries(f.builtins)) if (v !== 'default') builtinTools[k] = v === 'on'
   const toolIds = [...f.servers.map((s) => `server:${s}`), ...Object.entries(builtinTools).filter(([, v]) => v).map(([k]) => `builtin:${k}`)]
