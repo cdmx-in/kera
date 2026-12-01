@@ -8,6 +8,7 @@
 package apply
 
 import (
+	"encoding/json"
 	"fmt"
 
 	"github.com/cdmx-in/kera/internal/access"
@@ -463,6 +464,45 @@ type ModelFeatures struct {
 	// Guardrails overrides the guardrails.* settings for this model (keys pii,
 	// output_pii, injection, moderation, local_exempt, blocklist).
 	Guardrails map[string]any `yaml:"guardrails,omitempty" json:"guardrails,omitempty"`
+}
+
+// UnmarshalJSON reads what the web editor and the API store, which can be looser than the file: web_search as a string
+// or a bool, switches as a bool or a word ("off"). What does not fit counts as unset: a value that cannot be read would
+// stop every apply, also of a file that has no models.
+func (f *ModelFeatures) UnmarshalJSON(b []byte) error {
+	var raw map[string]any
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+	*f = ModelFeatures{CodeInterpreter: switchOf(raw["code_interpreter"]), Memory: switchOf(raw["memory"])}
+	switch v := raw["web_search"].(type) {
+	case string:
+		f.WebSearch = v
+	case bool:
+		f.WebSearch = map[bool]string{false: "false", true: "builtin"}[v]
+	}
+	f.Guardrails, _ = raw["guardrails"].(map[string]any)
+	return nil
+}
+
+// switchOf is a stored switch; nil for anything that is not one.
+func switchOf(v any) *bool {
+	var b bool
+	switch x := v.(type) {
+	case bool:
+		b = x
+	case string:
+		switch x {
+		case "true", "on":
+			b = true
+		case "false", "off":
+		default:
+			return nil
+		}
+	default:
+		return nil
+	}
+	return &b
 }
 
 type ModelTools struct {

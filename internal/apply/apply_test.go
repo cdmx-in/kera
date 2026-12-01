@@ -3,6 +3,7 @@ package apply
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -631,5 +632,33 @@ func TestEmbeddingPrefixesInApply(t *testing.T) {
 	mustApply(t, fx, load(`model: m`), Options{Prune: true})
 	if d, q := stored("rag.embedding.doc_prefix"), stored("rag.embedding.query_prefix"); d != "(unset)" || q != "(unset)" {
 		t.Fatalf("after --prune: %s %s, want both unset (automatic)", d, q)
+	}
+}
+
+// What the web editor and the API store for features must not stop an apply, not even one of a file without models.
+func TestEditorFeaturesDoNotBreakApply(t *testing.T) {
+	fx := setup(t)
+	mustExec(t, fx.db, `INSERT INTO model (id, name, features) VALUES
+		('off', 'Off', '{"web_search": false, "memory": false, "code_interpreter": false}'),
+		('on', 'On', '{"web_search": true}'),
+		('odd', 'Odd', '{"web_search": "native", "memory": "off", "guardrails": "off"}')`)
+	f, err := Parse([]byte("site:\n  name: Scratch\n"), ".", lookup(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustApply(t, fx, f, Options{})
+	for _, c := range []struct{ in, web string }{
+		{`{"web_search": false}`, "false"},
+		{`{"web_search": true}`, "builtin"},
+		{`{"web_search": "native"}`, "native"},
+		{`{"memory": "off", "code_interpreter": "yes", "guardrails": "off", "web_search": 1}`, ""},
+	} {
+		var got ModelFeatures
+		if err := json.Unmarshal([]byte(c.in), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.WebSearch != c.web {
+			t.Errorf("%s: web search %q, want %q", c.in, got.WebSearch, c.web)
+		}
 	}
 }
