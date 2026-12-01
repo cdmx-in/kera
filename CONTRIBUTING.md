@@ -37,6 +37,11 @@ The version is the git tag: `make`, `deploy.sh` and the release workflow stamp `
 3. **Check**: `make lint && make test`.
 4. **Commit and tag**: `git commit -s -m "release: v1.3.0"`, then an annotated tag `git tag -a v1.3.0 -m "Kera v1.3.0"`, and push both: `git push origin main v1.3.0`.
 5. **The release workflow** checks the entry (it publishes nothing for a tag without a dated one), then publishes the images. Write the GitHub release page for people who run Kera: upgrade steps and migrations, as for earlier releases.
+6. **Docker Hub.** The workflow's `dockerhub` job copies the released `kera` image (only that one) from GHCR to [`docker.io/cdmx1/kera`](https://hub.docker.com/r/cdmx1/kera) under the same tags. It is skipped until the repository has, under Settings > Secrets and variables > Actions, the variable `DOCKERHUB_USERNAME` (the Docker Hub account to sign in as) and the secret `DOCKERHUB_TOKEN` (an access token of that account with Read & Write permission). Until then, run this after the workflow, with the release's tag, on a machine signed in to Docker Hub with push access:
+
+   ```sh
+   docker buildx imagetools create -t docker.io/cdmx1/kera:v1.4.0 -t docker.io/cdmx1/kera:latest ghcr.io/cdmx-in/kera:v1.4.0
+   ```
 
 ## Where to start
 

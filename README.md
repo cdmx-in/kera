@@ -59,6 +59,8 @@ The compose file expects Ollama on the host at port 11434. No Ollama? Name the p
 
 The stack also runs the [extraction service](sidecars/extract/README.md) next to Kera and points Kera at it, so PDF, DOCX, PPTX and ODT uploads and OCR of scanned pages work with no further step. It costs about 33 MB of memory and an image download of about 113 MB; [docs/deploy.md](docs/deploy.md#document-extraction) says how to turn it off or add OCR languages.
 
+Compose pulls the Kera image from `ghcr.io/cdmx-in/kera`. From v1.4.0 the same multi-arch image is also on [Docker Hub](https://hub.docker.com/r/cdmx1/kera) as `docker.io/cdmx1/kera`: to pull it from there, add `KERA_IMAGE=docker.io/cdmx1/kera:latest` to `.env`. The `extract` and `runner` images are on GHCR only.
+
 What the quick start gives you, and what needs another service:
 
 | Works after the quick start | Needs a service you start yourself |

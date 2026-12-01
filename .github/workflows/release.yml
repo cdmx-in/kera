@@ -33,6 +33,17 @@ jobs:
           tags: |
             ghcr.io/cdmx-in/kera:${{ github.ref_name }}
             ghcr.io/cdmx-in/kera:latest
+  # Copies the released Kera image (not extract or runner) to Docker Hub under the same tags: same digest, no rebuild. Skipped
+  # until the repository variable DOCKERHUB_USERNAME is set; the token is the secret DOCKERHUB_TOKEN (CONTRIBUTING.md, Releases).
+  dockerhub:
+    needs: image
+    if: vars.DOCKERHUB_USERNAME != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/login-action@v4
+        with: {username: "${{ vars.DOCKERHUB_USERNAME }}", password: "${{ secrets.DOCKERHUB_TOKEN }}"}
+      - env: {TAG: "${{ github.ref_name }}"}
+        run: docker buildx imagetools create -t "docker.io/cdmx1/kera:$TAG" -t docker.io/cdmx1/kera:latest "ghcr.io/cdmx-in/kera:$TAG"
   # The document extractor that deploy/docker-compose.yml runs next to Kera (sidecars/extract), same tags.
   extract-image:
     needs: notes
