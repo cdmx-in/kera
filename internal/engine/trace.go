@@ -90,6 +90,7 @@ type modelTrace struct {
 	attempt int
 	retry   bool
 	stop    string // the closing call: why the run stops ("round_cap" or "repeat_stop")
+	asText  bool   // the closing call once more, its history's tool calls written as text
 }
 
 // traceModel records one model call (one try of it). a.use is what the server reported (nil when it reported nothing).
@@ -125,6 +126,9 @@ func (x *exec) traceModel(round int, req provider.Request, started time.Time, a 
 	if mt.stop != "" { // the run's stop reason is why this is the closing call, not what the model said about it
 		s.Detail["final_report"], s.Detail["provider_finish"] = true, finish
 		s.Finish = mt.stop
+	}
+	if mt.asText {
+		s.Detail["tools_as_text"] = true
 	}
 	if err != nil {
 		s.Err = traceError(err, s.Detail)

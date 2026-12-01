@@ -394,10 +394,15 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 			if final {
 				x.run.status(StatusEvent{ID: "limit", Action: "tool_call", Description: why, Done: true})
 			}
+			asText := false // the closing call once more, with the history's tool calls written as text
 			request := func() provider.Request {
 				req := provider.Request{Model: x.m.ProviderModel, Messages: msgs, Tools: specs, ToolChoice: x.req.ToolChoice, Params: x.params, ProviderTools: x.providerTools}
 				if final {
-					req.Messages = append(slices.Clone(msgs), provider.Message{Role: "user", Content: note})
+					hist := slices.Clone(msgs)
+					if asText {
+						hist = toolsAsText(msgs)
+					}
+					req.Messages = append(hist, provider.Message{Role: "user", Content: note})
 					req.Tools, req.ProviderTools = nil, nil
 				}
 				if offersNone(x) {
@@ -405,20 +410,32 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 				}
 				return req
 			}
-			calls, finish, err := e.callModel(ctx, x, client, request(), round, b, stop)
+			calls, finish, err := e.callModel(ctx, x, client, request(), round, b, modelTrace{stop: stop})
 			if err != nil && b.manage && ctx.Err() == nil && provider.IsContextOverflow(err) {
 				// the server says the prompt did not fit: sending it again would fail the same way, so shorten it and try once more
 				switch out, serr := e.afterOverflow(ctx, x, b, msgs, round, err); {
 				case serr == nil:
 					msgs = out
-					calls, finish, err = e.callModel(ctx, x, client, request(), round, b, stop)
+					calls, finish, err = e.callModel(ctx, x, client, request(), round, b, modelTrace{stop: stop})
 				case !errors.Is(serr, errNothingToShrink):
 					err = serr
 				}
 			}
+			if err == nil && final && len(calls) > 0 && x.run.silentRound() {
+				// offered no tools, the model still made a call (Ollama parses one out of its text) and said nothing: a model
+				// that sees its own calls in the history copies them. Once more, with them written as text.
+				asText = true
+				calls, finish, err = e.callModel(ctx, x, client, request(), round, b, modelTrace{stop: stop, asText: true})
+			}
 			if err != nil {
 				if final && ctx.Err() == nil && !errors.Is(err, errShutdown) { // the work is done and saved; only the closing report is missing
 					slog.Warn("final report call failed", "run", x.run.ID, "err", err)
+					x.run.mu.Lock()
+					x.run.finish = "stop" // an earlier round left "tool_calls", and there are none to return
+					x.run.mu.Unlock()
+					if x.run.silentRound() {
+						x.run.delta(why + ". The model gave no final answer.")
+					}
 					return nil
 				}
 				return err
@@ -429,9 +446,8 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 			}
 			x.run.mu.Lock()
 			x.run.finish = finish
-			silent := strings.TrimSpace(x.run.roundText) == ""
 			x.run.mu.Unlock()
-			if final && silent {
+			if final && x.run.silentRound() {
 				x.run.delta(why + ". The model gave no final answer.")
 			}
 			if len(calls) == 0 || closed {
@@ -599,9 +615,9 @@ type attempt struct {
 
 // callModel streams one model call into the run and returns its tool calls. A call that fails before
 // any event arrived (nothing shown, no side effect) is repeated up to chat.model_retries times when
-// the error is 429, 5xx, a connection error or the idle timeout. round is the loop round, for the
-// trace; final marks the call at the round cap.
-func (e *Engine) callModel(ctx context.Context, x *exec, client provider.Client, req provider.Request, round int, b *runBudget, stop string) ([]provider.ToolCall, string, error) {
+// the error is 429, 5xx, a connection error or the idle timeout. round is the loop round, and mt what is special about
+// the call, for the trace.
+func (e *Engine) callModel(ctx context.Context, x *exec, client provider.Client, req provider.Request, round int, b *runBudget, mt modelTrace) ([]provider.ToolCall, string, error) {
 	retries := 2
 	e.setting(ctx, "chat.model_retries", &retries)
 	if x.durable { // a reply cut off by a shutdown is asked for again after the restart
@@ -613,7 +629,8 @@ func (e *Engine) callModel(ctx context.Context, x *exec, client provider.Client,
 		started := time.Now()
 		a := e.streamOnce(ctx, x, client, req)
 		again := a.err != nil && !a.got && try < retries && ctx.Err() == nil && retryable(a.err)
-		x.traceModel(round, req, started, a, modelTrace{attempt: try + 1, retry: again, stop: stop})
+		mt.attempt, mt.retry = try+1, again
+		x.traceModel(round, req, started, a, mt)
 		if a.use != nil {
 			b.observe(x, round, req.Messages, a.use.PromptTokens)
 		}
@@ -716,6 +733,41 @@ func (st *loopState) stuck() bool {
 // repeatStopNote replaces finalReportNote when the run is stuck.
 const repeatStopNote = "[You kept making the same tool call after it was refused. Do not call any more tools. Answer now with what " +
 	"you already have, and say what you could not find out or do.]"
+
+// toolsAsText is msgs with each run of tool results written as text in one user message, each result under the call
+// that made it, and the calls taken off the assistant messages (an assistant message left empty is dropped). Nothing
+// else changes, so every result the answer may need is still there.
+func toolsAsText(msgs []provider.Message) []provider.Message {
+	out := make([]provider.Message, 0, len(msgs))
+	called := map[string]string{} // call id: name and arguments
+	var b strings.Builder
+	flush := func() {
+		if b.Len() > 0 {
+			// Data: results come from outside, so the guardrails must not read them as words the user typed
+			out = append(out, provider.Message{Role: "user", Data: true, Content: "[Results of your earlier tool calls]\n\n" + strings.TrimSpace(b.String())})
+			b.Reset()
+		}
+	}
+	for _, m := range msgs {
+		switch {
+		case m.Role == "tool":
+			fmt.Fprintf(&b, "%s returned:\n%s\n\n", cmp.Or(called[m.ToolCallID], m.Name), m.Content)
+			continue
+		case m.Role == "assistant" && len(m.ToolCalls) > 0:
+			for _, c := range m.ToolCalls {
+				called[c.ID] = c.Name + " " + string(c.Arguments)
+			}
+			if strings.TrimSpace(m.Content) == "" {
+				continue
+			}
+			m.ToolCalls = nil
+		}
+		flush()
+		out = append(out, m)
+	}
+	flush()
+	return out
+}
 
 // readOnlySets are the built-in sets whose calls never change anything, so one round's calls may run together.
 var readOnlySets = map[string]bool{"builtin:web": true, "builtin:knowledge": true, "builtin:files": true}

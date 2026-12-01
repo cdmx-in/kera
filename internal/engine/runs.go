@@ -225,6 +225,13 @@ func (r *Run) delta(text string) {
 	r.emitLocked("delta", map[string]any{"text": text})
 }
 
+// silentRound reports that the model has said nothing in this round.
+func (r *Run) silentRound() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return strings.TrimSpace(r.roundText) == ""
+}
+
 func (r *Run) reasoningDelta(text string) {
 	if text == "" {
 		return
