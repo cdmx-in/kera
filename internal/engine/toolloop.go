@@ -137,6 +137,9 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 	if len(x.req.Tools) > 0 {
 		return nil, clientTools(x.req.Tools), nil
 	}
+	if offersNone(x) {
+		return nil, nil, nil
+	}
 	all, err := tools.All(ctx)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list tool providers: %w", err)
@@ -228,6 +231,18 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 	return table, specs, nil
 }
 
+// offersNone reports a request with tool_choice "none" and no tools of its own: the model gets no tools at all, not
+// Kera's built-ins, the preset's tool servers or a provider's native ones.
+func offersNone(x *exec) bool {
+	return x.req != nil && x.req.ToolChoice != nil && x.req.ToolChoice.Mode == "none" && len(x.req.Tools) == 0
+}
+
+// runsWithoutTools reports a run whose model can read nothing through a tool, so knowledge and attached files have to be
+// in the prompt.
+func runsWithoutTools(x *exec) bool {
+	return jsonOnOllama(x) || offersNone(x)
+}
+
 // jsonOnOllama reports a run that must answer in JSON on Ollama, whose format setting stops the model calling tools
 // without saying so: asked about something only a tool knows, it makes the answer up.
 func jsonOnOllama(x *exec) bool {
@@ -251,7 +266,7 @@ func jsonTools(x *exec, table map[string]toolEntry, specs []provider.Tool) (map[
 		if c := x.req.ToolChoice; c != nil && c.Mode == "none" {
 			return table, specs, nil // the provider offers no tools
 		}
-		return refuse(`Send "tool_choice": "none" for the JSON answer, or use another model.`)
+		return refuse(`Send "tool_choice": "none" for the JSON answer, or use another model.`) // keeps their tools in the request
 	}
 	var need []string
 	for name, t := range table {
@@ -261,7 +276,7 @@ func jsonTools(x *exec, table map[string]toolEntry, specs []provider.Tool) (map[
 	}
 	if len(need) > 0 {
 		slices.Sort(need)
-		return refuse(`This run has tools (` + clip(strings.Join(need, ", "), 200) + `). Send "tool_ids": [] and "features": {} to answer without them, or use another model.`)
+		return refuse(`This run has tools (` + clip(strings.Join(need, ", "), 200) + `). Send "tool_choice": "none" to answer without them, or use another model.`)
 	}
 	return nil, nil, nil
 }
@@ -385,6 +400,9 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 					req.Messages = append(slices.Clone(msgs), provider.Message{Role: "user", Content: note})
 					req.Tools, req.ProviderTools = nil, nil
 				}
+				if offersNone(x) {
+					req.ProviderTools = nil
+				}
 				return req
 			}
 			calls, finish, err := e.callModel(ctx, x, client, request(), round, b, stop)
@@ -405,7 +423,8 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 				}
 				return err
 			}
-			if final && len(calls) > 0 {
+			closed := final || offersNone(x) // no tools were offered, so a call the model makes anyway goes nowhere
+			if closed && len(calls) > 0 {
 				finish = "stop" // calls asked for now are not run or returned: the caller must not see finish_reason tool_calls
 			}
 			x.run.mu.Lock()
@@ -415,7 +434,7 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 			if final && silent {
 				x.run.delta(why + ". The model gave no final answer.")
 			}
-			if len(calls) == 0 || final {
+			if len(calls) == 0 || closed {
 				return nil
 			}
 			if passthrough {

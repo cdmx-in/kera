@@ -30,7 +30,8 @@ func TestDecodeResponseFormatAndToolChoice(t *testing.T) {
 		{`,"params":{"response_format":{"type":"yaml"}}`, "bad_response_format", ""},
 		{`,"tool_choice":"auto"`, "", ""},
 		{`,"tool_choice":"required"`, "bad_tool_choice", ""},
-		{`,"tool_choice":"none"`, "bad_tool_choice", ""},
+		{`,"tool_choice":"none"`, "", "none"},
+		{`,"tool_choice":"none","tools":[]`, "", "none"},
 		{`,"tool_choice":"required"` + own, "", "required"},
 		{`,"tool_choice":{"type":"function","function":{"name":"f"}}` + own, "", "function"},
 		{`,"tool_choice":{"type":"function","function":{"name":"other"}}` + own, "bad_tool_choice", ""},
@@ -152,6 +153,19 @@ func TestResponseFormatThroughOllama(t *testing.T) {
 	mu.Unlock()
 	if b["format"] != nil || b["tools"] == nil {
 		t.Fatalf("plain run sent format %v, tools %v", b["format"], b["tools"])
+	}
+	// tool_choice "none" without tools of its own: none of Kera's either, and a resumed run keeps it that way
+	if w := call(`,"tools":[],"tool_choice":"none"`); w.Code != http.StatusOK {
+		t.Fatalf("no-tools run %d %s", w.Code, w.Body)
+	}
+	mu.Lock()
+	b = sent[len(sent)-1]
+	mu.Unlock()
+	if b["tools"] != nil || b["format"] != nil {
+		t.Fatalf("no-tools run sent tools %v, format %v", b["tools"], b["format"])
+	}
+	if x := (&exec{m: &models.Resolved{}, req: &Request{ToolChoice: &provider.ToolChoice{Mode: "none"}}}); !storedOf(x).NoTools {
+		t.Fatal("a resumed run would get tools back")
 	}
 	// an attached file goes into the prompt: with no view_file, its name alone would invite a made-up answer
 	f, err := h.e.Files.CreateText(context.Background(), "u1", "note.txt", "the code word is heron", nil)

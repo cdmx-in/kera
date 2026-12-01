@@ -19,6 +19,7 @@ import (
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/chats"
 	"github.com/cdmx-in/kera/internal/models"
+	"github.com/cdmx-in/kera/internal/provider"
 )
 
 // How often the owner renews its leases, how long a lease lasts without a renewal, and how many expired leases of
@@ -62,6 +63,7 @@ type storedRequest struct {
 	Unattended bool            `json:"unattended,omitempty"`
 	ReadOnly   bool            `json:"read_only,omitempty"`
 	Preface    string          `json:"preface,omitempty"`
+	NoTools    bool            `json:"no_tools,omitempty"` // tool_choice "none": a resumed run must not get tools back
 }
 
 func storedOf(x *exec) storedRequest {
@@ -69,7 +71,7 @@ func storedOf(x *exec) storedRequest {
 	return storedRequest{Model: r.Model, Interactive: x.interactive, Local: x.m.Local, ParentID: x.parentID,
 		OwnMessages: r.UserMessage == nil && len(r.Messages) > 0, Durable: x.durable, Files: r.Files,
 		Features: r.Features, ToolIDs: r.ToolIDs, Params: r.Params, Unattended: r.Unattended, ReadOnly: r.ReadOnly,
-		Preface: r.Preface}
+		Preface: r.Preface, NoTools: offersNone(x)}
 }
 
 // busy reports whether a run, here or on another instance, owns the message.
@@ -538,6 +540,9 @@ func (e *Engine) prepareResume(ctx context.Context, x *exec, c claimed, ckErr er
 	x.req = &Request{Model: stored.Model, ChatID: chat.ID, ID: c.messageID, ParentID: stored.ParentID, Files: stored.Files,
 		Features: stored.Features, ToolIDs: stored.ToolIDs, Params: stored.Params, Unattended: stored.Unattended,
 		ReadOnly: stored.ReadOnly, Preface: stored.Preface, Origin: c.origin}
+	if stored.NoTools {
+		x.req.ToolChoice = &provider.ToolChoice{Mode: "none"}
+	}
 	if stored.Interactive {
 		x.req.StreamFormat = "events"
 	}

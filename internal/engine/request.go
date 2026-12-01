@@ -154,8 +154,9 @@ func checkResponseFormat(v any) error {
 	return api.FieldErr("response_format", "bad_response_format", `response_format.type must be "text", "json_object" or "json_schema"`)
 }
 
-// toolChoice decodes tool_choice. As in the OpenAI API it is about the tools the caller sends: without them only
-// "auto" passes, because "required" on Kera's own tool loop would force a call in every round.
+// toolChoice decodes tool_choice. With the caller's own tools it means what it means in the OpenAI API. Without them,
+// "auto" changes nothing, "none" offers the model no tools at all (Kera's own included, see offersNone), and the forcing
+// modes are refused: "required" on Kera's tool loop would force a call in every round.
 func toolChoice(v any, own []WireTool) (*provider.ToolChoice, error) {
 	bad := func(msg string) (*provider.ToolChoice, error) {
 		return nil, api.FieldErr("tool_choice", "bad_tool_choice", msg)
@@ -180,10 +181,13 @@ func toolChoice(v any, own []WireTool) (*provider.ToolChoice, error) {
 		return bad(`tool_choice must be "auto", "none", "required" or a function`)
 	}
 	if len(clientTools(own)) == 0 {
-		if c.Mode == "auto" {
+		switch c.Mode {
+		case "auto":
 			return nil, nil
+		case "none":
+			return &c, nil
 		}
-		return bad(`tool_choice needs "tools" in the same request; to run an assistant without its tool servers send "tool_ids": []`)
+		return bad(`tool_choice "required" needs "tools" in the same request; send "none" to give the model no tools`)
 	}
 	return &c, nil
 }
