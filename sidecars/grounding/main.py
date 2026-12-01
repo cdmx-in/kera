@@ -55,7 +55,7 @@ class Config:
         self.model_key = env.get("GROUNDING_MODEL_KEY", "")
         # merged into the model request, e.g. {"reasoning_effort": "none"} to stop a model from thinking first
         self.model_extra = json.loads(env.get("GROUNDING_MODEL_EXTRA") or "{}")
-        self.threshold = float(env.get("GROUNDING_THRESHOLD", "0.5"))  # not calibrated: measure on your own answers
+        self.threshold = float(env.get("GROUNDING_THRESHOLD", "0.05"))  # measured with one model (README): measure on your own answers
         self.parallel = max(int(env.get("GROUNDING_PARALLEL", "2")), 1)
         # seconds for one reply; below the hook's timeout in Kera, which is 10 s unless set
         self.budget = float(env.get("GROUNDING_BUDGET_SECONDS", "8"))

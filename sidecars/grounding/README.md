@@ -3,6 +3,11 @@
 Optional sidecar that checks a reply against what the model read to write it: the knowledge passages and the tool
 results of that run. It is a Kera [outlet hook](../../docs/how-it-answers.md), plain Python with no dependencies.
 
+Kera has a smaller built-in source check that needs nothing (switched on per assistant, numbers and codes only; see
+[Source check](../../README.md#source-check)). This sidecar adds the **support check** with a model, which is what it is
+for now. An assistant this sidecar's hook applies to is checked by the sidecar only, so a reply has one note at most, and
+no note when the sidecar is down.
+
 ```
 POST /outlet  Kera's outlet call with "evidence"
   -> {}                                                           log mode, or nothing to report
@@ -77,7 +82,7 @@ hook_servers:
 | `GROUNDING_MODEL_KEY` | (empty) | its API key |
 | `GROUNDING_MODEL_EXTRA` | `{}` | JSON merged into each model request |
 | `GROUNDING_PROMPT_FILE` | built in | your own prompt with `{doc}` and `{claim}` |
-| `GROUNDING_THRESHOLD` | `0.5` | a lower score flags the statement. **Not calibrated**: set it from your own replies |
+| `GROUNDING_THRESHOLD` | `0.05` | a lower score flags the statement. It was `0.5` before 1.5.0, which flagged too much (see [How it measured](#how-it-measured)). Measured with one model: set it from your own replies |
 | `GROUNDING_PARALLEL` | `2` | model requests at once, per reply |
 | `GROUNDING_BUDGET_SECONDS` | `8` | time for one reply; keep it below the hook's `timeout_ms` (10,000 unless set). What is left is "not checked" |
 | `PORT` | `8000` | listen port |
@@ -96,6 +101,22 @@ The log tells you how often replies are flagged, not whether the flags are right
 run a second sidecar in `warn` mode for a test copy of the assistant, ask it your own questions and compare each
 note with the sources. Keep the real assistant in `log` mode until the notes hold up. A note quotes up to five
 statements, each with its reason, and counts the rest.
+
+## How it measured
+
+A 27B support model on made-up documents, with questions and replies written by a model. The threshold of `0.05` was
+chosen on one part of the data and used unchanged on the rest. Another model gives other scores.
+
+| | at `0.05` | at `0.5`, the old default |
+|---|---|---|
+| Errors added on purpose, found by the model check | 48 of 57 | 52 of 57 |
+| Correct replies with a note, first set (both checks) | 2 of 27 | 6 of 27 |
+| Mistakes the model made by itself, found by the model check | 0 of 3 (first set), 1 of 18 (second set) | 1 of 3 (first set) |
+
+On the second set the **exact-values check alone put a note on 21 of 117 correct replies (18%, 95% interval 12 to 26%)**,
+so a sidecar in `warn` mode is noisier than the first set suggests. The model check alone put one on none of the 51 of
+them that were tried. Eleven of the 18 mistakes carried no citation, and most of the others are wrong reasoning over
+facts that are in the source. Do not expect the check to catch a wrong answer.
 
 ## What gets it wrong
 

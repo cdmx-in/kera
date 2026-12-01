@@ -147,7 +147,7 @@ def test_support_flags_a_low_score(monkeypatch):
 
     def fake(cfg, prompt, timeout):
         asked.append(prompt)
-        return 0.9 if "STATEMENT:\nRefunds take 14 days." in prompt else 0.1
+        return 0.9 if "STATEMENT:\nRefunds take 14 days." in prompt else 0.01
 
     monkeypatch.setattr(main, "ask_model", fake)
     cfg = config(mode="warn", model_url="http://model/v1")

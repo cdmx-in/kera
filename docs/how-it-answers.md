@@ -255,11 +255,14 @@ Read: [Context management inside a run](context-management.md)
 
 - When the model answers without tool calls, the loop ends. At the round cap, or after the repeat guard has refused the same call three times in a row, the model gets one more call without tools and a line asking for a final report or an answer, so a long task ends with a report instead of a status line.
 - Passages are numbered once per run. The same passage keeps its number in the prompt and in later searches, so [3] means one passage everywhere. The web app turns [n] into a link to the sources list.
+- When the source check is switched on for the assistant (Workspace > Models > Capabilities; off by default) and a reply cites knowledge passages, the finished reply is checked: a number, or a code such as RATE_LIMITED or INV-204, in a statement that cites [n] should occur in that passage, or in the conversation, the instructions or a tool result the model read. Statements where one does not are listed in a note under the reply. Left out: shown arithmetic, statements after the first 60, runs with very long texts, and runs whose guardrails redact personal data when the sources, the instructions or the conversation hold some. It is plain code, uses no model and never changes the text. It cannot tell whether a value that occurs belongs to the right thing, and no note does not mean a reply was verified.
+- An assistant a hook with "evidence": true applies to is checked by that hook instead, so there is one note at most.
 
 | Setting | Default | Where |
 |---|---|---|
 | `chat.max_tool_iterations` | `30` | Settings > Chat |
 | `cowork.max_tool_iterations` | `100` | Config file (kera apply) |
+| `chat.source_check` | `true` | Settings > Chat |
 
 When it misbehaves:
 
