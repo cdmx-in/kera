@@ -39,6 +39,25 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-02',
+    items: [
+      {
+        icon: Workflow,
+        title: 'See the way a pipeline run went',
+        for: 'admin',
+        text: 'A script can now say which step may follow which. The run page then draws the steps as a graph, shows the way the run went, and how often a step ran. A step that runs again in a loop gets its own line, with its own log.',
+        link: { to: '/admin/pipelines', label: 'Open Pipelines' },
+        limits: [
+          'The script still decides what runs next. Kera only records and draws it.',
+          'The graph appears only when the script says which step may follow which. Other runs look as before.',
+          'A script that starts a finished step again now records another run of that step. Before, this was ignored.',
+          'If you use the script runner, update it together with Kera.',
+        ],
+      },
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-12-01',
     items: [
