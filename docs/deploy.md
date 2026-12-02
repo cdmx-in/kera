@@ -205,12 +205,12 @@ integrations:
   - {id: tracker, kind: oauthToolServer, tool_server_id: tracker, label: Tracker, key_url: "https://tracker.example.com/settings/keys", show_in_plus_menu: true}
 ```
 
-**OAuth without registering a client.** For a service that supports OAuth Client ID Metadata Documents (many hosted MCP servers do), set the provider's client id to `<KERA_URL>/oauth/clients/<provider id>/metadata.json` and leave the client secret empty. Kera serves that document, without a sign-in, so the service must be able to reach `KERA_URL`. PKCE is always used for a provider without a secret.
+**OAuth without registering a client.** For a service with OAuth dynamic client registration (many hosted MCP servers), set the provider's client id to `dynamic` and give no client secret. Each time someone connects, Kera registers a client for them, as MCP clients do, so there is nothing to set up or renew. The registration endpoint is read from `/.well-known/oauth-authorization-server` on the host of the authorization endpoint. PKCE is always used. A person whose registration the service later drops is asked to connect again.
 
 ```yaml
 oauth_providers:
   - id: "mcp:tracker"
-    client_id: https://kera.example.com/oauth/clients/mcp:tracker/metadata.json
+    client_id: dynamic
     authorization_endpoint: https://tracker.example.com/oauth/authorize
     token_endpoint: https://tracker.example.com/oauth/token
     scope: read

@@ -2,14 +2,16 @@
 // on the user's own account (auth type user_oauth): the browser flow
 // (authorization code + PKCE S256), the encrypted token store, refresh before
 // expiry and RFC 7009 revocation on disconnect. A provider without a client
-// secret is a public client (see MetadataURL).
+// secret is a public client; see DynamicClientID for one without a client.
 package oauthclient
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -95,6 +97,7 @@ type Provider struct {
 	PKCE         bool
 	SendResource bool
 	google       bool
+	dynamic      bool
 }
 
 // RedirectURL is the callback registered at the provider for id.
@@ -102,11 +105,80 @@ func (s *Service) RedirectURL(id string) string {
 	return s.publicURL + "/oauth/clients/" + id + "/callback"
 }
 
-// MetadataURL is the client id of a public client that needs no registration
-// and no secret: an authorization server that supports OAuth Client ID Metadata
-// Documents reads what it needs from this URL.
-func (s *Service) MetadataURL(id string) string {
-	return s.publicURL + "/oauth/clients/" + id + "/metadata.json"
+// DynamicClientID as a provider's client id means no client is configured:
+// Kera registers one (RFC 7591) each time a person connects, as MCP clients do,
+// and that person's grant keeps it. Nothing to set up, and no shared
+// registration to expire.
+const DynamicClientID = "dynamic"
+
+// use sets the client the flow runs as. Without a secret it is a public client:
+// client_id goes in the body, and PKCE is its only proof.
+func (p *Provider) use(clientID, secret string) {
+	p.Conf.ClientID, p.Conf.ClientSecret, p.Conf.Endpoint.AuthStyle = clientID, secret, oauth2.AuthStyleAutoDetect
+	if secret == "" {
+		p.Conf.Endpoint.AuthStyle, p.PKCE = oauth2.AuthStyleInParams, true
+	}
+}
+
+// register creates a client for one connect. The registration endpoint comes
+// from the authorization server's metadata (RFC 8414).
+// ponytail: metadata is read at the root of the authorization endpoint's host;
+// an issuer with a path needs the provider's issuer here. Every Connect click
+// registers; reuse the person's client if a server starts limiting that.
+func (s *Service) register(ctx context.Context, p *Provider) (clientID, secret string, err error) {
+	u, err := url.Parse(p.Conf.Endpoint.AuthURL)
+	if err != nil {
+		return "", "", fmt.Errorf("authorization endpoint: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.Scheme+"://"+u.Host+"/.well-known/oauth-authorization-server", nil)
+	if err != nil {
+		return "", "", err
+	}
+	var meta struct {
+		Endpoint string `json:"registration_endpoint"`
+	}
+	if err := s.doJSON(req, &meta); err != nil {
+		return "", "", fmt.Errorf("authorization server metadata: %w", err)
+	}
+	if meta.Endpoint == "" {
+		return "", "", errors.New("the authorization server offers no client registration")
+	}
+	body, _ := json.Marshal(map[string]any{
+		"client_name":                "Kera",
+		"client_uri":                 s.publicURL,
+		"redirect_uris":              []string{p.Conf.RedirectURL},
+		"grant_types":                []string{"authorization_code", "refresh_token"},
+		"response_types":             []string{"code"},
+		"token_endpoint_auth_method": "none",
+	})
+	if req, err = http.NewRequestWithContext(ctx, http.MethodPost, meta.Endpoint, bytes.NewReader(body)); err != nil {
+		return "", "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	var reg struct {
+		ID     string `json:"client_id"`
+		Secret string `json:"client_secret"` // some servers issue one anyway
+	}
+	if err := s.doJSON(req, &reg); err != nil {
+		return "", "", fmt.Errorf("client registration: %w", err)
+	}
+	if reg.ID == "" {
+		return "", "", errors.New("client registration returned no client_id")
+	}
+	return reg.ID, reg.Secret, nil
+}
+
+func (s *Service) doJSON(req *http.Request, v any) error {
+	req.Header.Set("Accept", "application/json")
+	resp, err := s.http.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		return fmt.Errorf("%s answered HTTP %d", req.URL.Host, resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(v)
 }
 
 // Provider loads a provider row (sign-in providers are excluded).
@@ -132,20 +204,18 @@ func (s *Service) Provider(ctx context.Context, id string) (*Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("oauth provider %s client secret: %w", id, err)
 	}
-	endpoint := oauth2.Endpoint{AuthURL: authURL, TokenURL: tokenURL}
-	if clientSecret == "" { // public client: client_id goes in the body, and PKCE is its only proof
-		endpoint.AuthStyle, pkce = oauth2.AuthStyleInParams, true
-	}
-	return &Provider{
+	p := &Provider{
 		ID: id,
 		Conf: oauth2.Config{
-			ClientID: clientID, ClientSecret: clientSecret, RedirectURL: s.RedirectURL(id),
-			Scopes:   strings.Fields(strings.ReplaceAll(scope, ",", " ")),
-			Endpoint: endpoint,
+			RedirectURL: s.RedirectURL(id),
+			Scopes:      strings.Fields(strings.ReplaceAll(scope, ",", " ")),
+			Endpoint:    oauth2.Endpoint{AuthURL: authURL, TokenURL: tokenURL},
 		},
 		RevokeURL: revokeURL, PKCE: pkce, SendResource: sendResource,
-		google: isGoogle(authURL),
-	}, nil
+		google: isGoogle(authURL), dynamic: clientID == DynamicClientID,
+	}
+	p.use(clientID, clientSecret)
+	return p, nil
 }
 
 // isGoogle: Google issues a refresh token only with access_type=offline, and
@@ -161,6 +231,9 @@ type stored struct {
 	TokenType    string    `json:"token_type,omitempty"`
 	RefreshToken string    `json:"refresh_token,omitempty"`
 	Expiry       time.Time `json:"expiry,omitzero"`
+	// the client registered for this grant (DynamicClientID providers only)
+	ClientID     string `json:"client_id,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty"`
 }
 
 func (t stored) oauth() *oauth2.Token {
@@ -173,7 +246,14 @@ func fromOAuth(t *oauth2.Token) stored {
 
 // Save stores (or replaces) the user's token for provider.
 func (s *Service) Save(ctx context.Context, userID, provider string, t *oauth2.Token) error {
-	b, _ := json.Marshal(fromOAuth(t))
+	return s.save(ctx, userID, provider, t, "", "")
+}
+
+// save is Save for a grant that belongs to its own registered client.
+func (s *Service) save(ctx context.Context, userID, provider string, t *oauth2.Token, clientID, secret string) error {
+	st := fromOAuth(t)
+	st.ClientID, st.ClientSecret = clientID, secret
+	b, _ := json.Marshal(st)
 	enc, err := s.keys.Encrypt(b)
 	if err != nil {
 		return err
@@ -267,6 +347,9 @@ func (s *Service) AccessToken(ctx context.Context, userID, provider string) (str
 	if err != nil {
 		return "", err
 	}
+	if t.ClientID != "" {
+		p.use(t.ClientID, t.ClientSecret)
+	}
 	src := p.Conf.TokenSource(context.WithValue(ctx, oauth2.HTTPClient, s.http), &oauth2.Token{
 		RefreshToken: t.RefreshToken, Expiry: time.Unix(1, 0)}) // forces a refresh
 	nt, err := src.Token()
@@ -282,7 +365,7 @@ func (s *Service) AccessToken(ctx context.Context, userID, provider string) (str
 	if nt.RefreshToken == "" {
 		nt.RefreshToken = t.RefreshToken
 	}
-	if err := s.Save(ctx, userID, provider, nt); err != nil {
+	if err := s.save(ctx, userID, provider, nt, t.ClientID, t.ClientSecret); err != nil {
 		return "", err
 	}
 	return nt.AccessToken, nil
@@ -320,6 +403,9 @@ func (s *Service) Disconnect(ctx context.Context, userID, provider string) error
 	}
 	if err != nil {
 		return err
+	}
+	if t.ClientID != "" {
+		p.use(t.ClientID, t.ClientSecret)
 	}
 	if p.RevokeURL != "" {
 		if err := s.revoke(ctx, p, t); err != nil {

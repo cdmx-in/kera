@@ -7,14 +7,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
-	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 
 	"github.com/cdmx-in/kera/internal/api"
@@ -29,13 +27,11 @@ const (
 	flowTTL    = 10 * time.Minute
 )
 
-// Mount registers the browser flow, the public client's metadata document and
-// the disconnect route.
+// Mount registers the browser flow and the disconnect route.
 func Mount(a *app.App) error {
 	h := &handler{a: a, s: For(a)}
 	a.Server.HandleFunc("GET /oauth/clients/{provider}/authorize", h.authorize)
 	a.Server.HandleFunc("GET /oauth/clients/{provider}/callback", h.callback)
-	a.Server.HandleFunc("GET /oauth/clients/{provider}/metadata.json", h.metadata)
 	a.Server.Handle("DELETE /api/v1/oauth/clients/{provider}/session", a.Auth.Required(http.HandlerFunc(h.disconnect)))
 	return nil
 }
@@ -54,33 +50,9 @@ type flow struct {
 	Verifier string `json:"v,omitempty"`
 	Next     string `json:"n"`
 	Exp      int64  `json:"e"`
-}
-
-// metadata describes Kera as a public OAuth client. The authorization server
-// fetches it without a session. Only a tool-server provider whose client_id is
-// this document's own URL has one.
-func (h *handler) metadata(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("provider")
-	var clientID string
-	err := h.a.DB.QueryRow(r.Context(), `SELECT client_id FROM oauth_provider
-		WHERE id = $1 AND NOT options @> '{"login": true}'`, id).Scan(&clientID)
-	if errors.Is(err, pgx.ErrNoRows) || (err == nil && clientID != h.s.MetadataURL(id)) {
-		api.Fail(w, r, api.Errf(http.StatusNotFound, "not_found", "no client metadata for this provider"))
-		return
-	}
-	if err != nil {
-		api.Fail(w, r, fmt.Errorf("client metadata of %s: %w", id, err))
-		return
-	}
-	api.JSON(w, http.StatusOK, map[string]any{
-		"client_id":                  clientID,
-		"client_name":                "Kera",
-		"client_uri":                 h.s.publicURL,
-		"redirect_uris":              []string{h.s.RedirectURL(id)},
-		"grant_types":                []string{"authorization_code", "refresh_token"},
-		"response_types":             []string{"code"},
-		"token_endpoint_auth_method": "none",
-	})
+	// the client registered for this flow (DynamicClientID providers only)
+	ClientID     string `json:"c,omitempty"`
+	ClientSecret string `json:"cs,omitempty"`
 }
 
 func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
@@ -98,6 +70,15 @@ func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
 	server, serverURL := h.toolServer(r.Context(), id)
 	next := safeNext(r.URL.Query().Get("next"), "/?tools="+url.QueryEscape(server))
 	f := flow{Provider: id, User: u.ID, State: randomString(), Next: next, Exp: time.Now().Add(flowTTL).Unix()}
+	if p.dynamic {
+		rctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+		defer cancel()
+		if f.ClientID, f.ClientSecret, err = h.s.register(rctx, p); err != nil {
+			h.fail(w, r, "registration_failed", next, err)
+			return
+		}
+		p.use(f.ClientID, f.ClientSecret)
+	}
 	var opts []oauth2.AuthCodeOption
 	if p.PKCE {
 		f.Verifier = oauth2.GenerateVerifier()
@@ -146,6 +127,9 @@ func (h *handler) callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "unknown_provider", f.Next, err)
 		return
 	}
+	if f.ClientID != "" {
+		p.use(f.ClientID, f.ClientSecret)
+	}
 	var opts []oauth2.AuthCodeOption
 	if f.Verifier != "" {
 		opts = append(opts, oauth2.VerifierOption(f.Verifier))
@@ -155,7 +139,7 @@ func (h *handler) callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "exchange_failed", f.Next, err)
 		return
 	}
-	if err := h.s.Save(ctx, f.User, id, tok); err != nil {
+	if err := h.s.save(ctx, f.User, id, tok, f.ClientID, f.ClientSecret); err != nil {
 		h.fail(w, r, "server_error", f.Next, err)
 		return
 	}

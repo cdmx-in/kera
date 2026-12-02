@@ -22,10 +22,10 @@ import (
 	"github.com/cdmx-in/kera/internal/testdb"
 )
 
-// A provider whose client_id is Kera's own metadata URL and has no secret:
-// the document is public, and exchange, refresh and revoke name the client in
-// the body, never in a Basic header.
-func TestPublicClient(t *testing.T) {
+// A provider with client_id "dynamic": Connect registers a client, and that
+// grant's exchange, refresh and revoke name it in the body, never in a Basic
+// header (a client without a secret).
+func TestDynamicClient(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
 	keys, err := secret.Derive(strings.Repeat("k", 32))
@@ -52,7 +52,21 @@ func TestPublicClient(t *testing.T) {
 		form        url.Values
 	}
 	calls := make(chan call, 10)
-	as := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	registered := make(chan map[string]any, 10)
+	var as *httptest.Server
+	as = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/.well-known/oauth-authorization-server":
+			_, _ = io.WriteString(w, `{"registration_endpoint":"`+as.URL+`/register"}`)
+			return
+		case "/register":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			registered <- body
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"client_id":"reg-1"}`)
+			return
+		}
 		_ = r.ParseForm()
 		calls <- call{r.URL.Path, r.Header.Get("Authorization"), r.PostForm}
 		w.Header().Set("Content-Type", "application/json")
@@ -63,47 +77,15 @@ func TestPublicClient(t *testing.T) {
 	t.Cleanup(as.Close)
 
 	oc := For(a)
-	clientID := srv.URL + "/oauth/clients/mcp:pub/metadata.json"
-	if got := oc.MetadataURL("mcp:pub"); got != clientID {
-		t.Fatalf("MetadataURL %s", got)
-	}
 	exec := func(q string, args ...any) {
 		if _, err := pool.Exec(ctx, q, args...); err != nil {
 			t.Fatal(err)
 		}
 	}
 	exec(`INSERT INTO "user" (id, name, email, role) VALUES ('u1', 'Ana', 'ana@example.com', 'user')`)
-	add := `INSERT INTO oauth_provider (id, authorization_endpoint, token_endpoint, revocation_endpoint, client_id, pkce, options)
-		VALUES ($1, $2, $3, $4, $5, false, $6)`
-	exec(add, "mcp:pub", as.URL+"/authorize", as.URL+"/token", as.URL+"/revoke", clientID, `{}`)
-	exec(add, "registered", as.URL+"/authorize", as.URL+"/token", "", "cid", `{}`)
-	exec(add, "copycat", as.URL+"/authorize", as.URL+"/token", "", clientID, `{}`)
-	exec(add, "signin", as.URL+"/authorize", as.URL+"/token", "", srv.URL+"/oauth/clients/signin/metadata.json", `{"login": true}`)
-
-	// the document is public, and only for a provider that names it as its client id
-	resp, err := http.Get(clientID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var doc map[string]any
-	_ = json.NewDecoder(resp.Body).Decode(&doc)
-	resp.Body.Close()
-	want := map[string]any{"client_id": clientID, "client_name": "Kera", "client_uri": srv.URL,
-		"redirect_uris": []any{srv.URL + "/oauth/clients/mcp:pub/callback"}, "grant_types": []any{"authorization_code", "refresh_token"},
-		"response_types": []any{"code"}, "token_endpoint_auth_method": "none"}
-	if resp.StatusCode != http.StatusOK || !reflect.DeepEqual(doc, want) {
-		t.Fatalf("metadata %d %v", resp.StatusCode, doc)
-	}
-	for _, id := range []string{"registered", "copycat", "signin", "ghost"} {
-		resp, err := http.Get(oc.MetadataURL(id))
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusNotFound {
-			t.Errorf("metadata of %s: %d", id, resp.StatusCode)
-		}
-	}
+	exec(`INSERT INTO oauth_provider (id, authorization_endpoint, token_endpoint, revocation_endpoint, client_id, pkce)
+		VALUES ('mcp:pub', $1, $2, $3, $4, false)`, as.URL+"/authorize", as.URL+"/token", as.URL+"/revoke", DynamicClientID)
+	const clientID = "reg-1"
 
 	// browser flow: PKCE even though the row has it off
 	jar, _ := cookiejar.New(nil)
@@ -111,12 +93,21 @@ func TestPublicClient(t *testing.T) {
 	base, _ := url.Parse(srv.URL)
 	jar.SetCookies(base, []*http.Cookie{{Name: auth.CookieName, Value: session, Path: "/"}})
 	browser := &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err = browser.Get(srv.URL + "/oauth/clients/mcp:pub/authorize")
+	resp, err := browser.Get(srv.URL + "/oauth/clients/mcp:pub/authorize")
 	if err != nil {
 		t.Fatal(err)
 	}
 	resp.Body.Close()
 	loc, _ := url.Parse(resp.Header.Get("Location"))
+	select {
+	case body := <-registered:
+		want := []any{srv.URL + "/oauth/clients/mcp:pub/callback"}
+		if body["token_endpoint_auth_method"] != "none" || !reflect.DeepEqual(body["redirect_uris"], want) {
+			t.Fatalf("registration %v", body)
+		}
+	default:
+		t.Fatal("no registration")
+	}
 	if q := loc.Query(); q.Get("client_id") != clientID || q.Get("code_challenge") == "" {
 		t.Fatalf("authorize %s", loc)
 	}
