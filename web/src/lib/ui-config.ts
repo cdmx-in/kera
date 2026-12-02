@@ -19,6 +19,8 @@ export interface OAuthToolServerIntegration {
   icon?: string
   autoEnable?: boolean
   showInPlusMenu?: boolean
+  /** where people make the key of a user_key server */
+  keyUrl?: string
 }
 
 export interface ExtensionInstallIntegration {

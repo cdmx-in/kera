@@ -181,6 +181,30 @@ Applying the same file again changes nothing. `deploy/litellm/kera.yaml` is a wo
 
 ## Tool servers that act as the person
 
+A tool server's `auth.type` says whose credential Kera sends:
+
+| `auth.type` | Credential | In the file |
+|---|---|---|
+| `none` | none | |
+| `bearer` | one shared key, as `Authorization: Bearer` | `key` |
+| `header` | one shared key, in a header of your choice | `header`, `key` |
+| `user_oauth` | each person's own OAuth grant | `provider` (a row of `oauth_providers`) |
+| `user_key` | a key each person pastes once, as `Authorization: Bearer` | nothing else |
+
+**Personal keys.** With `user_key`, people choose Connect, paste a key they made in that service, and Disconnect removes it. Kera stores it encrypted and saves it only after the server accepted it for listing its tools, so give the server a tool list (the OpenAPI document or MCP `tools/list`) that needs the key; a server that lists its tools to anyone accepts any key at this step. An `integrations` entry puts the app in the + menu and in Settings, and `key_url` links to the page where the key is made. Saving a key does not switch the app on in a chat unless the integration has `auto_enable` or the server `auto_enable_when_connected`.
+
+```yaml
+tool_servers:
+  - id: tracker
+    kind: openapi
+    name: Tracker
+    url: https://tracker.example.com/api
+    auth: {type: user_key}
+    grants: [{principal: "*"}]
+integrations:
+  - {id: tracker, kind: oauthToolServer, tool_server_id: tracker, label: Tracker, key_url: "https://tracker.example.com/settings/keys", show_in_plus_menu: true}
+```
+
 **OAuth without registering a client.** For a service that supports OAuth Client ID Metadata Documents (many hosted MCP servers do), set the provider's client id to `<KERA_URL>/oauth/clients/<provider id>/metadata.json` and leave the client secret empty. Kera serves that document, without a sign-in, so the service must be able to reach `KERA_URL`. PKCE is always used for a provider without a secret.
 
 ```yaml

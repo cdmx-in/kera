@@ -123,6 +123,7 @@ func setup(t *testing.T) *env {
 	m := NewManager(pool, keys, st, files.New(pool, st, t.TempDir()), oauthclient.For(a))
 	h := &handler{m: m, all: m.Providers}
 	s.Handle("GET /api/v1/tools/{$}", a.Auth.Required(http.HandlerFunc(h.list)))
+	s.Handle("PUT /api/v1/tools/{id}/key", a.Auth.Required(http.HandlerFunc(h.setKey)))
 	root = s.Handler()
 	e := &env{t: t, a: a, srv: srv, m: m, as: newFakeAS(t), mcp: newFakeMCP(t)}
 	e.as.redirect = srv.URL + "/oauth/clients/mcp:fake/callback"

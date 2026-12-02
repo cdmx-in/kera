@@ -185,7 +185,7 @@ func (f *toolForm) validate() error {
 		f.Auth.Type = "none"
 	}
 	errs := []error{oneOf("kind", f.Kind, "openapi", "mcp"), api.CheckURL("url", f.URL),
-		oneOf("auth.type", f.Auth.Type, "none", "bearer", "header", "user_oauth")}
+		oneOf("auth.type", f.Auth.Type, "none", "bearer", "header", "user_oauth", "user_key")}
 	if f.Kind == "openapi" && (strings.Contains(f.SpecPath, "://") || strings.ContainsAny(f.SpecPath, " \t")) {
 		errs = append(errs, api.FieldErr("spec_path", "bad_spec_path", "Use a path relative to the URL, e.g. openapi.json"))
 	}

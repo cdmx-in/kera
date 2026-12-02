@@ -1,7 +1,8 @@
 // Package toolserver turns tool_server rows into tools.Providers: OpenAPI
 // servers (spec -> function specs, HTTP calls) and MCP servers (Streamable
-// HTTP client). Auth is none, a static bearer/header key, or the user's own
-// OAuth grant (user_oauth, via internal/oauthclient).
+// HTTP client). Auth is none, a static bearer/header key, the user's own OAuth
+// grant (user_oauth, via internal/oauthclient) or a personal key each user
+// pastes once (user_key, stored like a grant).
 package toolserver
 
 import (
@@ -43,13 +44,15 @@ const (
 	listTimeout = 15 * time.Second
 )
 
-// Mount registers the database-backed provider source and GET /api/v1/tools/.
+// Mount registers the database-backed provider source, GET /api/v1/tools/ and
+// PUT /api/v1/tools/{id}/key.
 func Mount(a *app.App) error {
 	m := NewManager(a.DB, a.Keys, a.Settings, files.For(a), oauthclient.For(a))
 	tools.RegisterSource(m.Providers)
 	h := &handler{m: m, all: tools.All}
 	a.Server.Handle("GET /api/v1/tools/{$}", a.Auth.Required(http.HandlerFunc(h.list)))
 	a.Server.Handle("GET /api/v1/tools", a.Auth.Required(http.HandlerFunc(h.list)))
+	a.Server.Handle("PUT /api/v1/tools/{id}/key", a.Auth.Required(http.HandlerFunc(h.setKey)))
 	return nil
 }
 
@@ -73,7 +76,8 @@ type Row struct {
 
 // Auth is tool_server.auth: none | bearer (Key) | header (Header: Key) |
 // user_oauth (Provider; optionally Header: Key as well, for a server that
-// needs its own service key next to the user's token in Authorization).
+// needs its own service key next to the user's token in Authorization) |
+// user_key (nothing configured; Provider is set on load).
 type Auth struct {
 	Type     string `json:"type"`
 	KeyEnc   string `json:"key_enc,omitempty"`
@@ -81,6 +85,13 @@ type Auth struct {
 	Provider string `json:"provider,omitempty"`
 	key      string
 }
+
+// KeyProvider is the name a user_key server's per-user keys are stored under,
+// next to the OAuth tokens (and disconnected the same way).
+func KeyProvider(serverID string) string { return "key:" + serverID }
+
+// perUser: each user needs their own credential (an OAuth grant or a key).
+func (r Row) perUser() bool { return r.Auth.Type == "user_oauth" || r.Auth.Type == "user_key" }
 
 // Manager owns one Server per enabled row and reloads rows every few seconds.
 type Manager struct {
@@ -178,6 +189,9 @@ func (m *Manager) load(ctx context.Context) ([]Row, error) {
 		if r.Auth.Type == "" {
 			r.Auth.Type = "none"
 		}
+		if r.Auth.Type == "user_key" {
+			r.Auth.Provider = KeyProvider(r.ID)
+		}
 		if r.Auth.KeyEnc != "" {
 			sealed, err := base64.StdEncoding.DecodeString(r.Auth.KeyEnc)
 			if err == nil {
@@ -200,7 +214,7 @@ func (m *Manager) forget(userID, provider string) {
 	ss := m.servers
 	m.mu.Unlock()
 	for _, s := range ss {
-		if s.row.Auth.Type == "user_oauth" && s.row.Auth.Provider == provider {
+		if s.row.perUser() && s.row.Auth.Provider == provider {
 			s.forget(userID)
 		}
 	}
@@ -218,8 +232,8 @@ func (m *Manager) maxChars(ctx context.Context, r Row) int {
 	return n
 }
 
-// ErrNotConnected is returned by Execute when a user_oauth server's user has
-// no grant; the result then tells the model to ask the user to connect.
+// ErrNotConnected is returned by Execute when a per-user server's user has
+// no grant or key; the result then tells the model to ask the user to connect.
 var ErrNotConnected = oauthclient.ErrNotConnected
 
 // Server is one tool server, a tools.Provider.
@@ -274,9 +288,9 @@ func (s *Server) CanRead(ctx context.Context, u *auth.User) (bool, error) {
 }
 
 // Authenticated reports whether u can call the server now (always true
-// unless the server needs the user's own OAuth grant).
+// unless the server needs the user's own OAuth grant or key).
 func (s *Server) Authenticated(ctx context.Context, u *auth.User) (bool, error) {
-	if s.row.Auth.Type != "user_oauth" {
+	if !s.row.perUser() {
 		return true, nil
 	}
 	_, err := s.token(ctx, u)
@@ -287,7 +301,7 @@ func (s *Server) Authenticated(ctx context.Context, u *auth.User) (bool, error) 
 }
 
 // Tools implements tools.Provider: nil without read access or, for a
-// user_oauth server, before the user connected.
+// per-user server, before the user connected.
 func (s *Server) Tools(ctx context.Context, u *auth.User) ([]tools.Spec, error) {
 	c, err := s.cached(ctx, u)
 	if errors.Is(err, errSkip) {
@@ -363,10 +377,11 @@ func (s *Server) allowed(name string) bool {
 	return false
 }
 
-// token returns the credential sent to the server: the user's OAuth access
-// token for user_oauth, else "" (static keys are added by authorize).
+// token returns the user's credential for the server: the OAuth access token
+// (user_oauth) or the pasted key (user_key), else "" (static keys are added by
+// authorize).
 func (s *Server) token(ctx context.Context, u *auth.User) (string, error) {
-	if s.row.Auth.Type != "user_oauth" {
+	if !s.row.perUser() {
 		return "", nil
 	}
 	if s.m.oauth == nil || u == nil {
@@ -382,7 +397,8 @@ func (s *Server) authorize(h http.Header, tok string) {
 		h.Set("Authorization", "Bearer "+s.row.Auth.key)
 	case "header":
 		h.Set(s.row.Auth.Header, s.row.Auth.key)
-	case "user_oauth":
+	case "user_oauth", "user_key":
+		// ponytail: a user's key goes as Bearer only; send auth.header when a key server needs another header
 		h.Set("Authorization", "Bearer "+tok)
 		if s.row.Auth.Header != "" && s.row.Auth.key != "" {
 			h.Set(s.row.Auth.Header, s.row.Auth.key)
@@ -413,11 +429,11 @@ func contextHeaders(h http.Header, c tools.Call) {
 func (s *Server) Execute(ctx context.Context, c tools.Call) (tools.Result, error) {
 	cs, err := s.cached(ctx, c.User)
 	switch {
-	case errors.Is(err, errSkip) && s.row.Auth.Type == "user_oauth":
+	case errors.Is(err, errSkip) && s.row.perUser():
 		return errResult("connect %s first: the user has not connected this integration (or the connection expired)", s.label()), nil
 	case errors.Is(err, errSkip):
 		return errResult("tool server %s is not available to this user", s.row.ID), nil
-	case errors.Is(err, errRejected) && s.row.Auth.Type == "user_oauth":
+	case errors.Is(err, errRejected) && s.row.perUser():
 		return s.rejected(), nil
 	case err != nil:
 		return errResult("%v", err), nil
@@ -435,7 +451,7 @@ func (s *Server) Execute(ctx context.Context, c tools.Call) (tools.Result, error
 	} else {
 		res, err = s.callOpenAPI(ctx, c, cs.ops[c.Name], tok)
 	}
-	if errors.Is(err, errRejected) && s.row.Auth.Type == "user_oauth" {
+	if errors.Is(err, errRejected) && s.row.perUser() {
 		return s.rejected(), nil
 	}
 	if err != nil {
@@ -482,8 +498,8 @@ func Truncate(s string, max int) string {
 
 // Probe lists the function names a draft server offers (name filter and
 // disabled functions applied), bypassing the manager, caches and access
-// checks: the admin console's Test button. key is the static key; tok the
-// user's OAuth access token for user_oauth servers.
+// checks: the admin console's Test button and the check of a pasted key. key
+// is the static key; tok the user's OAuth access token or personal key.
 func Probe(ctx context.Context, hc *http.Client, r Row, key, tok string) ([]string, error) {
 	r.Auth.key = key
 	s := newServer(&Manager{http: hc}, r)

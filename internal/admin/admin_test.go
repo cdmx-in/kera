@@ -303,6 +303,11 @@ func TestToolServers(t *testing.T) {
 		t.Fatalf("oauth server = %+v", ts)
 	}
 	e.fails(409, "in_use", "DELETE", "/api/v1/configs/oauth_providers/sheets", nil)
+	// user_key: nothing is configured, whatever the form carries
+	e.ok("POST", "/api/v1/configs/tool_servers", with("id", "keyed", "auth", map[string]any{"type": "user_key", "provider": "sheets", "key": "ignored"}), &ts)
+	if ts.Auth.Type != "user_key" || ts.Auth.Provider != "" || ts.Auth.HasKey {
+		t.Fatalf("user_key server = %+v", ts)
+	}
 	e.exec(`INSERT INTO access_grant (id, resource_type, resource_id, principal_type, principal_id, permission)
 		VALUES ('g1', 'tool_server', 'kb', 'user', '*', 'read')`)
 	e.ok("DELETE", "/api/v1/configs/tool_servers/kb", nil, nil)

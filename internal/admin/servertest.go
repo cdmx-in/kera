@@ -68,8 +68,8 @@ func (h *handler) storedToolKey(ctx context.Context, id string) string {
 }
 
 // testToolServer lists the draft's functions: OpenAPI spec or MCP tools/list.
-// A user_oauth server uses the calling admin's own grant; without one it only
-// checks that the URL answers.
+// A user_oauth or user_key server uses the calling admin's own grant or key;
+// without one it only checks that the URL answers.
 func (h *handler) testToolServer(w http.ResponseWriter, r *http.Request) {
 	var f toolForm
 	if err := api.DecodeForm(r, &f); err != nil {
@@ -94,9 +94,13 @@ func (h *handler) testToolServer(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	start, hc, res := time.Now(), probe.Client(), &probe.Result{OK: true}
 	tok := ""
-	if f.Auth.Type == "user_oauth" {
+	provider := f.Auth.Provider
+	if f.Auth.Type == "user_key" {
+		provider = toolserver.KeyProvider(f.ID)
+	}
+	if f.Auth.Type == "user_oauth" || f.Auth.Type == "user_key" {
 		var err error
-		tok, err = oauthclient.For(h.a).AccessToken(ctx, auth.FromContext(ctx).ID, f.Auth.Provider)
+		tok, err = oauthclient.For(h.a).AccessToken(ctx, auth.FromContext(ctx).ID, provider)
 		if errors.Is(err, oauthclient.ErrNotConnected) {
 			status, _, err := get(ctx, hc, http.MethodGet, f.URL, nil, nil)
 			if err != nil {

@@ -116,6 +116,11 @@ func TestToolServerDraftTest(t *testing.T) {
 		!strings.Contains(r.Note, "Connect") || len(r.Tools) != 0 {
 		t.Fatalf("user_oauth = %+v", r)
 	}
+	// user_key before the admin pasted a key: reachability only
+	if r := e.probe(path, map[string]any{"id": "keyed", "kind": "mcp", "url": mcp.URL, "auth": map[string]any{"type": "user_key"}}); !r.OK ||
+		!strings.Contains(r.Note, "Connect") || len(r.Tools) != 0 {
+		t.Fatalf("user_key = %+v", r)
+	}
 	if r := e.probe(path, map[string]any{"kind": "mcp", "url": "http://169.254.169.254/mcp"}); r.OK || !strings.Contains(r.Error, "not allowed") {
 		t.Fatalf("metadata = %+v", r)
 	}

@@ -1,18 +1,19 @@
-// oauthToolServer: a tool server that needs the user's own OAuth grant
-// (e.g. a spreadsheet tool). Connect goes through the server's authorize
-// route and comes back to /?tools=<toolServerId>.
-import { useState } from 'react'
+// oauthToolServer: a tool server the user connects themselves. With their own
+// OAuth grant (e.g. a spreadsheet tool) Connect goes through the server's
+// authorize route and comes back to /?tools=<toolServerId>; with a personal
+// key (user_key) it opens the key dialog.
+import { useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api } from '@/api/client'
 import { useModels, useTools } from '@/api/queries'
+import type { ToolServer } from '@/api/types'
+import { seg } from '@/features/tools/ids'
 import type { OAuthToolServerIntegration } from '@/lib/ui-config'
 import { iconFor } from '@/lib/icons'
 import { useComposer } from '@/stores/composer'
 import { toast } from '@/stores/toast'
 import { MenuCheckItem, MenuItem } from '@/ui/Menu'
-
-// Tool server ids may contain ":" (e.g. "mcp:sheets"); keep it literal in paths.
-const seg = (id: string) => encodeURIComponent(id).replace(/%3A/gi, ':')
+import { askForKey } from './key'
 
 // The OAuth routes take the server's provider id (GET /api/v1/tools/), which
 // usually equals the tool server id.
@@ -20,6 +21,21 @@ export const connectHref = (provider: string, next: string): string => `/oauth/c
 
 export function authorizeUrl(i: OAuthToolServerIntegration, provider = i.toolServerId): string {
   return connectHref(provider, `/?tools=${i.toolServerId}`)
+}
+
+/** The Connect (or Reconnect) control of an app: the provider's sign-in for OAuth, the key dialog for a personal key. */
+export function ConnectApp({ server, next, className, testId, children }: { server: ToolServer; next: string; className: string; testId?: string; children: ReactNode }) {
+  if (server.auth_type === 'user_key')
+    return (
+      <button type="button" onClick={() => askForKey(server)} className={className} data-testid={testId}>
+        {children}
+      </button>
+    )
+  return (
+    <a href={connectHref(server.provider || server.id, next)} className={className} data-testid={testId}>
+      {children}
+    </a>
+  )
 }
 
 export function useConnected(i: OAuthToolServerIntegration) {
@@ -44,7 +60,7 @@ export function OAuthPlusItem({ integration: i }: { integration: OAuthToolServer
       </MenuCheckItem>
     )
   return (
-    <MenuItem onSelect={() => location.assign(authorizeUrl(i, provider))} testId={`integration-${i.id}`}>
+    <MenuItem onSelect={() => (server?.auth_type === 'user_key' ? askForKey(server) : location.assign(authorizeUrl(i, provider)))} testId={`integration-${i.id}`}>
       <Icon size={15} /> {i.label} <span className="ml-auto pl-3 text-xs text-accent">Connect</span>
     </MenuItem>
   )
@@ -75,6 +91,7 @@ export function OAuthSettingsRow({ integration: i }: { integration: OAuthToolSer
         <p className="text-sm font-medium">{i.label}</p>
         <p className="text-xs text-muted">
           {loading ? 'Checking…' : connected ? (server?.connected_at ? `Connected since ${new Date(server.connected_at * 1000).toLocaleDateString()}` : 'Connected') : 'Not connected'}
+          {connected && server?.auth_type === 'user_key' && server.error && '. Not answering: if your key expired, disconnect and connect again.'}
         </p>
       </div>
       {connected ? (
@@ -82,9 +99,9 @@ export function OAuthSettingsRow({ integration: i }: { integration: OAuthToolSer
           Disconnect
         </button>
       ) : (
-        <a href={authorizeUrl(i, provider)} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white">
+        <ConnectApp server={server ?? { id: i.toolServerId, name: i.label }} next={`/?tools=${i.toolServerId}`} className="rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white">
           Connect
-        </a>
+        </ConnectApp>
       )}
     </li>
   )

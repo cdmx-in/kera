@@ -2,7 +2,7 @@
 // The rules are the ones the engine applies: an app that is not connected is skipped, a failing server cannot join,
 // and a local-only app joins only runs of a local (on-server) assistant.
 import type { ToolServer } from '@/api/types'
-import { toolKey } from '@/features/tools/ids'
+import { perUser, toolKey } from '@/features/tools/ids'
 
 export type ToolState = 'ready' | 'connect' | 'error' | 'local'
 
@@ -21,7 +21,7 @@ export interface ToolStatus {
 /** Apps the picker lists: every tool server except the built-in sets, which ride on the assistant. */
 export const pickable = (servers: ToolServer[] | undefined): ToolServer[] => (servers ?? []).filter((s) => s.kind !== 'builtin')
 
-const needsConnect = (s: ToolServer) => s.auth_type === 'user_oauth' && !s.authenticated
+const needsConnect = (s: ToolServer) => perUser(s) && !s.authenticated
 
 /** The precedence of the old list: Connect, then Unavailable, then Local assistants only, then Connected. */
 export function toolStatus(s: ToolServer, assistantLocal: boolean): ToolStatus {
@@ -31,12 +31,12 @@ export function toolStatus(s: ToolServer, assistantLocal: boolean): ToolStatus {
   }
   if (s.error) {
     const reason = s.error === 'unavailable' ? 'It is not answering right now.' : s.error
-    return { state: 'error', selectable: false, label: 'Unavailable', connect: s.auth_type === 'user_oauth' ? 'Reconnect' : undefined, reason }
+    return { state: 'error', selectable: false, label: 'Unavailable', connect: perUser(s) ? 'Reconnect' : undefined, reason }
   }
   if (localOnly) {
     return { state: 'local', selectable: false, label: 'Local assistants only', reason: 'Its data stays on this server, so it works only with a local assistant. With this one the run would fail.' }
   }
-  return { state: 'ready', selectable: true, label: s.auth_type === 'user_oauth' ? 'Connected' : 'Ready' }
+  return { state: 'ready', selectable: true, label: perUser(s) ? 'Connected' : 'Ready' }
 }
 
 export interface ToolGroup {
@@ -50,8 +50,8 @@ export interface ToolGroup {
 export function groupTools(list: ToolServer[], assistantLocal = false): ToolGroup[] {
   const usableFirst = (items: ToolServer[]) => [...items].sort((a, b) => Number(toolStatus(b, assistantLocal).selectable) - Number(toolStatus(a, assistantLocal).selectable))
   const groups: ToolGroup[] = [
-    { id: 'accounts', title: 'Your accounts', hint: 'Apps you link with your own sign-in. The task works as you.', items: usableFirst(list.filter((s) => s.auth_type === 'user_oauth')) },
-    { id: 'shared', title: 'Shared tools', hint: 'Set up for everyone by an admin.', items: usableFirst(list.filter((s) => s.auth_type !== 'user_oauth')) },
+    { id: 'accounts', title: 'Your accounts', hint: 'Apps you link with your own sign-in. The task works as you.', items: usableFirst(list.filter(perUser)) },
+    { id: 'shared', title: 'Shared tools', hint: 'Set up for everyone by an admin.', items: usableFirst(list.filter((s) => !perUser(s))) },
   ]
   return groups.filter((g) => g.items.length > 0)
 }
@@ -98,7 +98,7 @@ export function checkConnections(toolIds: string[], servers: ToolServer[] | unde
       const st = toolStatus(s, assistantLocal)
       const base = { id: s.id, name: s.name, connect: st.connect }
       if (st.state === 'connect') return { ...base, ok: false, text: 'Not connected' }
-      if (st.state === 'error') return { ...base, ok: false, text: s.auth_type === 'user_oauth' ? 'Needs reconnecting, or is not answering' : 'Not answering' }
+      if (st.state === 'error') return { ...base, ok: false, text: perUser(s) ? 'Needs reconnecting, or is not answering' : 'Not answering' }
       if (st.state === 'local') return { ...base, ok: false, text: 'Needs a local assistant' }
       if (!(s.functions?.length ?? 0)) return { ...base, ok: false, text: 'Connected, but offers no tools right now' }
       const n = s.functions!.length

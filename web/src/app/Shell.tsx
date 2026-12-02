@@ -7,6 +7,7 @@ import { storageGet } from '@/lib/format'
 import { Toaster } from '@/ui/misc'
 import { Sidebar } from '@/features/sidebar/Sidebar'
 import { SettingsDialog } from '@/features/settings/SettingsDialog'
+import { KeyDialog } from '@/features/integrations/key'
 import { BrandSplash } from '@/features/brand/Splash'
 import { WhatsNew } from '@/features/whatsnew/WhatsNew'
 
@@ -42,6 +43,7 @@ export function Shell() {
         </main>
       </div>
       <SettingsDialog />
+      <KeyDialog />
       <WhatsNew />
       <Toaster />
     </Tooltip.Provider>

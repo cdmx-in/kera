@@ -117,7 +117,7 @@ export function ToolServersTab() {
       badges={(t) => (
         <>
           <Badge>{t.kind === 'mcp' ? 'MCP' : 'OpenAPI'}</Badge>
-          {t.auth.type !== 'none' && <Badge tone={t.auth.type === 'user_oauth' || t.auth.has_key ? 'green' : 'red'}>{t.auth.type === 'user_oauth' ? `OAuth: ${t.auth.provider}` : `${t.auth.type === 'bearer' ? 'Bearer' : 'Header'} auth`}</Badge>}
+          {t.auth.type !== 'none' && <Badge tone={t.auth.type === 'user_oauth' || t.auth.type === 'user_key' || t.auth.has_key ? 'green' : 'red'}>{t.auth.type === 'user_oauth' ? `OAuth: ${t.auth.provider}` : t.auth.type === 'user_key' ? 'Personal keys' : `${t.auth.type === 'bearer' ? 'Bearer' : 'Header'} auth`}</Badge>}
         </>
       )}
       toggle={(t) => <Switch checked={t.enabled} onChange={(on) => void attempt(() => save({ ...t, auth: { ...t.auth, key: undefined }, enabled: on }), 'Saved')} label={`Enable ${t.id}`} />}
@@ -232,6 +232,7 @@ function ToolEditor({ server, taken, onClose, save }: { server: ToolServer | nul
               { value: 'bearer', label: 'Bearer token' },
               { value: 'header', label: 'Custom header' },
               { value: 'user_oauth', label: 'Each user signs in (OAuth)' },
+              { value: 'user_key', label: 'Each user pastes their own key' },
             ]}
           />
         </Field>

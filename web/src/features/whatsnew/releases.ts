@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, CalendarClock, Gauge, HelpCircle, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
+import { Activity, Braces, CalendarClock, Gauge, HelpCircle, KeyRound, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -38,6 +38,22 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '1.7.0',
+    items: [
+      {
+        icon: KeyRound,
+        title: 'Connect an app with your own key',
+        text: 'Some apps can now be connected with a personal key: choose Connect, paste the key once, and the assistant works in that app as you. The app stays off until you switch it on for a chat. Disconnect removes the key.',
+      },
+      {
+        icon: KeyRound,
+        title: 'Less setup for some sign-ins',
+        text: 'A tool server whose service supports client ID metadata documents needs no registered app and no secret: the setup guide shows what to enter.',
+        for: 'admin',
+      },
+    ],
+  },
   {
     version: '1.6.0',
     date: '2026-12-02',

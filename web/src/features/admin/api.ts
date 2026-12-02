@@ -68,7 +68,7 @@ export interface ToolServer {
   description: string
   url: string
   spec_path: string
-  auth: { type: 'none' | 'bearer' | 'header' | 'user_oauth'; header: string; provider: string; has_key: boolean }
+  auth: { type: 'none' | 'bearer' | 'header' | 'user_oauth' | 'user_key'; header: string; provider: string; has_key: boolean }
   enabled: boolean
   name_filter: string[]
   disabled_functions: string[]

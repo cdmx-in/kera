@@ -10,7 +10,8 @@ import type { ToolServer } from '@/api/types'
 import { cx } from '@/lib/format'
 import { useComposer } from '@/stores/composer'
 import { Spinner } from '@/ui/misc'
-import { connectHref } from '@/features/integrations/oauth'
+import { ConnectApp } from '@/features/integrations/oauth'
+import { perUser } from '@/features/tools/ids'
 import { defaultToolIds } from '@/features/chat/model-select'
 import { uiConfig } from '@/lib/ui-config'
 import { toolKey } from '@/features/tools/ids'
@@ -37,7 +38,7 @@ export function ToolsStep({ schedulable }: { schedulable: boolean }) {
   const groups = useMemo(() => groupTools(searchTools(list, query, (s) => appLook(s).label), local), [list, query, local])
   const selected = selectedApps(toolIds, tools.data, local)
   const dropped = leftOut(toolIds, tools.data, local)
-  const connectedIds = list.filter((s) => toolStatus(s, local).selectable && s.auth_type === 'user_oauth').map((s) => s.id)
+  const connectedIds = list.filter((s) => toolStatus(s, local).selectable && perUser(s)).map((s) => s.id)
 
   // A fresh listing asks every server, so it shows an expired sign-in as well as a missing one.
   const check = async () => {
@@ -126,9 +127,9 @@ export function ToolsStep({ schedulable }: { schedulable: boolean }) {
                       <Pill tone={r.ok ? 'ok' : 'bad'}>{r.ok ? 'OK' : 'Needs attention'}</Pill>
                       <span className="text-xs text-muted">{r.text}</span>
                       {r.connect && r.id && (
-                        <a href={connectHref(list.find((s) => s.id === r.id)?.provider || r.id, backHere(pathname, search, r.id))} className="ml-auto text-xs font-medium text-link underline">
+                        <ConnectApp server={list.find((s) => s.id === r.id) ?? { id: r.id, name: r.name }} next={backHere(pathname, search, r.id)} className="ml-auto text-xs font-medium text-link underline">
                           {r.connect}
-                        </a>
+                        </ConnectApp>
                       )}
                     </li>
                   ))}

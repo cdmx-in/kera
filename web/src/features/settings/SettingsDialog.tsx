@@ -15,7 +15,7 @@ import { Switch } from '@/ui/misc'
 import { Confirm } from '@/features/admin/ui'
 import { Avatar } from '@/features/header/Header'
 import { ChangePassword } from './ChangePassword'
-import { IntegrationSlots, hasSlot } from '@/features/integrations/registry'
+import { IntegrationSlots, useHasSlot } from '@/features/integrations/registry'
 
 const tabCls = 'whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-sm text-muted data-[state=active]:bg-surface-2 data-[state=active]:text-fg hover:text-fg'
 
@@ -25,11 +25,12 @@ export function SettingsDialog() {
   const close = useUI((s) => s.closeSettings)
   const openTab = useUI((s) => s.openSettings)
   const cfg = uiConfig()
+  const hasIntegrations = useHasSlot('SettingsRow')
   const tabs: [string, string][] = [
     ['general', 'General'],
     ...(cfg.features.memory !== false ? [['personalization', 'Personalization'] as [string, string]] : []),
     ['account', 'Account'],
-    ...(hasSlot('SettingsRow') ? [['integrations', 'Integrations'] as [string, string]] : []),
+    ...(hasIntegrations ? [['integrations', 'Integrations'] as [string, string]] : []),
     ['chat', 'Chat'],
   ]
   return (

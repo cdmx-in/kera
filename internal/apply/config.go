@@ -397,7 +397,8 @@ type ToolServer struct {
 }
 
 // ToolAuth: none | bearer (key) | header (header + key) | user_oauth (provider,
-// plus an optional header + key sent next to the user's token).
+// plus an optional header + key sent next to the user's token) | user_key (no
+// other field: each user pastes a personal key, sent as their Bearer).
 // The key is stored encrypted inside tool_server.auth as key_enc (base64).
 type ToolAuth struct {
 	Type     string `yaml:"type"`
@@ -561,6 +562,8 @@ type Integration struct {
 	Platforms      []string          `yaml:"platforms,omitempty" json:"platforms,omitempty"`
 	Steps          map[string]string `yaml:"steps,omitempty" json:"steps,omitempty"`
 	Commands       map[string]string `yaml:"commands,omitempty" json:"commands,omitempty"`
+	// KeyURL is where users make the personal key of a user_key tool server.
+	KeyURL string `yaml:"key_url,omitempty" json:"keyUrl,omitempty"`
 }
 
 // Pipelines: AlertURL is an Alertmanager /api/v2/alerts URL; failed or late pipelines are posted there every minute.

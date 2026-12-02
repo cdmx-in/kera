@@ -6,7 +6,7 @@ import type { ToolServer } from '@/api/types'
 import { cx } from '@/lib/format'
 import { iconFor } from '@/lib/icons'
 import { uiConfig } from '@/lib/ui-config'
-import { connectHref } from '@/features/integrations/oauth'
+import { ConnectApp } from '@/features/integrations/oauth'
 import { toolStatus } from './tools'
 import { Pill } from './ui'
 
@@ -68,9 +68,9 @@ export function ToolCard({ server, on, onToggle, assistantLocal }: { server: Too
           </button>
         )}
         {st.connect && (
-          <a href={connectHref(server.provider || server.id, backHere(pathname, search, server.id))} data-testid={`connect-${server.id}`} className="ml-auto rounded-lg bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90">
+          <ConnectApp server={server} next={backHere(pathname, search, server.id)} testId={`connect-${server.id}`} className="ml-auto rounded-lg bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90">
             {st.connect}
-          </a>
+          </ConnectApp>
         )}
       </div>
       {open && (

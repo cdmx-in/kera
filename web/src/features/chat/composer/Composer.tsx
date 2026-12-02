@@ -7,7 +7,7 @@ import { useChat } from '@/stores/chat'
 import { iconFor } from '@/lib/icons'
 import { cx, storageGet, storageSet } from '@/lib/format'
 import { Menu, MenuCheckItem, MenuContent, MenuItem, MenuLabel, MenuSeparator, MenuSub, MenuTrigger } from '@/ui/Menu'
-import { IntegrationSlots, hasSlot } from '@/features/integrations/registry'
+import { IntegrationSlots, useHasSlot } from '@/features/integrations/registry'
 import { toolKey } from '@/features/tools/ids'
 import { uiConfig, type Integration } from '@/lib/ui-config'
 import { ExtBadge } from '../messages/FileChip'
@@ -227,6 +227,7 @@ function PlusMenu({ onFiles, picked, onPick }: { onFiles: () => void; picked: Fi
   // only collections that finished indexing something can answer
   const searchable = (collections ?? []).filter((c) => c.status.completed > 0)
   const { data: servers } = useTools()
+  const hasIntegrations = useHasSlot('PlusMenuItem', plusIntegration)
   const model = useComposer((s) => s.model)
   const toolIds = useComposer((s) => s.toolIds)
   const toggle = useComposer((s) => s.toggleTool)
@@ -257,7 +258,7 @@ function PlusMenu({ onFiles, picked, onPick }: { onFiles: () => void; picked: Fi
             ))}
           </MenuSub>
         )}
-        {hasSlot('PlusMenuItem', plusIntegration) && (
+        {hasIntegrations && (
           <>
             <MenuSeparator />
             <MenuLabel>Integrations</MenuLabel>

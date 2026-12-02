@@ -330,7 +330,7 @@ func mustJSON(v any) json.RawMessage {
 // ---- server side of the provider -------------------------------------------------
 
 func (s *Server) sessionKey(u *auth.User) string {
-	if s.row.Auth.Type == "user_oauth" && u != nil {
+	if s.row.perUser() && u != nil {
 		return u.ID
 	}
 	return ""

@@ -161,8 +161,8 @@ export interface ToolServer {
   kind?: 'openapi' | 'mcp' | 'builtin' | string
   description?: string
   authenticated?: boolean
-  auth_type?: 'none' | 'bearer' | 'header' | 'user_oauth' | string
-  /** OAuth provider id when auth_type is user_oauth. */
+  auth_type?: 'none' | 'bearer' | 'header' | 'user_oauth' | 'user_key' | string
+  /** What Disconnect takes when auth_type is user_oauth (the OAuth provider id) or user_key. */
   provider?: string
   /** Turn on in new chats once the user is connected. */
   auto_enable?: boolean

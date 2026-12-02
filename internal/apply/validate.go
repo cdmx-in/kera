@@ -58,7 +58,7 @@ func validate(f *File, errs *Errors) {
 			errs.add(l, "%s: url is required", what)
 		}
 		if a := t.Auth; a != nil {
-			oneOf(l, what+".auth.type", a.Type, errs, "none", "bearer", "header", "user_oauth")
+			oneOf(l, what+".auth.type", a.Type, errs, "none", "bearer", "header", "user_oauth", "user_key")
 			if (a.Type == "bearer" || a.Type == "header") && a.Key == "" {
 				errs.add(l, "%s: auth.key is required for %s auth", what, a.Type)
 			}
@@ -70,6 +70,9 @@ func validate(f *File, errs *Errors) {
 			}
 			if a.Type == "user_oauth" && (a.Header == "") != (a.Key == "") {
 				errs.add(l, "%s: auth.header and auth.key go together for user_oauth auth", what)
+			}
+			if a.Type == "user_key" && (a.Key != "" || a.Header != "" || a.Provider != "") {
+				errs.add(l, "%s: user_key auth takes no key, header or provider: each user pastes their own key", what)
 			}
 		}
 		checkGrants(l, what, t.Grants, errs)
