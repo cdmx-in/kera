@@ -179,6 +179,19 @@ docker compose run --rm -v "$PWD/my.yaml:/etc/kera/my.yaml:ro" kera apply -f /et
 
 Applying the same file again changes nothing. `deploy/litellm/kera.yaml` is a working example. What a file sets shows as managed by the config file in the admin console.
 
+## Tool servers that act as the person
+
+**OAuth without registering a client.** For a service that supports OAuth Client ID Metadata Documents (many hosted MCP servers do), set the provider's client id to `<KERA_URL>/oauth/clients/<provider id>/metadata.json` and leave the client secret empty. Kera serves that document, without a sign-in, so the service must be able to reach `KERA_URL`. PKCE is always used for a provider without a secret.
+
+```yaml
+oauth_providers:
+  - id: "mcp:tracker"
+    client_id: https://kera.example.com/oauth/clients/mcp:tracker/metadata.json
+    authorization_endpoint: https://tracker.example.com/oauth/authorize
+    token_endpoint: https://tracker.example.com/oauth/token
+    scope: read
+```
+
 ## Another address, HTTPS
 
 Set `KERA_URL` in `.env` to the address people open (sign-in links and OAuth redirects are built from it), then `docker compose up -d`. Put a reverse proxy in front for HTTPS. With Caddy, which gets the certificate itself:

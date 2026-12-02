@@ -1,7 +1,8 @@
 // Package oauthclient holds each user's OAuth grant for tool servers that act
 // on the user's own account (auth type user_oauth): the browser flow
 // (authorization code + PKCE S256), the encrypted token store, refresh before
-// expiry and RFC 7009 revocation on disconnect.
+// expiry and RFC 7009 revocation on disconnect. A provider without a client
+// secret is a public client (see MetadataURL).
 package oauthclient
 
 import (
@@ -101,6 +102,13 @@ func (s *Service) RedirectURL(id string) string {
 	return s.publicURL + "/oauth/clients/" + id + "/callback"
 }
 
+// MetadataURL is the client id of a public client that needs no registration
+// and no secret: an authorization server that supports OAuth Client ID Metadata
+// Documents reads what it needs from this URL.
+func (s *Service) MetadataURL(id string) string {
+	return s.publicURL + "/oauth/clients/" + id + "/metadata.json"
+}
+
 // Provider loads a provider row (sign-in providers are excluded).
 func (s *Service) Provider(ctx context.Context, id string) (*Provider, error) {
 	var authURL, tokenURL, revokeURL, clientID, scope string
@@ -124,12 +132,16 @@ func (s *Service) Provider(ctx context.Context, id string) (*Provider, error) {
 	if err != nil {
 		return nil, fmt.Errorf("oauth provider %s client secret: %w", id, err)
 	}
+	endpoint := oauth2.Endpoint{AuthURL: authURL, TokenURL: tokenURL}
+	if clientSecret == "" { // public client: client_id goes in the body, and PKCE is its only proof
+		endpoint.AuthStyle, pkce = oauth2.AuthStyleInParams, true
+	}
 	return &Provider{
 		ID: id,
 		Conf: oauth2.Config{
 			ClientID: clientID, ClientSecret: clientSecret, RedirectURL: s.RedirectURL(id),
 			Scopes:   strings.Fields(strings.ReplaceAll(scope, ",", " ")),
-			Endpoint: oauth2.Endpoint{AuthURL: authURL, TokenURL: tokenURL},
+			Endpoint: endpoint,
 		},
 		RevokeURL: revokeURL, PKCE: pkce, SendResource: sendResource,
 		google: isGoogle(authURL),
@@ -323,6 +335,9 @@ func (s *Service) revoke(ctx context.Context, p *Provider, t stored) error {
 		tok, hint = t.AccessToken, "access_token"
 	}
 	form := url.Values{"token": {tok}, "token_type_hint": {hint}}
+	if p.Conf.ClientSecret == "" {
+		form.Set("client_id", p.Conf.ClientID) // a public client names itself (RFC 7009 2.1)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.RevokeURL, strings.NewReader(form.Encode()))
 	if err != nil {
 		return err

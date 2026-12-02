@@ -7,12 +7,14 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"golang.org/x/oauth2"
 
 	"github.com/cdmx-in/kera/internal/api"
@@ -27,11 +29,13 @@ const (
 	flowTTL    = 10 * time.Minute
 )
 
-// Mount registers the browser flow and the disconnect route.
+// Mount registers the browser flow, the public client's metadata document and
+// the disconnect route.
 func Mount(a *app.App) error {
 	h := &handler{a: a, s: For(a)}
 	a.Server.HandleFunc("GET /oauth/clients/{provider}/authorize", h.authorize)
 	a.Server.HandleFunc("GET /oauth/clients/{provider}/callback", h.callback)
+	a.Server.HandleFunc("GET /oauth/clients/{provider}/metadata.json", h.metadata)
 	a.Server.Handle("DELETE /api/v1/oauth/clients/{provider}/session", a.Auth.Required(http.HandlerFunc(h.disconnect)))
 	return nil
 }
@@ -50,6 +54,33 @@ type flow struct {
 	Verifier string `json:"v,omitempty"`
 	Next     string `json:"n"`
 	Exp      int64  `json:"e"`
+}
+
+// metadata describes Kera as a public OAuth client. The authorization server
+// fetches it without a session. Only a tool-server provider whose client_id is
+// this document's own URL has one.
+func (h *handler) metadata(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("provider")
+	var clientID string
+	err := h.a.DB.QueryRow(r.Context(), `SELECT client_id FROM oauth_provider
+		WHERE id = $1 AND NOT options @> '{"login": true}'`, id).Scan(&clientID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && clientID != h.s.MetadataURL(id)) {
+		api.Fail(w, r, api.Errf(http.StatusNotFound, "not_found", "no client metadata for this provider"))
+		return
+	}
+	if err != nil {
+		api.Fail(w, r, fmt.Errorf("client metadata of %s: %w", id, err))
+		return
+	}
+	api.JSON(w, http.StatusOK, map[string]any{
+		"client_id":                  clientID,
+		"client_name":                "Kera",
+		"client_uri":                 h.s.publicURL,
+		"redirect_uris":              []string{h.s.RedirectURL(id)},
+		"grant_types":                []string{"authorization_code", "refresh_token"},
+		"response_types":             []string{"code"},
+		"token_endpoint_auth_method": "none",
+	})
 }
 
 func (h *handler) authorize(w http.ResponseWriter, r *http.Request) {
