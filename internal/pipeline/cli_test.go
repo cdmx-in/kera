@@ -85,14 +85,27 @@ func TestParser(t *testing.T) {
 			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Status: "warning", Error: "slow"}, {Name: "a", Status: "failed", Error: "broken source"},
 				{Name: "a", Log: "more\n"}, {Name: "b", Status: "running"}, {Name: "b", Status: "skipped", Error: "no changes"}},
 			[]string{"[step] a", "[warn] slow", "[fail] broken source", "more", "[step] b", "[skip] no changes"}},
-		{"re-entering a closed step is ignored",
-			[]string{testMark + "step a", testMark + "step b", testMark + "step a", "still in b"},
-			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Status: "ok"}, {Name: "b", Status: "running"}, {Name: "b", Log: "still in b\n"}},
-			[]string{"[step] a", "[step] b", "still in b"}},
-		{"a step that failed is not re-entered either",
+		{"a closed step started again is its next pass, and so on",
+			[]string{testMark + "step a", testMark + "step b", testMark + "step a", "in a again", testMark + "step b", testMark + "step a", "third"},
+			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Status: "ok"}, {Name: "b", Status: "running"}, {Name: "b", Status: "ok"},
+				{Name: "a", Status: "running", Pass: 2}, {Name: "a", Log: "in a again\n", Pass: 2}, {Name: "a", Status: "ok", Pass: 2},
+				{Name: "b", Status: "running", Pass: 2}, {Name: "b", Status: "ok", Pass: 2}, {Name: "a", Status: "running", Pass: 3}, {Name: "a", Log: "third\n", Pass: 3}},
+			[]string{"[step] a", "[step] b", "[step] a (pass 2)", "in a again", "[step] b (pass 2)", "[step] a (pass 3)", "third"}},
+		{"a failed step starts a fresh pass; its first pass keeps the failure",
 			[]string{testMark + "step a", testMark + "fail x", testMark + "step b", testMark + "step a", "text"},
-			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Status: "failed", Error: "x"}, {Name: "b", Status: "running"}, {Name: "b", Log: "text\n"}},
-			[]string{"[step] a", "[fail] x", "[step] b", "text"}},
+			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Status: "failed", Error: "x"}, {Name: "b", Status: "running"}, {Name: "b", Status: "ok"},
+				{Name: "a", Status: "running", Pass: 2}, {Name: "a", Log: "text\n", Pass: 2}},
+			[]string{"[step] a", "[fail] x", "[step] b", "[step] a (pass 2)", "text"}},
+		{"the running step named again is no new pass; once a marker closed it, it is",
+			[]string{testMark + "step a", testMark + "step a", "x", testMark + "skip nothing to do", testMark + "step a", "y"},
+			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Log: "x\n"}, {Name: "a", Status: "skipped", Error: "nothing to do"},
+				{Name: "a", Status: "running", Pass: 2}, {Name: "a", Log: "y\n", Pass: 2}},
+			[]string{"[step] a", "x", "[skip] nothing to do", "[step] a (pass 2)", "y"}},
+		{"a malformed edges marker is plain log",
+			[]string{testMark + "step a", testMark + "edges a>b c", testMark + "edges >b", testMark + "edges " + strings.Repeat("x", 101) + ">b"},
+			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Log: testMark + "edges a>b c\n"}, {Name: "a", Log: testMark + "edges >b\n"},
+				{Name: "a", Log: testMark + "edges " + strings.Repeat("x", 101) + ">b\n"}},
+			[]string{"[step] a", testMark + "edges a>b c", testMark + "edges >b", testMark + "edges " + strings.Repeat("x", 101) + ">b"}},
 		{"count",
 			[]string{testMark + "step a", testMark + "count files=12", testMark + "count bad", testMark + "count x=y"},
 			[]stepIn{{Name: "a", Status: "running"}, {Name: "a", Counts: map[string]int64{"files": 12}},
@@ -140,6 +153,29 @@ func TestParserDeclaredOnlyIsReported(t *testing.T) {
 	}
 }
 
+// edges markers add up, without duplicates and up to the server's limit; each hands on the whole graph.
+func TestParserEdges(t *testing.T) {
+	var got [][2]string
+	calls := 0
+	p := newParser(testMark, func(stepIn) {}, func(string) {})
+	p.onEdges = func(e [][2]string) { got, calls = e, calls+1 }
+	p.line(testMark + "edges a>b b>a")
+	p.line(testMark + "edges b>a  a>a")
+	p.line(testMark + "edges")
+	if want := [][2]string{{"a", "b"}, {"b", "a"}, {"a", "a"}}; calls != 2 || !slices.Equal(got, want) {
+		t.Fatalf("%d calls, edges %v", calls, got)
+	}
+	if p.cur != "" {
+		t.Fatalf("an edges marker opened a step: %q", p.cur)
+	}
+	for i := range maxEdges {
+		p.line(fmt.Sprintf("%sedges a>n%d", testMark, i))
+	}
+	if len(got) != maxEdges || got[3] != [2]string{"a", "n0"} {
+		t.Fatalf("%d edges kept, the fourth %v", len(got), got[3])
+	}
+}
+
 // Running is a stepIn literal helper: {Name: "b", Status: "running"} reads as status running.
 func Running() (string, string) { return "", "" }
 
@@ -180,6 +216,12 @@ func TestParserExit(t *testing.T) {
 		{"a failed step with no text", []string{testMark + "step a", testMark + "fail"}, 2, "Failed at step a.", nil, nil},
 		{"a warning step then a non-zero exit fails it", []string{testMark + "step a", testMark + "warn hmm"}, 5, "Failed at step a: exit code 5.", []string{"a"}, nil},
 		{"a failed step and a zero exit leaves the run to the server", []string{testMark + "step a", testMark + "fail x"}, 0, "", nil, nil},
+		{"a step that failed in an earlier pass is still blamed after end",
+			[]string{testMark + "step a", testMark + "fail one", testMark + "step b", testMark + "step a", testMark + "end"}, 1,
+			"Failed at step a: one.", nil, nil},
+		{"a crash in the next pass of a failed step names the step once",
+			[]string{testMark + "step a", testMark + "fail one", testMark + "step b", testMark + "step a"}, 2,
+			"Failed at step a: one exit code 2.", []string{"a"}, nil},
 	} {
 		var after []stepIn
 		items, _, p := feed(c.lines...)
@@ -228,6 +270,7 @@ type fakeKera struct {
 	version string
 	failN   int // steps reports answered 503 before one succeeds
 	reports [][]stepIn
+	edges   [][2]string // the last graph a report carried
 	finish  []string
 }
 
@@ -261,9 +304,15 @@ func (f *fakeKera) handle(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"detail":"busy","code":"x"}`, http.StatusServiceUnavailable)
 			return
 		}
-		var in struct{ Steps []stepIn }
+		var in struct {
+			Steps []stepIn
+			Edges [][2]string
+		}
 		_ = json.NewDecoder(r.Body).Decode(&in)
 		f.reports = append(f.reports, in.Steps)
+		if in.Edges != nil {
+			f.edges = in.Edges
+		}
 		fmt.Fprint(w, `{"ok":true}`)
 	case strings.HasSuffix(r.URL.Path, "/finish"):
 		var in struct{ Error string }
@@ -374,6 +423,45 @@ exit 4`
 	}
 	if len(f.finish) != 1 || f.finish[0] != "Failed at step kera: kept the old docs." {
 		t.Errorf("finish: %q", f.finish)
+	}
+}
+
+// A looping script: each pass of a step reaches the server under its own number, and the edges markers as one graph.
+func TestWrapperLoopAndEdges(t *testing.T) {
+	f := newFake(t)
+	script := `echo "${KERA_MARK}edges fetch>check check>fetch"
+for i in 1 2; do echo "${KERA_MARK}step fetch"; echo "fetch $i"; echo "${KERA_MARK}step check"; echo "check $i"; done
+echo "${KERA_MARK}edges check>deliver"
+echo "${KERA_MARK}step deliver"`
+	stdout, _, err := wrap(t, f.env(), fast, script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout, "[step] fetch (pass 2)") {
+		t.Errorf("stdout:\n%s", stdout)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	logs, status := map[passKey]string{}, map[passKey]string{}
+	for _, rep := range f.reports {
+		for _, in := range rep {
+			k := passKey{in.Name, max(in.Pass, 1)}
+			logs[k] += in.Log
+			if in.Status != "" {
+				status[k] = in.Status
+			}
+		}
+	}
+	for k, want := range map[passKey]string{{"fetch", 1}: "fetch 1\n", {"check", 1}: "check 1\n", {"fetch", 2}: "fetch 2\n", {"check", 2}: "check 2\n"} {
+		if logs[k] != want || status[k] != "ok" {
+			t.Errorf("%v: log %q status %q", k, logs[k], status[k])
+		}
+	}
+	if _, ok := logs[passKey{"start", 1}]; ok || len(logs) != 5 {
+		t.Errorf("steps %v", logs)
+	}
+	if want := [][2]string{{"fetch", "check"}, {"check", "fetch"}, {"check", "deliver"}}; !slices.Equal(f.edges, want) {
+		t.Errorf("edges %v", f.edges)
 	}
 }
 

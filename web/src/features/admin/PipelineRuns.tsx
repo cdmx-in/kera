@@ -19,6 +19,7 @@ import { HealthStrip } from './HealthStrip'
 import { History } from './RunList'
 import { runWhere, RunSummary } from './RunSummary'
 import { StepWaterfall } from './StepWaterfall'
+import { StepGraph } from './StepGraph'
 import { KeraSyncs } from './KeraSyncs'
 import type { StepCtx } from './StepLog'
 import { relative } from './settings/Integrations'
@@ -444,6 +445,7 @@ function RunView({
         </p>
       )}
 
+      {(run.edges?.length ?? 0) > 0 && <StepGraph run={run} steps={steps} stages={p.stages} />}
       {script.length > 0 && <StepWaterfall run={run} steps={script} ctx={ctx} span={span} isOpen={isOpen} onToggle={toggle} flash={flash} />}
       {colls.length > 0 && <KeraSyncs steps={colls} counts={run.counts ?? {}} ctx={ctx} isOpen={isOpen} onToggle={toggle} flash={flash} />}
       {steps.length === 0 && (

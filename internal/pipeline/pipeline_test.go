@@ -1653,3 +1653,137 @@ func TestStartRecordsWhereTheScriptRuns(t *testing.T) {
 		t.Errorf("empty source: %#v", s)
 	}
 }
+
+// ---- loops and step graphs -----------------------------------------------------------
+
+// passesOf lists a run's script steps as "name/pass:status#start_order" in seq order.
+func passesOf(rv runOut) string {
+	var out []string
+	for _, st := range *rv.Steps {
+		if st.Kera {
+			continue
+		}
+		s := fmt.Sprintf("%s/%d:%s", st.Name, st.Pass, st.Status)
+		if st.StartOrder != nil {
+			s += fmt.Sprintf("#%d", *st.StartOrder)
+		}
+		out = append(out, s)
+	}
+	return strings.Join(out, " ")
+}
+
+// A pass is a row of its own; sending the same pass again changes nothing a closed step would not allow, and an
+// item without a pass is the first pass, as before. start_order is the order the steps started in, not seq.
+func TestStepPasses(t *testing.T) {
+	e := newEnv(t, false)
+	p, _ := e.mkPipe("loop", "Docs")
+	run := p.start(startIn{Steps: []string{"fetch", "check", "deliver"}, Edges: json.RawMessage(`[["fetch","check"],["check","fetch"],["check","deliver"],["check","deliver"]]`)})
+	p.steps(run, stepIn{Name: "fetch", Status: "running"}, stepIn{Name: "fetch", Status: "ok"}, stepIn{Name: "check", Status: "running"}, stepIn{Name: "check", Status: "failed", Error: "stale"})
+	again := []stepIn{{Name: "fetch", Pass: 2, Status: "running"}, {Name: "fetch", Pass: 2, Log: "again"}}
+	p.steps(run, again...)
+	p.steps(run, again...) // a retried report lands on the same pass
+	p.steps(run, stepIn{Name: "fetch", Pass: 2, Status: "ok"}, stepIn{Name: "fetch", Pass: 2, Status: "running"}, stepIn{Name: "fetch", Log: "late line of the first pass"})
+	p.steps(run, stepIn{Name: "check", Pass: 2, Status: "ok"}, stepIn{Name: "deliver"})
+	var ign struct{ Ignored int }
+	e.call(p.tok, "POST", p.path(fmt.Sprintf("/runs/%d/steps", run)), map[string]any{"steps": []stepIn{{Name: "fetch", Pass: -1}, {Name: "fetch", Pass: math.MaxInt32 + 1}}}, http.StatusOK, &ign)
+	if ign.Ignored != 2 {
+		t.Fatalf("a pass below 1 or beyond int32 is ignored: %d", ign.Ignored)
+	}
+	rv := p.finish(run, "")
+	if got := passesOf(rv); got != "fetch/1:ok#1 check/1:failed#2 deliver/1:ok#5 fetch/2:ok#3 check/2:ok#4" {
+		t.Fatalf("steps: %s", got)
+	}
+	if fmt.Sprint(rv.Edges) != "[[fetch check] [check fetch] [check deliver]]" {
+		t.Fatalf("edges (duplicates dropped): %v", rv.Edges)
+	}
+	if k := stepOf(rv, true, "Docs"); k.Seq != keraSeqBase || k.Pass != 1 || k.StartOrder != nil {
+		t.Fatalf("the collection step: %+v", k)
+	}
+	if l := e.logOf("loop", run, 1).Log; l == nil || !strings.Contains(*l, "late line of the first pass") || strings.Contains(*l, "again") {
+		t.Fatalf("pass 1 log: %v", l)
+	}
+	if l := e.logOf("loop", run, 4); l.Pass != 2 || strings.Count(*l.Log, "again") != 2 {
+		t.Fatalf("pass 2 (a retried report repeats its lines, as before): %+v", l)
+	}
+	if rv.Status != "failed" {
+		t.Fatalf("a pass that failed fails the run: %s", rv.Status)
+	}
+}
+
+// Edges come with the start or a steps report; a later list replaces the earlier, a report without one keeps it.
+func TestRunEdges(t *testing.T) {
+	e := newEnv(t, false)
+	p, _ := e.mkPipe("graph")
+	for _, body := range []string{`{"edges": [["a"]]}`, `{"edges": [["a", "b", "c"]]}`, `{"edges": [[1, 2]]}`, `{"edges": "a>b"}`, `{"edges": [["a", " "]]}`, `{"edges": [["` + strings.Repeat("x", 101) + `", "b"]]}`} {
+		if code, b := e.do(p.tok, "POST", p.path("/runs"), []byte(body)); code != http.StatusBadRequest || !strings.Contains(string(b), "bad_edge") {
+			t.Fatalf("%s: %d %s", body, code, b)
+		}
+	}
+	many := make([][2]string, maxEdges+1)
+	for i := range many {
+		many[i] = [2]string{"a", fmt.Sprint(i)}
+	}
+	if code, b := e.do(p.tok, "POST", p.path("/runs"), map[string]any{"edges": many}); code != http.StatusBadRequest || !strings.Contains(string(b), "too_many_edges") {
+		t.Fatalf("too many: %d %s", code, b)
+	}
+	run := p.start(startIn{})
+	if rv := p.get(run); rv.Edges == nil || len(rv.Edges) != 0 {
+		t.Fatalf("no edges is an empty list: %v", rv.Edges)
+	}
+	steps := p.path(fmt.Sprintf("/runs/%d/steps", run))
+	e.call(p.tok, "POST", steps, map[string]any{"steps": []stepIn{}, "edges": [][2]string{{" a ", "a"}, {"a", "b"}}}, http.StatusOK, nil)
+	e.call(p.tok, "POST", steps, map[string]any{"steps": []stepIn{{Name: "a"}}}, http.StatusOK, nil)
+	if rv := p.get(run); fmt.Sprint(rv.Edges) != "[[a a] [a b]]" {
+		t.Fatalf("edges after reports: %v", rv.Edges)
+	}
+	if code, _ := e.do(p.tok, "POST", steps, []byte(`{"steps": [], "edges": [["a"]]}`)); code != http.StatusBadRequest {
+		t.Fatalf("a bad edge in a report: %d", code)
+	}
+	e.call(p.tok, "POST", steps, map[string]any{"edges": [][2]string{}}, http.StatusOK, nil)
+	if rv := p.get(run); len(rv.Edges) != 0 {
+		t.Fatalf("an empty list clears them: %v", rv.Edges)
+	}
+}
+
+// A new pass that would go over the step limit goes to the latest pass of its step, so its log is kept.
+func TestStepPassCap(t *testing.T) {
+	e := newEnv(t, false)
+	p, _ := e.mkPipe("cap")
+	run := p.start(startIn{})
+	var items []stepIn
+	for i := 0; i < maxSteps-2; i++ {
+		items = append(items, stepIn{Name: fmt.Sprintf("s%d", i), Status: "ok"})
+	}
+	p.steps(run, append(items, stepIn{Name: "loop", Status: "ok"}, stepIn{Name: "loop", Pass: 2, Status: "ok"})...)
+	var out struct{ Ignored int }
+	e.call(p.tok, "POST", p.path(fmt.Sprintf("/runs/%d/steps", run)), map[string]any{"steps": []stepIn{
+		{Name: "loop", Pass: 3, Status: "running", Log: "third time"}, {Name: "loop", Pass: 3, Status: "failed", Error: "broke"}, {Name: "brand-new", Log: "lost"}}}, http.StatusOK, &out)
+	if out.Ignored != 1 {
+		t.Fatalf("only the step with no row to fall back to is ignored: %d", out.Ignored)
+	}
+	if n := e.count(`SELECT count(*) FROM pipeline_step WHERE run_id = $1 AND NOT kera`, run); n != maxSteps {
+		t.Fatalf("%d steps", n)
+	}
+	if st := e.logOf("cap", run, maxSteps); st.Name != "loop" || st.Pass != 2 || st.Status != "failed" || !strings.Contains(*st.Log, "third time") {
+		t.Fatalf("the latest pass took the item: %+v", st)
+	}
+}
+
+// The stage editor's list stays one row per name, in place: the later passes of a loop do not move its steps.
+func TestReportedStepsWithPasses(t *testing.T) {
+	e := newEnv(t, false)
+	p, _ := e.mkPipe("looped")
+	run := p.start(startIn{Steps: []string{"fetch", "check", "deliver"}})
+	p.steps(run, stepIn{Name: "fetch", Status: "ok"}, stepIn{Name: "check", Status: "ok"}, stepIn{Name: "fetch", Pass: 2, Status: "warning"},
+		stepIn{Name: "check", Pass: 2, Status: "ok"}, stepIn{Name: "deliver", Status: "ok"})
+	p.finish(run, "")
+	var got struct{ Steps []reportedStep }
+	e.call(e.admin, "GET", "/api/v1/admin/pipelines/looped/reported-steps", nil, http.StatusOK, &got)
+	var names []string
+	for _, s := range got.Steps {
+		names = append(names, fmt.Sprintf("%s@%d:%s", s.Name, s.Seq, s.Status))
+	}
+	if strings.Join(names, " ") != "fetch@1:ok check@2:ok deliver@3:ok" {
+		t.Fatalf("reported steps: %v", names)
+	}
+}

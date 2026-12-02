@@ -31,14 +31,16 @@ type reportedStep struct {
 
 // reportedSteps reads the script steps of the kept runs (test runs from the script notebook aside), one per name,
 // in the order they run. A run that takes a shorter path numbers its later steps lower, so a step's place is the
-// highest number any run gave it.
+// highest number any run gave it. Only a step's first pass in each run counts: a loop's later passes are numbered
+// after everything before them and would move the step.
 func (s *Service) reportedSteps(ctx context.Context, pipelineID string) (out []reportedStep, runs int, err error) {
 	if err := s.db.QueryRow(ctx, `SELECT count(*) FROM pipeline_run WHERE pipeline_id = $1 AND trigger <> 'test'`, pipelineID).Scan(&runs); err != nil {
 		return nil, 0, fmt.Errorf("count runs: %w", err)
 	}
 	rows, err := s.db.Query(ctx, `WITH st AS (
 			SELECT s.*, max(s.seq) OVER (PARTITION BY s.name) AS pos FROM pipeline_step s JOIN pipeline_run r ON r.id = s.run_id
-			WHERE r.pipeline_id = $1 AND r.trigger <> 'test' AND NOT s.kera)
+			WHERE r.pipeline_id = $1 AND r.trigger <> 'test' AND NOT s.kera
+			AND s.pass = (SELECT min(f.pass) FROM pipeline_step f WHERE f.run_id = s.run_id AND NOT f.kera AND f.key = s.key))
 		SELECT DISTINCT ON (name) name, run_id, seq, status, started_at, finished_at, counts, code_at, pos
 		FROM st ORDER BY name, (status IN ('pending', 'skipped')), run_id DESC`, pipelineID)
 	if err != nil {

@@ -26,6 +26,10 @@ export interface Step {
   error: string
   counts: Counts
   log_dropped: boolean
+  /** 1, or which run of the step a looping script is in; a later pass is a row of its own */
+  pass?: number
+  /** the order the script's steps started in; null before a step starts and in older runs */
+  start_order?: number | null
   /** the step route only */
   log?: string
 }
@@ -57,6 +61,8 @@ export interface Run {
   runner?: string
   /** the collection steps' counts added up */
   counts: Counts
+  /** which step the script declared may follow which, [from, to]; empty when it declared none */
+  edges?: [string, string][]
   steps?: Step[]
 }
 

@@ -265,6 +265,112 @@ export function runSentence(run: Run, steps: Step[], stages: Stage[] | undefined
   return `${run.dry_run ? 'Dry run finished' : 'Finished OK'} in ${took}`
 }
 
+// Step graph -----------------------------------------------------------------------------------
+
+/** The script steps that started, in the order they started: start_order, else (older runs) the start time, then seq. */
+export function startedInOrder(steps: Step[]): Step[] {
+  return steps
+    .filter((s) => !s.kera && s.started_at)
+    .sort((a, b) => (a.start_order != null && b.start_order != null ? a.start_order - b.start_order : ms(a.started_at)! - ms(b.started_at)! || a.seq - b.seq))
+}
+
+/** next: to the node right after; forward: further right (arcs below); back: to the left (arcs above); self: a loop on one node. */
+export type EdgeKind = 'next' | 'forward' | 'back' | 'self'
+
+export interface GraphNode {
+  name: string
+  /** its latest pass; undefined for a name only the edges mention */
+  step?: Step
+  /** how many of its passes started */
+  runs: number
+}
+
+export interface GraphEdge {
+  from: number
+  to: number
+  kind: EdgeKind
+  /** the script declared it */
+  declared: boolean
+  /** the run went this way: the two steps started one after the other */
+  taken: boolean
+}
+
+export interface StepGraphModel {
+  nodes: GraphNode[]
+  edges: GraphEdge[]
+  /** the step names in the order they started */
+  path: string[]
+}
+
+/**
+ * The run's declared graph and the way it went. Nodes are the script's steps in the order they were declared (their
+ * first pass), then the names only an edge mentions; the implicit start step only when an edge names it. Every move
+ * the run made is an edge: one that was not declared is kept, marked, so the drawing never hides what happened.
+ */
+export function stepGraph(steps: Step[], declared: [string, string][]): StepGraphModel {
+  const named = new Set(declared.flat())
+  const script = scriptSteps(steps).filter((s) => s.name !== 'start' || named.has('start'))
+  const names = [...new Set([...script.map((s) => s.name), ...declared.flat()])]
+  const nodes = names.map((name) => {
+    const passes = script.filter((s) => s.name === name)
+    return { name, step: passes.reduce<Step | undefined>((a, s) => (!a || (s.pass ?? 1) > (a.pass ?? 1) ? s : a), undefined), runs: passes.filter((s) => s.started_at).length }
+  })
+  const path = startedInOrder(script).map((s) => s.name)
+  const moves = path.slice(1).map((to, k) => [path[k], to] as [string, string])
+  const same = (a: [string, string]) => (b: [string, string]) => a[0] === b[0] && a[1] === b[1]
+  const pairs = [...declared.filter((e, k) => declared.findIndex(same(e)) === k), ...moves.filter((m, k) => !declared.some(same(m)) && moves.findIndex(same(m)) === k)]
+  const edges = pairs.map((e): GraphEdge => {
+    const from = names.indexOf(e[0])
+    const to = names.indexOf(e[1])
+    return { from, to, kind: from === to ? 'self' : to === from + 1 ? 'next' : to > from ? 'forward' : 'back', declared: declared.some(same(e)), taken: moves.some(same(e)) }
+  })
+  return { nodes, edges, path }
+}
+
+/** Sizes of the drawing, in px. */
+export const graphBox = { w: 116, h: 56, gap: 36, pad: 12, self: 44 }
+
+/** How far an arc between nodes `span` places apart bends away from the row. */
+const arcDepth = (span: number) => Math.min(20 + 18 * span, 160)
+
+/** Where the nodes sit and the SVG path of each edge: one row, arcs above for back and self edges, below for forward ones. */
+export function graphLayout(g: StepGraphModel): { width: number; height: number; nodes: { x: number; y: number }[]; paths: string[] } {
+  const { w, h, gap, pad } = graphBox
+  const depth = (e: GraphEdge) => (e.kind === 'self' ? graphBox.self : e.kind === 'next' ? 0 : arcDepth(Math.abs(e.to - e.from)))
+  const above = Math.max(0, ...g.edges.filter((e) => e.kind === 'back' || e.kind === 'self').map(depth))
+  const below = Math.max(0, ...g.edges.filter((e) => e.kind === 'forward').map(depth))
+  // a cubic curve reaches 3/4 of its control points' depth
+  const y = pad + Math.ceil(above * 0.75)
+  const nodes = g.nodes.map((_, i) => ({ x: pad + i * (w + gap), y }))
+  const paths = g.edges.map((e) => {
+    const a = nodes[e.from].x
+    const b = nodes[e.to].x
+    const d = depth(e)
+    switch (e.kind) {
+      case 'next':
+        return `M ${a + w} ${y + h / 2} L ${b - 2} ${y + h / 2}`
+      case 'self':
+        return `M ${a + w * 0.6} ${y} C ${a + w * 0.6 + 16} ${y - d}, ${a + w * 0.4 - 16} ${y - d}, ${a + w * 0.4} ${y - 2}`
+      case 'forward':
+        return `M ${a + w * 0.62} ${y + h} C ${a + w * 0.62} ${y + h + d}, ${b + w * 0.38} ${y + h + d}, ${b + w * 0.38} ${y + h + 2}`
+      case 'back':
+        return `M ${a + w * 0.38} ${y} C ${a + w * 0.38} ${y - d}, ${b + w * 0.62} ${y - d}, ${b + w * 0.62} ${y - 2}`
+    }
+  })
+  const n = g.nodes.length
+  return { width: 2 * pad + n * w + Math.max(0, n - 1) * gap, height: y + h + Math.ceil(below * 0.75) + pad, nodes, paths }
+}
+
+/** The drawing in words, for a screen reader: the path, then each node and edge. `title` names a step as the page does. */
+export function graphText(g: StepGraphModel, title: (name: string) => string): string[] {
+  const t = (i: number) => title(g.nodes[i].name)
+  return [
+    g.path.length ? `Path taken: ${g.path.map(title).join(', then ')}.` : 'No step has started yet.',
+    ...g.nodes.map((n) => `${title(n.name)}: ${n.runs === 0 ? 'did not run' : n.runs === 1 ? 'ran once' : `ran ${n.runs} times`}${n.step ? `, ${n.step.status}` : ''}.`),
+    ...g.edges.map((e) => `${t(e.from)} to ${t(e.to)}: ${e.declared ? (e.taken ? 'taken' : 'not taken') : 'taken, but not declared'}.`),
+  ]
+}
+
 /** The run's status as its chip shows it: Queued and Stopping are states of an open run, Cancelled of a failed one. */
 export type RunChip = 'queued' | 'running' | 'stopping' | 'ok' | 'warning' | 'failed' | 'cancelled'
 export function runChip(run: Pick<Run, 'status' | 'queued' | 'cancel_requested' | 'error'>): RunChip {

@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -54,6 +55,7 @@ const (
 	maxRunLog    = 4 << 20   // bytes of log kept per run
 	maxRuns      = 50        // runs kept per pipeline, trimmed at run start
 	maxStepName  = 100       // bytes
+	maxEdges     = 200       // declared [from, to] pairs per run
 	maxCodeAt    = 200       // characters of a step's code location
 	maxCounts    = 20        // count keys per step
 	maxNodeLines = 200       // names a Kera step lists in its log per kind
@@ -181,6 +183,7 @@ type run struct {
 	Targets    map[string]target
 	Error      string
 	Source     map[string]string // where the script runs, as it reported (may be empty)
+	Edges      [][2]string       // which step the script declared may follow which; never nil after scanRun
 	// Kera-run: queued until a runner claims it; the runner and script version it used.
 	Queued, CancelRequested bool
 	ScriptVersion           int
@@ -191,11 +194,11 @@ type run struct {
 	FinishedAt              *time.Time
 }
 
-const runCols = `id, pipeline_id, trigger, dry_run, status, client_done, targets, error, source, queued, cancel_requested, coalesce(script_version, 0), coalesce(runner_id, ''), started_at, claimed_at, active_at, finished_at`
+const runCols = `id, pipeline_id, trigger, dry_run, status, client_done, targets, error, source, edges, queued, cancel_requested, coalesce(script_version, 0), coalesce(runner_id, ''), started_at, claimed_at, active_at, finished_at`
 
 func scanRun(row pgx.Row) (*run, error) {
 	r := &run{}
-	err := row.Scan(&r.ID, &r.PipelineID, &r.Trigger, &r.DryRun, &r.Status, &r.ClientDone, &r.Targets, &r.Error, &r.Source, &r.Queued, &r.CancelRequested, &r.ScriptVersion, &r.Runner, &r.StartedAt, &r.ClaimedAt, &r.ActiveAt, &r.FinishedAt)
+	err := row.Scan(&r.ID, &r.PipelineID, &r.Trigger, &r.DryRun, &r.Status, &r.ClientDone, &r.Targets, &r.Error, &r.Source, &r.Edges, &r.Queued, &r.CancelRequested, &r.ScriptVersion, &r.Runner, &r.StartedAt, &r.ClaimedAt, &r.ActiveAt, &r.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNoRun
 	}
@@ -205,6 +208,9 @@ func scanRun(row pgx.Row) (*run, error) {
 	r.StartedAt, r.ClaimedAt, r.ActiveAt, r.FinishedAt = r.StartedAt.UTC(), utcPtr(r.ClaimedAt), r.ActiveAt.UTC(), utcPtr(r.FinishedAt)
 	if r.Targets == nil {
 		r.Targets = map[string]target{}
+	}
+	if r.Edges == nil {
+		r.Edges = [][2]string{}
 	}
 	return r, nil
 }
@@ -264,6 +270,7 @@ type startIn struct {
 	Steps   []string          `json:"steps"`
 	DryRun  bool              `json:"dry_run"`
 	Source  map[string]string `json:"source,omitempty"` // where the script runs; see cleanSource
+	Edges   json.RawMessage   `json:"edges,omitempty"`  // [[from, to], ...]; see cleanEdges
 
 	// set only by the server (the timetable, Run now): never read from a request body
 	internal      bool
@@ -307,11 +314,18 @@ func (s *Service) startRun(ctx context.Context, p *Pipeline, in startIn) (*run, 
 	if err != nil {
 		return nil, nil, err
 	}
+	edges, err := cleanEdges(in.Edges)
+	if err != nil {
+		return nil, nil, err
+	}
 	cols, err := s.collectionsOf(ctx, s.db, p.Targets)
 	if err != nil {
 		return nil, nil, err
 	}
 	src, _ := json.Marshal(cleanSource(in.Source))
+	if edges == nil {
+		edges = [][2]string{}
+	}
 	now := s.now()
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -327,9 +341,9 @@ func (s *Service) startRun(ctx context.Context, p *Pipeline, in startIn) (*run, 
 		return nil, nil, fmt.Errorf("trim old runs: %w", err)
 	}
 	var id int64
-	err = tx.QueryRow(ctx, `INSERT INTO pipeline_run (pipeline_id, trigger, dry_run, started_at, active_at, source, queued, script_version)
-		VALUES ($1, $2, $3, $4, $4, $5::jsonb, $6, NULLIF($7, 0)) RETURNING id`,
-		p.ID, in.Trigger, in.DryRun, now, string(src), in.internal && !in.noQueue, in.scriptVersion).Scan(&id)
+	err = tx.QueryRow(ctx, `INSERT INTO pipeline_run (pipeline_id, trigger, dry_run, started_at, active_at, source, queued, script_version, edges)
+		VALUES ($1, $2, $3, $4, $4, $5::jsonb, $6, NULLIF($7, 0), $8) RETURNING id`,
+		p.ID, in.Trigger, in.DryRun, now, string(src), in.internal && !in.noQueue, in.scriptVersion, edges).Scan(&id)
 	var pe *pgconn.PgError
 	if errors.As(err, &pe) && pe.Code == "23505" {
 		return nil, nil, s.holder(ctx, p.ID)
@@ -392,6 +406,37 @@ func cleanName(n string) string {
 	return n
 }
 
+// cleanEdges reads a declared step graph: a list of [from, to] step names, cleaned like step names. Self edges and
+// cycles are fine, and a name need not be a declared step. nil when the field was absent (or null), so the run keeps
+// what it had; [] clears it.
+func cleanEdges(raw json.RawMessage) ([][2]string, error) {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	bad := api.Errf(http.StatusBadRequest, "bad_edge", fmt.Sprintf("edges is a list of [from, to] pairs of step names of 1 to %d characters", maxStepName))
+	var in [][]string
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return nil, bad
+	}
+	if len(in) > maxEdges {
+		return nil, api.Errf(http.StatusBadRequest, "too_many_edges", fmt.Sprintf("a run holds at most %d edges", maxEdges))
+	}
+	out := [][2]string{}
+	for _, e := range in {
+		if len(e) != 2 {
+			return nil, bad
+		}
+		pair := [2]string{cleanName(e[0]), cleanName(e[1])}
+		if pair[0] == "" || pair[1] == "" {
+			return nil, bad
+		}
+		if !slices.Contains(out, pair) {
+			out = append(out, pair)
+		}
+	}
+	return out, nil
+}
+
 // Steps ---------------------------------------------------------------------------
 
 // step is one pipeline_step row.
@@ -407,13 +452,15 @@ type step struct {
 	Log        string
 	LogDropped bool
 	CodeAt     string // where the script says it starts the step
+	Pass       int    // 1, or the how-many-th time a looping script ran this step
+	StartOrder *int   // the run's script steps numbered in the order they started; nil before they start (and in older runs)
 }
 
-const stepCols = `seq, kera, key, name, status, started_at, finished_at, error, counts, log_dropped, code_at`
+const stepCols = `seq, kera, key, name, status, started_at, finished_at, error, counts, log_dropped, code_at, pass, start_order`
 
 func scanStep(row pgx.Row, withLog bool) (step, error) {
 	var st step
-	dst := []any{&st.Seq, &st.Kera, &st.Key, &st.Name, &st.Status, &st.StartedAt, &st.FinishedAt, &st.Error, &st.Counts, &st.LogDropped, &st.CodeAt}
+	dst := []any{&st.Seq, &st.Kera, &st.Key, &st.Name, &st.Status, &st.StartedAt, &st.FinishedAt, &st.Error, &st.Counts, &st.LogDropped, &st.CodeAt, &st.Pass, &st.StartOrder}
 	if withLog {
 		dst = append(dst, &st.Log)
 	}
@@ -454,8 +501,8 @@ func saveStep(ctx context.Context, q dbq, runID int64, st step) error {
 	if st.Counts == nil {
 		st.Counts = map[string]int64{}
 	}
-	if _, err := q.Exec(ctx, `UPDATE pipeline_step SET status = $3, started_at = $4, finished_at = $5, error = $6, counts = $7, log = $8, log_dropped = $9, code_at = $10
-		WHERE run_id = $1 AND seq = $2`, runID, st.Seq, st.Status, st.StartedAt, st.FinishedAt, st.Error, st.Counts, st.Log, st.LogDropped, st.CodeAt); err != nil {
+	if _, err := q.Exec(ctx, `UPDATE pipeline_step SET status = $3, started_at = $4, finished_at = $5, error = $6, counts = $7, log = $8, log_dropped = $9, code_at = $10, start_order = $11
+		WHERE run_id = $1 AND seq = $2`, runID, st.Seq, st.Status, st.StartedAt, st.FinishedAt, st.Error, st.Counts, st.Log, st.LogDropped, st.CodeAt, st.StartOrder); err != nil {
 		return fmt.Errorf("save step: %w", err)
 	}
 	return nil
@@ -468,7 +515,8 @@ type stepIn struct {
 	Error  string           `json:"error"`
 	Counts map[string]int64 `json:"counts"`
 	Log    string           `json:"log"`
-	CodeAt string           `json:"code_at"` // where the script starts the step, e.g. "worker.py:42 main()"; the first one sent stays
+	CodeAt string           `json:"code_at"`        // where the script starts the step, e.g. "worker.py:42 main()"; the first one sent stays
+	Pass   int              `json:"pass,omitempty"` // which run of the step a loop is in; absent means 1
 }
 
 // rank orders statuses; a closed step only moves up to warning or failed.
@@ -592,10 +640,19 @@ func runBudget(ctx context.Context, q dbq, runID int64) (int, error) {
 	return max(0, maxRunLog-int(used)), nil
 }
 
+// passKey is one script step row: a name and the pass of it.
+type passKey struct {
+	name string
+	pass int
+}
+
 // applySteps applies a script's report in order and returns how many items it
-// had to ignore (unusable name, unknown status, a 101st step). The run's row is
-// locked, so reports of one run apply one at a time.
-func (s *Service) applySteps(ctx context.Context, runID int64, items []stepIn) (ignored int, err error) {
+// had to ignore (unusable name, unknown status or pass, a 101st step). An item
+// goes to its pass of the step (1 when it names none); a new pass beyond the
+// step limit goes to the step's latest pass, so its log is kept. edges, when
+// not nil, replaces the run's declared graph. The run's row is locked, so
+// reports of one run apply one at a time.
+func (s *Service) applySteps(ctx context.Context, runID int64, items []stepIn, edges [][2]string) (ignored int, err error) {
 	now := s.now()
 	tx, err := s.db.Begin(ctx)
 	if err != nil {
@@ -618,54 +675,70 @@ func (s *Service) applySteps(ctx context.Context, runID int64, items []stepIn) (
 	if err != nil {
 		return 0, fmt.Errorf("load steps: %w", err)
 	}
-	have := map[string]*step{}
+	have := map[passKey]*step{}
+	latest := map[string]*step{} // each name's highest pass
 	for rows.Next() {
 		st, err := scanStep(rows, true)
 		if err != nil {
 			rows.Close()
 			return 0, fmt.Errorf("scan step: %w", err)
 		}
-		have[st.Key] = &st
+		have[passKey{st.Key, st.Pass}] = &st
+		if l := latest[st.Key]; l == nil || st.Pass > l.Pass {
+			latest[st.Key] = &st
+		}
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, err
 	}
-	var count, next int
-	if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(max(seq), 0) FROM pipeline_step WHERE run_id = $1 AND NOT kera`, runID).Scan(&count, &next); err != nil {
+	var count, next, order int
+	if err := tx.QueryRow(ctx, `SELECT count(*), coalesce(max(seq), 0), coalesce(max(start_order), 0) FROM pipeline_step WHERE run_id = $1 AND NOT kera`, runID).Scan(&count, &next, &order); err != nil {
 		return 0, fmt.Errorf("count steps: %w", err)
 	}
 	budget, err := runBudget(ctx, tx, runID)
 	if err != nil {
 		return 0, err
 	}
-	var created, touched []string
+	var touched []*step
+	created := map[*step]bool{}
 	for _, in := range items {
-		if in.Name == "" || (in.Status != "" && rank(in.Status) < 0) {
+		if in.Name == "" || (in.Status != "" && rank(in.Status) < 0) || in.Pass < 0 || in.Pass > math.MaxInt32 {
 			ignored++
 			continue
 		}
-		st := have[in.Name]
-		if st == nil {
-			if count >= maxSteps {
-				ignored++
-				continue
-			}
+		k := passKey{in.Name, max(in.Pass, 1)}
+		st := have[k]
+		switch {
+		case st != nil:
+		case count < maxSteps:
 			count++
 			next++
-			st = &step{Seq: next, Key: in.Name, Name: in.Name, Status: "pending", Counts: map[string]int64{}}
-			have[in.Name] = st
-			created = append(created, in.Name)
+			st = &step{Seq: next, Key: in.Name, Name: in.Name, Status: "pending", Counts: map[string]int64{}, Pass: k.pass}
+			have[k], created[st] = st, true
+			if l := latest[in.Name]; l == nil || k.pass > l.Pass {
+				latest[in.Name] = st
+			}
+		case latest[in.Name] != nil: // no room for another pass: the latest one takes the item
+			st = latest[in.Name]
+		default:
+			ignored++
+			continue
 		}
+		started := st.StartedAt != nil
 		st.report(in, now, &budget)
-		if !slices.Contains(touched, in.Name) {
-			touched = append(touched, in.Name)
+		if !started && st.StartedAt != nil {
+			order++
+			o := order
+			st.StartOrder = &o
+		}
+		if !slices.Contains(touched, st) {
+			touched = append(touched, st)
 		}
 	}
-	for _, n := range touched {
-		st := have[n]
-		if slices.Contains(created, n) {
-			if _, err := tx.Exec(ctx, `INSERT INTO pipeline_step (run_id, seq, kera, key, name) VALUES ($1, $2, false, $3, $3)`, runID, st.Seq, n); err != nil {
+	for _, st := range touched {
+		if created[st] {
+			if _, err := tx.Exec(ctx, `INSERT INTO pipeline_step (run_id, seq, kera, key, name, pass) VALUES ($1, $2, false, $3, $3, $4)`, runID, st.Seq, st.Key, st.Pass); err != nil {
 				return 0, fmt.Errorf("insert step: %w", err)
 			}
 		}
@@ -673,7 +746,11 @@ func (s *Service) applySteps(ctx context.Context, runID int64, items []stepIn) (
 			return 0, err
 		}
 	}
-	if _, err := tx.Exec(ctx, `UPDATE pipeline_run SET active_at = $2 WHERE id = $1`, runID, now); err != nil {
+	var set any // NULL keeps the run's edges
+	if edges != nil {
+		set = edges
+	}
+	if _, err := tx.Exec(ctx, `UPDATE pipeline_run SET active_at = $2, edges = coalesce($3::jsonb, edges) WHERE id = $1`, runID, now, set); err != nil {
 		return 0, fmt.Errorf("touch run: %w", err)
 	}
 	return ignored, tx.Commit(ctx)

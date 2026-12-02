@@ -195,7 +195,8 @@ A marker is a line that starts with `$KERA_MARK`, a random value the wrapper gen
 | Line | Effect |
 |---|---|
 | `${KERA_MARK}steps a b c` | Declares steps, shown as pending until they start. Steps that never start are shown as skipped when the run closes. |
-| `${KERA_MARK}step NAME` | Starts `NAME` (one word, up to 100 characters). The step before it ends `ok` unless a marker already ended it. A step that is already closed is **not** re-entered: the line is ignored. |
+| `${KERA_MARK}edges a>b b>c c>a` | Declares which step may follow which, drawn as a [step graph](#loops-and-step-graphs) on the run page. Lines add up. A pair without `>` or with a name over 100 characters makes the line an ordinary log line. |
+| `${KERA_MARK}step NAME` | Starts `NAME` (one word, up to 100 characters). The step before it ends `ok` unless a marker already ended it. `NAME` again for a step that has closed (ended or marked) starts its next pass, a row of its own; `NAME` again for the step that is running changes nothing. |
 | `${KERA_MARK}warn TEXT` | The current step gets a warning with that text; the script goes on. |
 | `${KERA_MARK}fail TEXT` | The current step fails with that text; the script goes on. The run will be `failed`, and files are not removed from collections in this run. |
 | `${KERA_MARK}skip TEXT` | The current step is skipped, with the text as the reason. |
@@ -203,7 +204,7 @@ A marker is a line that starts with `$KERA_MARK`, a random value the wrapper gen
 | `${KERA_MARK}end` | The script is done and only keeps its verdict for its exit code (`exit 1` after `fail` markers). The current step ends `ok`; a non-zero exit then blames only the steps that failed. |
 | anything else | A log line of the current step. |
 
-The wrapper shows markers on its own stdout as `[step] NAME`, `[warn] TEXT`, `[fail] TEXT` and `[skip] TEXT`; `steps`, `count` and `end` lines are not shown.
+The wrapper shows markers on its own stdout as `[step] NAME` (`[step] NAME (pass 2)` for a later pass), `[warn] TEXT`, `[fail] TEXT` and `[skip] TEXT`; `steps`, `edges`, `count` and `end` lines are not shown.
 
 Statuses never go down: a step marked `fail` stays failed, a warning can become a failure, a failed step cannot become `ok`.
 
@@ -232,7 +233,7 @@ curl -sS -X POST "$KERA_URL/api/v1/pipelines/docs-sync/runs" \
   -d '{"steps": ["fetch", "convert", "upload"]}'
 ```
 
-Body (all optional): `{"trigger": "script" | "push", "steps": ["fetch", ...], "dry_run": false, "source": {...}}`. `source` says where the script runs, so **Admin > Pipelines** can show it (Kera never starts scripts): `host`, `user`, `dir`, `command` and `client`, strings of at most 300 characters. Other keys are dropped, secrets are masked, and it shows on the run page and in the pipeline's edit form under "Where it runs". `kera pipeline run` and `push` fill it in themselves; a script that calls the API directly sends it if it wants to be found. A dry run lists, plans and writes nothing: uploads are refused (`400 dry_run`), nothing is adopted or removed, and the one-shot flags stay on.
+Body (all optional): `{"trigger": "script" | "push", "steps": ["fetch", ...], "edges": [["fetch", "convert"], ...], "dry_run": false, "source": {...}}`. `edges` is the [step graph](#loops-and-step-graphs). `source` says where the script runs, so **Admin > Pipelines** can show it (Kera never starts scripts): `host`, `user`, `dir`, `command` and `client`, strings of at most 300 characters. Other keys are dropped, secrets are masked, and it shows on the run page and in the pipeline's edit form under "Where it runs". `kera pipeline run` and `push` fill it in themselves; a script that calls the API directly sends it if it wants to be found. A dry run lists, plans and writes nothing: uploads are refused (`400 dry_run`), nothing is adopted or removed, and the one-shot flags stay on.
 
 `201`:
 
@@ -262,7 +263,7 @@ Starting a run trims the pipeline to its newest 50 runs.
 ]}
 ```
 
-Each item is `{name, status?, error?, counts?, log?, code_at?}`, applied in order. `code_at` is where your code starts the step (free text up to 200 characters; the first one sent for a step stays). Take it from the call site so it cannot go stale: in Python, `f = sys._getframe(1)` inside your report helper gives `f.f_code.co_filename`, `f.f_lineno` and `f.f_code.co_name`. It is shown on the [Stages](#stages) screen. `status` is `pending`, `running`, `ok`, `warning`, `failed` or `skipped`. A new step without a status starts running; a pending step that gets a log starts running. A closed step (`ok`, `warning`, `failed`, `skipped`) only moves up to a worse verdict. `error` is the text shown for a warning or failure. `log` is text; each line is stored with the server's time (`06:14:09 downloaded 25 files`). Reply: `{"ok": true, "ignored": 0}`; `ignored` counts items the server dropped (a name that is empty or over 100 bytes, an unknown status, a 101st step). `409 run_closed` once the run is finished or closed.
+Each item is `{name, status?, error?, counts?, log?, code_at?, pass?}`, applied in order. `pass` (a whole number from 1, default 1) is which run of the step a [loop](#loops-and-step-graphs) is in. The body may also carry `"edges"`, which replaces the run's step graph. `code_at` is where your code starts the step (free text up to 200 characters; the first one sent for a step stays). Take it from the call site so it cannot go stale: in Python, `f = sys._getframe(1)` inside your report helper gives `f.f_code.co_filename`, `f.f_lineno` and `f.f_code.co_name`. It is shown on the [Stages](#stages) screen. `status` is `pending`, `running`, `ok`, `warning`, `failed` or `skipped`. A new step without a status starts running; a pending step that gets a log starts running. A closed step (`ok`, `warning`, `failed`, `skipped`) only moves up to a worse verdict. `error` is the text shown for a warning or failure. `log` is text; each line is stored with the server's time (`06:14:09 downloaded 25 files`). Reply: `{"ok": true, "ignored": 0}`; `ignored` counts items the server dropped (a name that is empty or over 100 bytes, an unknown status, a pass below 1, a 101st step). `409 run_closed` once the run is finished or closed.
 
 The script cannot write a collection step: a step is a script step, keyed by the name you send, even when the name is a collection's.
 
@@ -305,15 +306,36 @@ The body is the file's bytes. The server checks the SHA-256 (`400 checksum_misma
  "source": {"host": "rad", "user": "root", "dir": "/srv/docs", "command": "kera pipeline push ...", "client": "kera v1.4.0"},
  "started_at": "...", "claimed_at": null, "active_at": "...", "finished_at": null,
  "counts": {"listed": 25, "unchanged": 22, "uploaded": 3, "indexed": 25, "failed": 0, "removed": 0},
+ "edges": [],
  "steps": [
-   {"seq": 1, "kera": false, "key": "fetch", "name": "fetch", "status": "ok",
+   {"seq": 1, "kera": false, "key": "fetch", "name": "fetch", "status": "ok", "pass": 1, "start_order": 1,
     "started_at": "...", "finished_at": "...", "error": "", "counts": {"files": 25}, "log_dropped": false},
-   {"seq": 1000, "kera": true, "key": "0192...", "name": "Product docs", "status": "running",
+   {"seq": 1000, "kera": true, "key": "0192...", "name": "Product docs", "status": "running", "pass": 1, "start_order": null,
     "started_at": "...", "finished_at": null, "error": "", "counts": {"listed": 25, "waiting": 3}, "log_dropped": false}
  ]}
 ```
 
-Reading a run also moves it on: counts are refreshed, and a run whose script is done closes once its files are indexed. `status` is `running` until the run closes. Logs are not included; admins read a step's log from the admin API.
+Reading a run also moves it on: counts are refreshed, and a run whose script is done closes once its files are indexed. `status` is `running` until the run closes. Logs are not included; admins read a step's log from the admin API. `seq` identifies a step row in its run (the step log route takes it); `start_order` numbers the script steps in the order they started (`null` before a step starts, and in older runs).
+
+### Loops and step graphs
+
+The script stays in charge of what runs next; Kera only records it and draws it.
+
+- **Passes.** A step that runs again is a new row: send `"pass": 2` (3, ...) with its items, or print `step NAME` again with the wrapper, which numbers the passes itself. Sending an item for a pass again changes nothing a closed step would not allow (a closed pass only gets worse), so a retried report is safe. Without `pass` an item goes to pass 1, as before. When the run already holds 100 steps, an item for a new pass goes to the step's latest pass, so its log is kept.
+- **Edges.** `edges` lists the moves the script may make, `[from, to]` pairs of step names (at most 200; a self edge and a cycle are fine; a name need not be a declared step). It comes with the run start or with any steps report, and a later list replaces the earlier one. A malformed list is `400 bad_edge`, a longer one `400 too_many_edges`.
+- **The run page** draws a run that has edges as a row of steps in the order they were declared, with each step's status, `×N` when it ran more than once, and the moves the run made (one step starting after the other) in bold. A move that was not declared is drawn dashed. Runs without edges look as before; a later pass shows as its own row in the timeline, labelled `pass 2`.
+
+A script that may go from `filter` straight to `deliver`, and back from `analyze` to `context`:
+
+```sh
+M="$KERA_MARK"
+echo "${M}steps filter context analyze deliver record"
+echo "${M}edges filter>context context>analyze analyze>deliver deliver>record filter>deliver analyze>context"
+echo "${M}step filter"
+# ...
+```
+
+Over the API, the second check is `{"steps": [{"name": "context", "pass": 2, "status": "running"}]}`.
 
 ### Health
 

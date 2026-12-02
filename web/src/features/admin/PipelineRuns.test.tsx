@@ -11,6 +11,7 @@ import { StagesEditor } from './StagesEditor'
 import { StatusChip, statusWord } from './status'
 import { StepDetail, type StepCtx } from './StepLog'
 import { StepWaterfall } from './StepWaterfall'
+import { StepGraph } from './StepGraph'
 import { CopyBlock, StatusBadge, WhereItRuns } from './Pipelines'
 import type { Run, Step } from './pipelines'
 import { axisSpan, scriptSteps, keraSteps } from './runview'
@@ -120,6 +121,42 @@ describe('StepWaterfall', () => {
     const huge = Array.from({ length: 35 }, (_, i) => step({ seq: i + 1, name: `batch-${i}` }))
     expect(withClient(<StepWaterfall run={r} steps={huge} ctx={ctx} span={60_000} isOpen={() => false} onToggle={() => {}} flash={null} />)).toContain('content-visibility') // rows off screen are not laid out
     expect(withClient(<StepWaterfall run={r} steps={many.slice(0, 5)} ctx={ctx} span={60_000} isOpen={() => false} onToggle={() => {}} flash={null} />)).not.toContain('Only failed or warning')
+  })
+})
+
+describe('loops and the step graph', () => {
+  const loop = [
+    step({ seq: 1, name: 'fetch', start_order: 1 }),
+    step({ seq: 2, name: 'check', start_order: 2, status: 'warning' }),
+    step({ seq: 3, name: 'fetch', pass: 2, start_order: 3 }),
+    step({ seq: 4, name: 'publish', started_at: null, finished_at: null, status: 'skipped' }),
+  ]
+  const run = mkRun({ status: 'warning', finished_at: at('01:12'), edges: [['fetch', 'check'], ['check', 'fetch'], ['check', 'publish']] })
+
+  it('labels a later pass in the waterfall, one row per pass', () => {
+    const script = scriptSteps(loop)
+    const h = withClient(<StepWaterfall run={run} steps={script} ctx={ctx} span={axisSpan(run, script, now)} isOpen={() => false} onToggle={() => {}} flash={null} />)
+    expect([...h.matchAll(/<li id="step-(\d+)"/g)].map((m) => m[1])).toEqual(['1', '2', '3', '4'])
+    expect(h.match(/>pass 2</g)).toHaveLength(1)
+  })
+
+  it('draws the nodes with their latest status and pass count, and says it all in words', () => {
+    const h = renderToStaticMarkup(<StepGraph run={run} steps={loop} stages={stages} />)
+    expect(h.match(/data-testid="graph-node"/g)).toHaveLength(3)
+    expect(h).toContain('×2')
+    expect(h).toContain('data-ran="false"')
+    expect(h).toContain('data-edge="check&gt;fetch" data-look="taken"')
+    expect(h).toContain('data-edge="check&gt;publish" data-look="idle"')
+    expect(h).toMatch(/<div aria-hidden="true" class="relative"/)
+    expect(h).toContain('<div class="sr-only"><ul><li>Path taken: Fetch, then Check, then Fetch.</li>')
+    expect(h).not.toContain('taken, not declared')
+  })
+
+  it('marks a move the script did not declare', () => {
+    const h = renderToStaticMarkup(<StepGraph run={{ ...run, edges: [['fetch', 'check']] }} steps={loop} stages={stages} />)
+    expect(h).toContain('data-look="undeclared"')
+    expect(h).toContain('stroke-dasharray="5 3"')
+    expect(h).toContain('taken, not declared')
   })
 })
 

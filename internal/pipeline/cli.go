@@ -246,11 +246,15 @@ func (c *client) start(ctx context.Context, in startIn) (startOut, error) {
 	return out, c.post(ctx, "/runs", in, &out)
 }
 
-func (c *client) steps(ctx context.Context, run int64, items []stepIn) error {
+func (c *client) steps(ctx context.Context, run int64, items []stepIn, edges [][2]string) error {
 	if items == nil {
 		items = []stepIn{}
 	}
-	return c.post(ctx, fmt.Sprintf("/runs/%d/steps", run), map[string]any{"steps": items}, nil)
+	body := map[string]any{"steps": items}
+	if edges != nil {
+		body["edges"] = edges
+	}
+	return c.post(ctx, fmt.Sprintf("/runs/%d/steps", run), body, nil)
 }
 
 func (c *client) finish(ctx context.Context, run int64, errText string) (runOut, error) {
@@ -312,6 +316,7 @@ func semver(v string) (out [3]int, ok bool) {
 // fetched (a web page, a ticket) from forging one.
 //
 //	<mark>steps a b c   declare steps, shown pending
+//	<mark>edges a>b b>a declare which step may follow which (added up; drawn as a graph)
 //	<mark>step NAME     start NAME; the step before it ends ok unless it was marked
 //	<mark>warn TEXT     the current step gets a warning; the script goes on
 //	<mark>fail TEXT     the current step fails; the script goes on
@@ -321,22 +326,32 @@ func semver(v string) (out [3]int, ok bool) {
 //	                    (`exit 1` after fail markers); the current step ends ok
 //
 // Every other line is a log line of the current step; lines before the first
-// marker belong to an implicit step "start". A step that is closed (ended or
-// marked) is not re-entered: `step NAME` for it is ignored.
+// marker belong to an implicit step "start". `step NAME` for a step that is
+// closed (ended or marked) starts its next pass, a row of its own; the parser
+// numbers the passes, so a report sent twice lands on the same one.
 type parser struct {
-	mark  string
-	cur   string            // the current step, "" before the first line
-	state map[string]string // step -> pending | running | ok | warning | failed | skipped
-	order []string          // steps in order of first appearance
-	decl  []string          // declared by a steps marker, reported with the next step or line so an implicit start comes before them
-	errs  map[string]string // failed step -> its error text
-	ended bool              // the script printed "end"
-	sink  func(stepIn)      // receives every report
-	echo  func(string)      // receives what the wrapper prints
+	mark    string
+	cur     string            // the current step, "" before the first line
+	state   map[string]string // step -> pending | running | ok | warning | failed | skipped, of its current pass
+	pass    map[string]int    // step -> its current pass, from 2 on (absent: the first)
+	order   []string          // steps in order of first appearance
+	decl    []string          // declared by a steps marker, reported with the next step or line so an implicit start comes before them
+	errs    map[string]string // step that failed in some pass -> its error text
+	edges   [][2]string       // declared by edges markers, all of them
+	ended   bool              // the script printed "end"
+	sink    func(stepIn)      // receives every report
+	onEdges func([][2]string) // receives the whole declared graph after each edges marker; may be nil
+	echo    func(string)      // receives what the wrapper prints
 }
 
 func newParser(mark string, sink func(stepIn), echo func(string)) *parser {
-	return &parser{mark: mark, state: map[string]string{}, errs: map[string]string{}, sink: sink, echo: echo}
+	return &parser{mark: mark, state: map[string]string{}, pass: map[string]int{}, errs: map[string]string{}, sink: sink, echo: echo}
+}
+
+// emit reports an item about the current pass of its step.
+func (p *parser) emit(in stepIn) {
+	in.Pass = p.pass[in.Name]
+	p.sink(in)
 }
 
 func (p *parser) line(text string) {
@@ -350,7 +365,7 @@ func (p *parser) line(text string) {
 	}
 	p.echo(text)
 	p.ensure()
-	p.sink(stepIn{Name: p.cur, Log: text + "\n"})
+	p.emit(stepIn{Name: p.cur, Log: text + "\n"})
 }
 
 // marker handles one marker; false means the line is not one (an unknown verb
@@ -369,15 +384,39 @@ func (p *parser) marker(verb, arg string) bool {
 			p.declare()
 		}
 		return true
+	case "edges":
+		var add [][2]string
+		for _, f := range strings.Fields(arg) {
+			from, to, _ := strings.Cut(f, ">")
+			e := [2]string{cleanName(from), cleanName(to)}
+			if e[0] == "" || e[1] == "" {
+				return false // the server would refuse the whole report: show the line instead
+			}
+			add = append(add, e)
+		}
+		for _, e := range add {
+			if !slices.Contains(p.edges, e) && len(p.edges) < maxEdges {
+				p.edges = append(p.edges, e)
+			}
+		}
+		if len(add) > 0 && p.onEdges != nil {
+			p.onEdges(slices.Clone(p.edges))
+		}
+		return true
 	case "step":
 		name, _, _ := strings.Cut(arg, " ")
 		if name == "" {
 			return false
 		}
-		if closed(p.state[name]) || name == p.cur {
-			return true // re-entering a closed step is ignored
+		if name == p.cur && !closed(p.state[name]) {
+			return true // already in it
 		}
-		p.echo("[step] " + name)
+		shown := "[step] " + name
+		if closed(p.state[name]) { // it ran before: a loop starts its next pass
+			p.pass[name] = max(p.pass[name], 1) + 1
+			shown += fmt.Sprintf(" (pass %d)", p.pass[name])
+		}
+		p.echo(shown)
 		p.closeCur()
 		p.declare()
 		p.open(name)
@@ -395,7 +434,7 @@ func (p *parser) marker(verb, arg string) bool {
 			return false
 		}
 		p.ensure()
-		p.sink(stepIn{Name: p.cur, Counts: map[string]int64{strings.TrimSpace(k): n}})
+		p.emit(stepIn{Name: p.cur, Counts: map[string]int64{strings.TrimSpace(k): n}})
 		return true
 	case "end":
 		p.closeCur()
@@ -412,7 +451,7 @@ func (p *parser) open(name string) {
 		p.order = append(p.order, name)
 	}
 	p.cur, p.state[name] = name, "running"
-	p.sink(stepIn{Name: name, Status: "running"})
+	p.emit(stepIn{Name: name, Status: "running"})
 }
 
 // ensure makes sure there is a current step (the implicit "start"), which then
@@ -431,7 +470,7 @@ func (p *parser) declare() {
 			continue
 		}
 		p.order = append(p.order, n)
-		p.sink(stepIn{Name: n, Status: "pending"})
+		p.emit(stepIn{Name: n, Status: "pending"})
 	}
 	p.decl = nil
 }
@@ -440,7 +479,7 @@ func (p *parser) declare() {
 func (p *parser) closeCur() {
 	if p.cur != "" && !closed(p.state[p.cur]) {
 		p.state[p.cur] = "ok"
-		p.sink(stepIn{Name: p.cur, Status: "ok"})
+		p.emit(stepIn{Name: p.cur, Status: "ok"})
 	}
 }
 
@@ -452,7 +491,7 @@ func (p *parser) verdict(name, status, text string) {
 	if status == "failed" {
 		p.errs[name] = strings.TrimSpace(p.errs[name] + " " + text)
 	}
-	p.sink(stepIn{Name: name, Status: status, Error: text})
+	p.emit(stepIn{Name: name, Status: status, Error: text})
 }
 
 // end settles the steps after the command exited with code and returns the
@@ -469,14 +508,16 @@ func (p *parser) end(code int) string {
 	}
 	var failed []string
 	for _, n := range p.order {
-		if p.state[n] == "failed" {
+		if _, ok := p.errs[n]; ok { // failed in this pass or an earlier one
 			failed = append(failed, n)
 		}
 	}
 	if len(failed) == 0 || (!p.ended && p.cur != "" && p.state[p.cur] != "failed") {
 		p.ensure()
 		p.verdict(p.cur, "failed", fmt.Sprintf("exit code %d", code))
-		failed = append(failed, p.cur)
+		if !slices.Contains(failed, p.cur) {
+			failed = append(failed, p.cur)
+		}
 	}
 	p.closeCur()
 	var parts []string
@@ -496,8 +537,9 @@ type reporter struct {
 	tm     timing
 	stderr io.Writer
 
-	mu      sync.Mutex // guards items, size, dropped, dead
+	mu      sync.Mutex // guards items, edges, size, dropped, dead
 	items   []stepIn
+	edges   [][2]string // the newest declared graph, until it is sent
 	size    int
 	dropped int
 	dead    bool // the server closed the run; stop reporting
@@ -528,10 +570,10 @@ func (r *reporter) add(in stepIn) {
 		return
 	}
 	if r.dropped > 0 && in.Log != "" {
-		r.items = append(r.items, stepIn{Name: in.Name, Log: fmt.Sprintf("... %d log lines were dropped while Kera was unreachable\n", r.dropped)})
+		r.items = append(r.items, stepIn{Name: in.Name, Pass: in.Pass, Log: fmt.Sprintf("... %d log lines were dropped while Kera was unreachable\n", r.dropped)})
 		r.dropped = 0
 	}
-	if n := len(r.items); n > 0 && in.Log != "" && in.Status == "" && in.Error == "" && in.Counts == nil && r.items[n-1].Name == in.Name {
+	if n := len(r.items); n > 0 && in.Log != "" && in.Status == "" && in.Error == "" && in.Counts == nil && r.items[n-1].Name == in.Name && r.items[n-1].Pass == in.Pass {
 		r.items[n-1].Log += in.Log // consecutive lines of one step travel together
 	} else {
 		r.items = append(r.items, in)
@@ -547,19 +589,28 @@ func (r *reporter) add(in stepIn) {
 
 // flush sends what is waiting. A report that cannot be delivered because Kera
 // is unreachable stays for the next flush; one the server refuses is dropped.
+// setEdges keeps the declared graph for the next flush.
+func (r *reporter) setEdges(edges [][2]string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.dead {
+		r.edges = edges
+	}
+}
+
 func (r *reporter) flush(ctx context.Context, heartbeat bool) {
 	r.fmu.Lock()
 	defer r.fmu.Unlock()
 	r.mu.Lock()
-	items, dead := r.items, r.dead
-	r.items, r.size = nil, 0
+	items, edges, dead := r.items, r.edges, r.dead
+	r.items, r.edges, r.size = nil, nil, 0
 	r.mu.Unlock()
-	if dead || (len(items) == 0 && !(heartbeat && time.Since(r.lastSent) >= r.tm.beat)) {
+	if dead || (len(items) == 0 && edges == nil && !(heartbeat && time.Since(r.lastSent) >= r.tm.beat)) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, r.tm.hangFor(1))
 	defer cancel()
-	err := r.c.steps(ctx, r.run, items)
+	err := r.c.steps(ctx, r.run, items, edges)
 	var ae *apiErr
 	switch {
 	case err == nil:
@@ -577,6 +628,10 @@ func (r *reporter) flush(ctx context.Context, heartbeat bool) {
 	}
 	r.mu.Lock()
 	r.items = append(items, r.items...) // the next flush sends them first
+	// a graph declared meanwhile already holds this one
+	if r.edges == nil {
+		r.edges = edges
+	}
 	for _, it := range r.items {
 		r.size += len(it.Log) + 64
 	}
@@ -690,6 +745,9 @@ func runCmd(ctx context.Context, args []string, e cliEnv, tm timing, stdout, std
 	}
 	var outMu sync.Mutex
 	p := newParser(mark, sink, func(s string) { outMu.Lock(); fmt.Fprintln(stdout, s); outMu.Unlock() })
+	if rep != nil {
+		p.onEdges = rep.setEdges
+	}
 
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Env, cmd.Stdin = childEnv, os.Stdin

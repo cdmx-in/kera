@@ -232,13 +232,19 @@ func (s *Service) hSteps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in struct {
-		Steps []stepIn `json:"steps"`
+		Steps []stepIn        `json:"steps"`
+		Edges json.RawMessage `json:"edges"` // replaces the run's edges when present
 	}
 	if err := decode(w, r, &in, maxStepsBody); err != nil {
 		api.Fail(w, r, err)
 		return
 	}
-	ignored, err := s.applySteps(r.Context(), rn.ID, in.Steps)
+	edges, err := cleanEdges(in.Edges)
+	if err != nil {
+		api.Fail(w, r, err)
+		return
+	}
+	ignored, err := s.applySteps(r.Context(), rn.ID, in.Steps, edges)
 	if err != nil {
 		api.Fail(w, r, err)
 		return
@@ -488,11 +494,13 @@ type stepOut struct {
 	LogDropped bool             `json:"log_dropped"`
 	Log        *string          `json:"log,omitempty"` // the step route only
 	CodeAt     string           `json:"code_at,omitempty"`
+	Pass       int              `json:"pass"`        // 2 and up: a later run of the step in a loop
+	StartOrder *int             `json:"start_order"` // the order script steps started in; null before a step starts and in older runs
 }
 
 func stepView(st step, withLog bool) stepOut {
 	o := stepOut{Seq: st.Seq, Kera: st.Kera, Key: st.Key, Name: st.Name, Status: st.Status, StartedAt: st.StartedAt, FinishedAt: st.FinishedAt,
-		Error: st.Error, Counts: st.Counts, LogDropped: st.LogDropped, CodeAt: st.CodeAt}
+		Error: st.Error, Counts: st.Counts, LogDropped: st.LogDropped, CodeAt: st.CodeAt, Pass: st.Pass, StartOrder: st.StartOrder}
 	if withLog {
 		o.Log = &st.Log
 	}
@@ -508,6 +516,7 @@ type runOut struct {
 	ClientDone bool              `json:"client_done"`
 	Error      string            `json:"error"`
 	Source     map[string]string `json:"source"`           // where the script runs, as it reported
+	Edges      [][2]string       `json:"edges"`            // which step the script declared may follow which
 	Queued     bool              `json:"queued"`           // waiting for a runner
 	Cancelling bool              `json:"cancel_requested"` // an admin asked to stop it
 	Version    int               `json:"script_version,omitempty"`
@@ -539,7 +548,7 @@ func orEmpty(m map[string]string) map[string]string {
 }
 
 func runView(r *run, name string, steps []step) runOut {
-	o := runOut{ID: r.ID, Pipeline: name, Trigger: r.Trigger, DryRun: r.DryRun, Status: r.Status, ClientDone: r.ClientDone, Error: r.Error, Source: orEmpty(r.Source),
+	o := runOut{ID: r.ID, Pipeline: name, Trigger: r.Trigger, DryRun: r.DryRun, Status: r.Status, ClientDone: r.ClientDone, Error: r.Error, Source: orEmpty(r.Source), Edges: r.Edges,
 		Queued: r.Queued, Cancelling: r.CancelRequested, Version: r.ScriptVersion, Runner: r.Runner,
 		StartedAt: r.StartedAt, ClaimedAt: r.ClaimedAt, ActiveAt: r.ActiveAt, FinishedAt: r.FinishedAt, Counts: map[string]int64{}}
 	if steps != nil {

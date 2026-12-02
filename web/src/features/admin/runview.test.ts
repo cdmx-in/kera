@@ -8,6 +8,9 @@ import {
   baselineRun,
   clock,
   firstLine,
+  graphBox,
+  graphLayout,
+  graphText,
   healthSummary,
   healthTicks,
   keraSteps,
@@ -19,6 +22,8 @@ import {
   runSentence,
   scriptSteps,
   slowerThanUsual,
+  startedInOrder,
+  stepGraph,
   stepsDone,
   syncQuiet,
   syncSegments,
@@ -231,5 +236,79 @@ describe('waitedText', () => {
     expect(waitedText(run({ claimed_at: at(0) }))).toBeNull()
     expect(waitedText(run({ claimed_at: null }))).toBeNull()
     expect(waitedText(run())).toBeNull()
+  })
+})
+
+describe('step graph', () => {
+  // declared steps are made up front, so seq is declaration order; start_order is the order they ran in
+  const ran = (seq: number, name: string, order: number | null, o: Partial<Step> = {}) => step({ seq, name, key: name, start_order: order, started_at: order === null ? null : at(order), finished_at: order === null ? null : at(order + 1), status: order === null ? 'skipped' : 'ok', ...o })
+  const flow = (g: ReturnType<typeof stepGraph>) => g.edges.map((e) => `${g.nodes[e.from].name}>${g.nodes[e.to].name}:${e.kind}${e.taken ? ':taken' : ''}${e.declared ? '' : ':undeclared'}`)
+
+  it('draws the declared steps in order and marks the shortcut the run took', () => {
+    const steps = [ran(1, 'filter', 1), ran(2, 'context', null), ran(3, 'analyze', null), ran(4, 'deliver', 2), ran(5, 'record', 3), step({ seq: 1000, kera: true, name: 'Docs' })]
+    const g = stepGraph(steps, [['filter', 'context'], ['context', 'analyze'], ['analyze', 'deliver'], ['deliver', 'record'], ['filter', 'deliver']])
+    expect(g.nodes.map((n) => `${n.name}:${n.runs}`)).toEqual(['filter:1', 'context:0', 'analyze:0', 'deliver:1', 'record:1'])
+    expect(g.path).toEqual(['filter', 'deliver', 'record'])
+    expect(flow(g)).toEqual(['filter>context:next', 'context>analyze:next', 'analyze>deliver:next', 'deliver>record:next:taken', 'filter>deliver:forward:taken'])
+  })
+
+  it('counts the passes of a loop, shows the latest one and follows the start order, not seq', () => {
+    const steps = [ran(1, 'fetch', 1), ran(2, 'check', 2, { status: 'failed' }), ran(3, 'deliver', 5), ran(4, 'fetch', 3, { pass: 2 }), ran(5, 'check', 4, { pass: 2 })]
+    const g = stepGraph(steps, [['fetch', 'check'], ['check', 'fetch'], ['check', 'deliver']])
+    expect(g.path).toEqual(['fetch', 'check', 'fetch', 'check', 'deliver'])
+    expect(g.nodes.map((n) => `${n.name}:${n.runs}:${n.step?.seq}:${n.step?.status}`)).toEqual(['fetch:2:4:ok', 'check:2:5:ok', 'deliver:1:3:ok'])
+    expect(flow(g)).toEqual(['fetch>check:next:taken', 'check>fetch:back:taken', 'check>deliver:next:taken'])
+  })
+
+  it('keeps a move nobody declared, a self loop, and names only an edge mentions', () => {
+    const g = stepGraph([ran(1, 'a', 1), ran(2, 'b', null), ran(3, 'a', 2, { pass: 2 }), ran(4, 'c', 3)], [['a', 'b'], ['b', 'c'], ['c', 'later']])
+    expect(g.nodes.map((n) => n.name)).toEqual(['a', 'b', 'c', 'later'])
+    expect(g.nodes[3]).toEqual({ name: 'later', step: undefined, runs: 0 })
+    expect(flow(g)).toEqual(['a>b:next', 'b>c:next', 'c>later:next', 'a>a:self:taken:undeclared', 'a>c:forward:taken:undeclared'])
+  })
+
+  it('leaves the implicit start out unless an edge names it', () => {
+    const steps = [ran(1, 'start', 1), ran(2, 'a', 2), ran(3, 'b', 3)]
+    expect(stepGraph(steps, [['a', 'b']]).path).toEqual(['a', 'b'])
+    expect(stepGraph(steps, [['start', 'a'], ['a', 'b']]).nodes.map((n) => n.name)).toEqual(['start', 'a', 'b'])
+  })
+
+  it('orders the steps of an older run, which has no start order, by start time and then seq', () => {
+    const steps = [ran(1, 'b', null, { started_at: at(5) }), ran(2, 'a', null, { started_at: at(1) }), ran(3, 'c', null, { started_at: at(5) }), ran(4, 'd', null)]
+    expect(startedInOrder(steps).map((s) => s.name)).toEqual(['a', 'b', 'c'])
+  })
+
+  it('lays the nodes out in one row with straight arrows to the next node, back arcs above and forward arcs below', () => {
+    const g = stepGraph([ran(1, 'a', 1), ran(2, 'b', 2), ran(3, 'c', 3)], [['a', 'b'], ['b', 'c'], ['a', 'c'], ['c', 'a'], ['b', 'b']])
+    const L = graphLayout(g)
+    const { w, h, gap, pad } = graphBox
+    expect(L.nodes.map((n) => n.x)).toEqual([pad, pad + w + gap, pad + 2 * (w + gap)])
+    expect(L.width).toBe(2 * pad + 3 * w + 2 * gap)
+    const y = L.nodes[0].y
+    expect(y).toBeGreaterThan(pad) // room for the arcs above
+    expect(L.height).toBeGreaterThan(y + h + pad) // and below
+    const ys = (d: string) => [...d.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)].map((m) => Number(m[2]))
+    const [ab, , ac, ca, bb] = L.paths
+    expect(ab).toMatch(/^M [\d.]+ [\d.]+ L /)
+    expect(new Set(ys(ab))).toEqual(new Set([y + h / 2]))
+    expect(Math.max(...ys(ac))).toBeGreaterThan(y + h)
+    expect(Math.min(...ys(ca))).toBeLessThan(y)
+    expect(Math.min(...ys(bb))).toBeLessThan(y)
+    expect(Math.min(...ys(ca))).toBeGreaterThanOrEqual(y - (L.nodes[0].y - pad) / 0.75 - 1) // the drawing has room for its tallest arc
+    expect(graphLayout(stepGraph([], [])).width).toBe(2 * pad)
+  })
+
+  it('says the same in words', () => {
+    const g = stepGraph([ran(1, 'a', 1), ran(2, 'b', null), ran(3, 'c', 2), ran(4, 'a', 3, { pass: 2 })], [['a', 'b'], ['b', 'c'], ['c', 'a']])
+    expect(graphText(g, (n) => n.toUpperCase())).toEqual([
+      'Path taken: A, then C, then A.',
+      'A: ran 2 times, ok.',
+      'B: did not run, skipped.',
+      'C: ran once, ok.',
+      'A to B: not taken.',
+      'B to C: not taken.',
+      'C to A: taken.',
+      'A to C: taken, but not declared.',
+    ])
   })
 })

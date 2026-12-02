@@ -86,6 +86,7 @@ function Row({ s, i, n, run, ctx, span, open, onToggle, flash, many }: { s: Step
             <span className={cx('min-w-0 truncate text-sm font-semibold', s.status === 'skipped' || s.status === 'pending' ? 'text-muted' : 'text-fg')} title={title}>
               {title}
             </span>
+            {(s.pass ?? 1) > 1 && <span className="rounded bg-surface-2 px-1.5 py-px text-[11px] font-medium tabular-nums text-muted">pass {s.pass}</span>}
             <CountChips step={s} />
             {slow && (
               <span className="rounded bg-warn-soft px-1.5 py-px text-[11px] font-medium tabular-nums text-warn-ink" title="Longer than this step usually takes">
@@ -114,7 +115,7 @@ function Row({ s, i, n, run, ctx, span, open, onToggle, flash, many }: { s: Step
         </span>
       </button>
       {open && (
-        <div id={`step-panel-${s.seq}`} role="region" aria-label={`${title}: details`} className="pb-4 pl-12 pr-3">
+        <div id={`step-panel-${s.seq}`} role="region" aria-label={`${title}${(s.pass ?? 1) > 1 ? `, pass ${s.pass}` : ''}: details`} className="pb-4 pl-12 pr-3">
           <StepDetail step={s} ctx={ctx} />
         </div>
       )}

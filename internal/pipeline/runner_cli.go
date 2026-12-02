@@ -296,6 +296,7 @@ func (rn *runner) exec(ctx context.Context, j *job) {
 	var outMu sync.Mutex
 	p := newParser(mark, func(s stepIn) { s.Log, s.Error = mask(s.Log), mask(s.Error); rep.add(s) },
 		func(line string) { outMu.Lock(); fmt.Fprintln(rn.out, mask(line)); outMu.Unlock() })
+	p.onEdges = rep.setEdges
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} // so a cancel stops the script's children too
