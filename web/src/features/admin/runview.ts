@@ -181,8 +181,19 @@ export function scriptSteps(steps: Step[]): Step[] {
 
 export const keraSteps = (steps: Step[]): Step[] => steps.filter((s) => s.kera).sort((a, b) => a.seq - b.seq)
 
+/**
+ * The script's rows as the run page lists them. A looping run's rows are listed as they ran, then the ones that never
+ * did: a later pass is made after the steps declared up front, so their own order would put it below steps that came
+ * after it. Other runs keep their own order.
+ */
+export function waterfallRows(steps: Step[]): Step[] {
+  const script = scriptSteps(steps)
+  if (!script.some((s) => (s.pass ?? 1) > 1)) return script
+  return [...startedInOrder(script), ...script.filter((s) => !s.started_at)]
+}
+
 /** Script steps, then collections: the order of the progress rail. */
-export const orderedSteps = (steps: Step[]): Step[] => [...scriptSteps(steps), ...keraSteps(steps)]
+export const orderedSteps = (steps: Step[]): Step[] => [...waterfallRows(steps), ...keraSteps(steps)]
 
 /** One segment per step for the progress rail. */
 export const segments = (steps: Step[]): { seq: number; status: StepStatus; kera: boolean; name: string }[] => orderedSteps(steps).map((s) => ({ seq: s.seq, status: s.status, kera: s.kera, name: s.name }))

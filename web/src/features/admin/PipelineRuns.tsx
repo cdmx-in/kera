@@ -23,7 +23,7 @@ import { StepGraph } from './StepGraph'
 import { KeraSyncs } from './KeraSyncs'
 import type { StepCtx } from './StepLog'
 import { relative } from './settings/Integrations'
-import { axisSpan, baselineRun, keraSteps, opensByDefault, scriptSteps, typicalMs, usualSteps } from './runview'
+import { axisSpan, baselineRun, keraSteps, opensByDefault, typicalMs, usualSteps, waterfallRows } from './runview'
 import { isStuck, isNotebookRun, runCommand, runStatus, upToDate, useNow, usePipeline, usePipelineApi, useRun, useRunners, useRuns, stageTitle, type Pipeline, type Run, type Step } from './pipelines'
 
 export { History, Notice, runWhere }
@@ -383,7 +383,7 @@ function RunView({
   onAllow?: () => void
 }) {
   const steps = run.steps ?? []
-  const script = scriptSteps(steps)
+  const script = waterfallRows(steps)
   const colls = keraSteps(steps)
   const open = run.status === 'running'
   const current = upToDate(run.counts)

@@ -30,6 +30,7 @@ import {
   typicalMs,
   usualSteps,
   waitedText,
+  waterfallRows,
 } from './runview'
 
 const T0 = new Date('2026-03-10T06:00:00Z').getTime()
@@ -312,3 +313,19 @@ describe('step graph', () => {
     ])
   })
 })
+
+describe('waterfall rows', () => {
+  const row = (seq: number, name: string, order: number | null, o: Partial<Step> = {}) =>
+    step({ seq, name, key: name, start_order: order, started_at: order == null ? null : at(order), ...o })
+  const names = (steps: Step[]) => waterfallRows(steps).map((s) => `${s.name}${(s.pass ?? 1) > 1 ? s.pass : ''}`)
+
+  it('lists a looping run as it ran, with what never ran last', () => {
+    const steps = [row(1, 'fetch', 1), row(2, 'check', 2), row(3, 'deliver', 5), row(4, 'notify', null), row(5, 'fetch', 3, { pass: 2 }), row(6, 'check', 4, { pass: 2 })]
+    expect(names(steps)).toEqual(['fetch', 'check', 'fetch2', 'check2', 'deliver', 'notify'])
+    expect(orderedSteps(steps).map((s) => s.seq)).toEqual([1, 2, 5, 6, 3, 4]) // the progress rail agrees
+  })
+  it('keeps the declared order of a run without loops', () => {
+    expect(names([row(1, 'filter', 1), row(2, 'context', null), row(3, 'deliver', 2)])).toEqual(['filter', 'context', 'deliver'])
+  })
+})
+
