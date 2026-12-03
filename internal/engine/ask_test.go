@@ -109,3 +109,31 @@ func TestCompleteAndTaskModel(t *testing.T) {
 		t.Fatalf("a local model got the task model %q, %v", got, err)
 	}
 }
+
+// A long tool result is stored as a file for the model to read back; an Ask run leaves none behind.
+func TestAskKeepsNoFiles(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	tools.Register(&fakeTools{readOnly: true})
+	tools.Register(&filesTools{e: h.e})
+	t.Cleanup(func() { tools.Register(inertSet("builtin:files")) })
+	for _, q := range []string{
+		`INSERT INTO model (id, base_model_id, tools) VALUES ('agent', 'm1', '{"servers":["fake-server"]}')`,
+		`INSERT INTO config (key, value) VALUES ('tools.spill_chars', '1')`,
+	} {
+		if _, err := h.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	res, err := h.e.Ask(ctx, h.u, "agent", "please use tool")
+	if err != nil || res.Error != "" {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	if !strings.Contains(res.Text, "is stored in file") {
+		t.Fatalf("the result was not spilled: %.200s", res.Text)
+	}
+	var n int
+	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM file`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d files left behind, %v", n, err)
+	}
+}

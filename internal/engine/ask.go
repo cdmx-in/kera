@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/models"
@@ -38,6 +41,7 @@ func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string) (A
 	if err != nil {
 		return AskResult{}, err
 	}
+	defer e.dropRunFiles(context.WithoutCancel(ctx), u.ID, run.MessageID)
 	stop := context.AfterFunc(ctx, func() {
 		if run.cancel != nil {
 			run.cancel(errCancelled)
@@ -67,6 +71,26 @@ func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string) (A
 		res.Error = errCancelled.Error()
 	}
 	return res, nil
+}
+
+// dropRunFiles removes what a run without a chat stored (long tool results, code outputs, files a tool returned):
+// nothing can open them again, and an Ask run leaves nothing behind. Every such writer notes the message id.
+func (e *Engine) dropRunFiles(ctx context.Context, userID, messageID string) {
+	rows, err := e.DB.Query(ctx, `SELECT id FROM file WHERE user_id = $1 AND meta->>'message_id' = $2`, userID, messageID)
+	if err != nil {
+		slog.Warn("ask: list run files", "err", err)
+		return
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		slog.Warn("ask: list run files", "err", err)
+		return
+	}
+	for _, id := range ids {
+		if err := e.Files.Delete(ctx, id); err != nil {
+			slog.Warn("ask: delete run file", "file", id, "err", err)
+		}
+	}
 }
 
 // Complete asks model one question with an optional system prompt and no

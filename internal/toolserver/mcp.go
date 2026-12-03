@@ -551,7 +551,7 @@ func (s *Server) saveFile(ctx context.Context, c tools.Call, name, mimeType, b64
 		}
 	}
 	f, err := s.m.files.Create(ctx, c.User.ID, name, mimeType, bytes.NewReader(data),
-		map[string]any{"source": "tool", "tool_server": s.row.ID, "tool": c.Name, "chat_id": c.ChatID})
+		map[string]any{"source": "tool", "tool_server": s.row.ID, "tool": c.Name, "chat_id": c.ChatID, "message_id": c.MessageID})
 	if err != nil {
 		return "", err
 	}
