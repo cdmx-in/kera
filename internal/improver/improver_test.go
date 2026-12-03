@@ -395,3 +395,25 @@ func TestLocalTargetStaysLocal(t *testing.T) {
 		t.Fatalf("%d %s", code, b)
 	}
 }
+
+// A version kept but not live may run on a local model the live assistant does not use: what it answers must not go to
+// a hosted judge or improver, also after the settings dropped that model.
+func TestKeptLocalVersionStaysLocal(t *testing.T) {
+	g := newRig(t)
+	g.sql(`INSERT INTO connection (id, kind, base_url) VALUES ('loc', 'ollama', $1)`, g.url)
+	g.reg.Invalidate()
+	g.sql(`UPDATE model SET managed = true WHERE id = 'helper'`)
+	id := g.target("helper", nil)
+	g.sql(`INSERT INTO improver_version (id, target_id, instructions, model, origin, status) VALUES ('kept', $1, 'You help.', 'local-base', 'improver', 'kept')`, id)
+	g.sql(`UPDATE improver_target SET current_version_id = 'kept' WHERE id = $1`, id)
+	code, b := g.do("POST", "/api/v1/improver/targets/"+id+"/rounds", "")
+	if code != http.StatusBadRequest || !strings.Contains(string(b), "local") {
+		t.Errorf("%d %s", code, b)
+	}
+	g.s.wg.Wait()
+	for _, c := range g.fake.sent() {
+		if c.Model == "judge" || c.Model == "improver" {
+			t.Fatalf("a hosted %s got %q", c.Model, c.User)
+		}
+	}
+}

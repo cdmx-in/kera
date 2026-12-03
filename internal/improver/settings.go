@@ -97,13 +97,23 @@ func (s *Service) check(ctx context.Context, u *auth.User, t Target, st Settings
 
 // checkLocal keeps what a local model read on local models: a local assistant's answers can quote local-only data, and
 // they go to the improver and the judge. So a local target may only use local models, and once any version may run on a
-// local model, the improver and the judge must be local too.
-func (s *Service) checkLocal(ctx context.Context, u *auth.User, t Target, st Settings) error {
+// local model, the improver and the judge must be local too. also names models a version already runs on.
+func (s *Service) checkLocal(ctx context.Context, u *auth.User, t Target, st Settings, also ...string) error {
 	target, err := s.chatModel(ctx, u, "ref", t.modelID())
 	if err != nil {
 		return err
 	}
 	local := target.Local
+	for _, id := range also {
+		if id == "" { // a Cowork version has no model of its own
+			continue
+		}
+		m, err := s.chatModel(ctx, u, "ref", id)
+		if err != nil {
+			return err
+		}
+		local = local || m.Local
+	}
 	for _, id := range st.ModelsAllowed {
 		m, err := s.chatModel(ctx, u, "models_allowed", id)
 		if err != nil {

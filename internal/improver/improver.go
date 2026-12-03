@@ -336,8 +336,19 @@ func (s *Service) startRound(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	// only now: no other round can be changing versions
-	if err := s.reconcile(ctx, t, id); err != nil {
-		_ = s.finish(ctx, id, "failed", err.Error())
+	err = s.reconcile(ctx, t, id)
+	if err == nil {
+		// the current version may be one that is not live (kept for a config file), on another model than the live one
+		var cur Version
+		if t, err = s.target(ctx, t.ID); err == nil {
+			cur, err = s.version(ctx, t.CurrentID)
+		}
+		if err == nil {
+			err = s.checkLocal(ctx, u, t, st, cur.Model)
+		}
+	}
+	if err != nil {
+		_ = s.finish(context.WithoutCancel(ctx), id, "failed", err.Error()) // also when the caller gave up
 		return 0, nil, err
 	}
 	round, err := s.round(ctx, id)
