@@ -48,6 +48,9 @@ type Request struct {
 	// Variant answers as the assistant Model would with these instructions, base model and effort (an improvement
 	// round tries a version before anyone gets it). Stored chats do not use it.
 	Variant *models.Variant `json:"-"`
+	// CoworkPrompt runs a request without a chat as a Cowork task does, with these task instructions in place of the
+	// cowork.prompt setting.
+	CoworkPrompt string `json:"-"`
 	// Origin names what started a run that no person sent: "schedule:<task>" or "test:<user>". It is stored with
 	// the run, so a resumed run keeps it, and tools read it from their context (Origin).
 	Origin string `json:"-"`

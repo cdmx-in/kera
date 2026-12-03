@@ -2,6 +2,7 @@ package improver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cdmx-in/kera/internal/api"
+	"github.com/cdmx-in/kera/internal/cowork"
 	"github.com/cdmx-in/kera/internal/engine"
 	"github.com/cdmx-in/kera/internal/models"
 )
@@ -23,8 +25,40 @@ func (c content) same(o content) bool {
 	return strings.TrimSpace(c.Instructions) == strings.TrimSpace(o.Instructions) && c.Model == o.Model && c.Effort == o.Effort
 }
 
+// The two kinds of target: an assistant (ref is its model id), and the task instructions every Cowork task gets (one
+// per install, ref ""; the questions are asked to settings.run_model).
+const (
+	kindAssistant = "assistant"
+	kindCowork    = "cowork"
+	coworkKey     = "cowork.prompt"
+	coworkName    = "Cowork prompt"
+)
+
+// coworkLive is the task instructions as tasks get them: the setting, else Kera's default. lock holds the row for a
+// write; found is false when there is none.
+func coworkLive(ctx context.Context, db interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, lock string) (c content, managed, found bool, err error) {
+	var raw []byte
+	err = db.QueryRow(ctx, `SELECT value, managed FROM config WHERE key = '`+coworkKey+`'`+lock).Scan(&raw, &managed)
+	if err == nil {
+		found = true
+		_ = json.Unmarshal(raw, &c.Instructions) // as cowork.Prompt: what does not read as text is no setting
+	} else if errors.Is(err, pgx.ErrNoRows) {
+		err = nil
+	}
+	if strings.TrimSpace(c.Instructions) == "" {
+		c.Instructions = cowork.DefaultPrompt
+	}
+	return c, managed, found, err
+}
+
 // live is what users get from a target now. managed: a config file owns it, so Kera must not write it.
 func (s *Service) live(ctx context.Context, kind, ref string) (c content, managed bool, err error) {
+	if kind == kindCowork {
+		c, managed, _, err = coworkLive(ctx, s.db, "")
+		return c, managed, err
+	}
 	err = s.db.QueryRow(ctx, `SELECT system_prompt, base_model_id, COALESCE(params->>'reasoning_effort', ''), managed FROM model
 		WHERE id = $1 AND COALESCE(base_model_id, '') <> ''`, ref).Scan(&c.Instructions, &c.Model, &c.Effort, &managed)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -34,10 +68,18 @@ func (s *Service) live(ctx context.Context, kind, ref string) (c content, manage
 }
 
 // modelID is the model a target's questions are asked to.
-func (t Target) modelID() string { return t.Ref }
+func (t Target) modelID() string {
+	if t.Kind == kindCowork {
+		return t.Settings.RunModel
+	}
+	return t.Ref
+}
 
-// ask is how a version is asked: as the assistant with its content in place of the stored one.
+// ask is how a version is asked: with its content in place of the stored one.
 func (t Target) ask(v Version) engine.AskOptions {
+	if t.Kind == kindCowork {
+		return engine.AskOptions{CoworkPrompt: v.Instructions}
+	}
 	return engine.AskOptions{Variant: &models.Variant{System: v.Instructions, Model: v.Model, Effort: v.Effort}}
 }
 

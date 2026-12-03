@@ -1,6 +1,6 @@
 # Improvement
 
-Admin > Improvement measures an assistant on your own questions, has a model propose a better version, and keeps that
+Admin > Improvement measures an assistant, or the Cowork prompt, on your own questions, has a model propose a better version, and keeps that
 version only if a fixed rule says it is better on questions the proposal was not made from. It is admin-only.
 
 ## What you need
@@ -73,6 +73,26 @@ file is stored, and the prompt is the one users get. **Hook servers are called**
 An assistant with a tool that may change things (other than memory, which is left out) cannot be measured, because it
 would answer differently without it. The error names the tools.
 
+## The Cowork prompt
+
+The second kind of target is the `cowork.prompt` setting: the instructions Kera adds to **every Cowork task of every
+user**, one-off and scheduled. One such target exists per install. A kept version changes all of those tasks.
+
+- Each question of the set is the goal of a task. You pick the assistant or model that runs them; its own instructions,
+  model and effort stay as they are (improve those with an assistant target).
+- Only the instructions can change.
+- A question is asked as a task's **test run**: nobody is watching, only reading tools are offered, and the model is told
+  so and says what it would have changed. An assistant with writing tools is therefore not refused here. Write the
+  reference answers for that: what a good test run reports. No chat or file is left behind.
+- When the prompt is set by a config file (`cowork.prompt` or `cowork.prompt_file`), Kera does not write it and shows the
+  text to copy. Otherwise a kept version is written to the setting (audit event `settings.update`).
+
+**Scheduled tasks and pipelines are not targets.** A scheduled task's goal is both its instructions and its whole input,
+its runs read the owner's live data through the owner's connections (an admin measuring it would read other data, or see
+the owner's), and a reference answer goes stale as that data moves. A pipeline's instructions and model calls live in its
+script, which Kera does not hold, and there is no dry run. Improve what they use instead: the assistant, or the Cowork
+prompt. A script that calls a Kera assistant is covered by that assistant's target.
+
 ## Models with a short context
 
 The improver's prompt holds up to 25 questions with answers, often 10,000 to 20,000 tokens. A local model that serves a
@@ -89,7 +109,7 @@ All routes are under `/api/v1/improver` and need an admin session or key.
 
 | Route | |
 |---|---|
-| `GET/POST /targets` | list; add `{"kind":"assistant","ref":<model id>,"set_id":<set>}` |
+| `GET/POST /targets` | list; add `{"kind":"assistant","ref":<model id>,"set_id":<set>}` or `{"kind":"cowork","set_id":<set>,"run_model":<model id>}` |
 | `GET/PUT/DELETE /targets/{id}` | page data; save `{set_id, settings}`; remove |
 | `POST /targets/{id}/rounds` | start a round (409 `round_open`, `not_evaluable`) |
 | `POST /rounds/{id}/stop` | stop it |

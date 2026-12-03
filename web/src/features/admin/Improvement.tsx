@@ -38,7 +38,7 @@ function Targets() {
   return (
     <Page title="Improvement" actions={<Btn variant="primary" onClick={() => setAdding(true)} data-testid="new-target">Add target</Btn>}>
       <p className="max-w-3xl text-sm text-muted">
-        A target is an assistant and an eval set that says what a good answer is. A round measures the assistant (its dev questions once, its held-out questions twice, graded by a judge), asks a model for a better version, and keeps it only if the held-out scores say so. Create the set in{' '}
+        A target is an assistant, or the instructions every Cowork task gets, and an eval set that says what a good answer is. A round measures it (the set's dev questions once, its held-out questions twice, graded by a judge), asks a model for a better version, and keeps it only if the held-out scores say so. Create the set in{' '}
         <Link to="/admin/evals" className="underline">Evals</Link> with questions marked <code>dev</code> and <code>test</code>.
       </p>
       <Card title="Targets">
@@ -78,17 +78,21 @@ function NewTargetDialog({ open, onClose, onCreated }: { open: boolean; onClose:
   const qc = useQueryClient()
   const models = useModels()
   const sets = useSets()
+  const [kind, setKind] = useState<'assistant' | 'cowork'>('assistant')
   const [ref, setRef] = useState('')
+  const [runModel, setRunModel] = useState('')
   const [setId, setSetId] = useState('')
   const [busy, setBusy] = useState(false)
   const assistants = chatModels(models.data).filter(baseOf)
   const chosen = ref || assistants[0]?.id || ''
+  const cowork = kind === 'cowork'
+  const runWith = runModel || assistants[0]?.id || chatModels(models.data)[0]?.id || ''
   const set = setId || sets.data?.[0]?.id || ''
   const create = async () => {
     setBusy(true)
     let id = ''
     const ok = await attempt(async () => {
-      id = (await api<{ id: string }>(`${BASE}/targets`, { method: 'POST', json: { kind: 'assistant', ref: chosen, set_id: set } })).id
+      id = (await api<{ id: string }>(`${BASE}/targets`, { method: 'POST', json: cowork ? { kind, set_id: set, run_model: runWith } : { kind, ref: chosen, set_id: set } })).id
       await qc.invalidateQueries({ queryKey: TARGETS })
     })
     setBusy(false)
@@ -101,11 +105,28 @@ function NewTargetDialog({ open, onClose, onCreated }: { open: boolean; onClose:
     <Dialog open={open} onClose={onClose} label="Add target" className="w-[min(32rem,calc(100vw-2rem))]">
       <DialogHeader title="Add target" onClose={onClose} />
       <div className="space-y-3 p-4">
-        <Field label="Assistant" hint={assistants.length ? 'A model with a base model: its instructions, base model and reasoning effort are what can change.' : 'Create an assistant under Settings > Models first.'}>
-          <select className={inputCls} value={chosen} onChange={(e) => setRef(e.target.value)} data-testid="target-ref">
-            {assistants.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+        <Field label="What to improve">
+          <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} data-testid="target-kind">
+            <option value="assistant">An assistant</option>
+            <option value="cowork">Cowork prompt</option>
           </select>
         </Field>
+        {cowork ? (
+          <>
+            <p className="rounded-lg bg-surface-2 p-3 text-sm">These instructions are part of every Cowork task of every user. A version that is kept changes all of them.</p>
+            <Field label="Run the tasks with" hint="The assistant or model that answers the questions. It does not change.">
+              <select className={inputCls} value={runWith} onChange={(e) => setRunModel(e.target.value)} data-testid="target-run-model">
+                {chatModels(models.data).map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+              </select>
+            </Field>
+          </>
+        ) : (
+          <Field label="Assistant" hint={assistants.length ? 'A model with a base model: its instructions, base model and reasoning effort are what can change.' : 'Create an assistant under Settings > Models first.'}>
+            <select className={inputCls} value={chosen} onChange={(e) => setRef(e.target.value)} data-testid="target-ref">
+              {assistants.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+            </select>
+          </Field>
+        )}
         <Field label="Eval set" hint={sets.data?.length ? 'It needs dev questions and held-out (test) questions, each with required facts.' : 'Create a set in Evals first.'}>
           <select className={inputCls} value={set} onChange={(e) => setSetId(e.target.value)} data-testid="target-set">
             {sets.data?.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.case_count} questions)</option>)}
@@ -113,7 +134,7 @@ function NewTargetDialog({ open, onClose, onCreated }: { open: boolean; onClose:
         </Field>
         <div className="flex justify-end gap-2">
           <Btn onClick={onClose}>Cancel</Btn>
-          <Btn variant="primary" disabled={busy || !chosen || !set} onClick={() => void create()} data-testid="create-target">Add target</Btn>
+          <Btn variant="primary" disabled={busy || !(cowork ? runWith : chosen) || !set} onClick={() => void create()} data-testid="create-target">Add target</Btn>
         </div>
       </div>
     </Dialog>
@@ -133,6 +154,7 @@ function TargetDetail({ id }: { id: string }) {
   const open = t.open_round
   const waiting = open?.status === 'awaiting_version' ? proposalOf(t.versions, open.id) : undefined
   const pending = keptNotLive(t)
+  const cowork = t.kind === 'cowork'
   return (
     <Page
       title={t.name}
@@ -152,7 +174,8 @@ function TargetDetail({ id }: { id: string }) {
     >
       <p className="text-sm text-muted">
         Measured on <b>{t.set.name}</b>: {t.set.dev} dev and {t.set.test} held-out questions.{' '}
-        {t.managed && 'This assistant is managed by the config file, so Kera never writes it.'}
+        {cowork && 'These instructions are part of every Cowork task of every user: a version that is kept changes all of them. '}
+        {t.managed && `${cowork ? 'The prompt' : 'This assistant'} is managed by the config file, so Kera never writes it.`}
       </p>
       {t.problem && <p role="alert" className="rounded-lg bg-surface-2 p-3 text-sm">{t.problem}</p>}
       {open && <OpenRound round={open} />}
@@ -167,7 +190,7 @@ function TargetDetail({ id }: { id: string }) {
           approve={() => act(`/versions/${waiting.proposal.id}/approve`)}
           reject={(reason) => act(`/versions/${waiting.proposal.id}/reject`, { reason })}
         >
-          Base model: {fromTo(waiting.from?.model ?? '', waiting.proposal.model)}. Reasoning effort: {fromTo(waiting.from?.effort ?? '', waiting.proposal.effort)}.
+          {cowork ? 'If it is kept, every Cowork task of every user gets these instructions.' : `Base model: ${fromTo(waiting.from?.model ?? '', waiting.proposal.model)}. Reasoning effort: ${fromTo(waiting.from?.effort ?? '', waiting.proposal.effort)}.`}
         </Decision>
       )}
       {open?.status === 'awaiting_recipe' && (
@@ -183,10 +206,16 @@ function TargetDetail({ id }: { id: string }) {
         />
       )}
       {pending && (
-        <Card title="Kept, not live: copy into your config" hint="The config file manages this assistant, so Kera does not write it. The next rounds build on this version.">
+        <Card title="Kept, not live: copy into your config" hint={`The config file manages ${cowork ? 'the Cowork prompt' : 'this assistant'}, so Kera does not write it. The next rounds build on this version.`}>
           <div className="space-y-2 p-5 text-sm" data-testid="kept-not-live">
-            <p>Base model (<code>base_model_id</code>): <code>{pending.model}</code></p>
-            <p>Reasoning effort (<code>params.reasoning_effort</code>): <code>{pending.effort || '(not set)'}</code></p>
+            {cowork ? (
+              <p>The text for <code>cowork.prompt</code> (or the file that <code>cowork.prompt_file</code> names):</p>
+            ) : (
+              <>
+                <p>Base model (<code>base_model_id</code>): <code>{pending.model}</code></p>
+                <p>Reasoning effort (<code>params.reasoning_effort</code>): <code>{pending.effort || '(not set)'}</code></p>
+              </>
+            )}
             <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-xs">{pending.instructions}</pre>
           </div>
         </Card>
@@ -211,7 +240,7 @@ function TargetDetail({ id }: { id: string }) {
       <Confirm
         open={deleting}
         title="Remove this target?"
-        body="Its versions, scores and rounds are removed. The assistant itself stays as it is."
+        body="Its versions, scores and rounds are removed. What it measured stays as it is."
         onConfirm={async () => {
           await api(`${BASE}/targets/${enc(t.id)}`, { method: 'DELETE' })
           await refresh()
@@ -305,7 +334,7 @@ function VersionRow({ v, current }: { v: Version; current: boolean }) {
         <div className="flex flex-wrap items-center gap-1 text-xs text-muted">
           {current && <Badge tone="accent">current</Badge>}
           {v.applied && <Badge tone="green">live</Badge>}
-          <span>{ago(v.created_at)} · {v.model}{v.effort && ` · ${v.effort}`}</span>
+          <span>{[ago(v.created_at), v.model, v.effort].filter(Boolean).join(' · ')}</span>
         </div>
         {v.reason && <div className="max-w-md text-xs text-muted">{v.reason}</div>}
         {v.note && <div className="max-w-md text-xs text-muted">{v.note}</div>}
@@ -340,7 +369,7 @@ function SettingsForm({ page, onSaved }: { page: TargetPage; onSaved: () => Prom
   const modelSelect = (label: string, value: string, set: (v: string) => void, hint: string) => (
     <Field label={label} hint={hint}>
       <select className={inputCls} value={value} onChange={(e) => set(e.target.value)}>
-        <option value="">Task model, else the assistant's own base model</option>
+        <option value="">Task model, else the base model of what is measured</option>
         {chat.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
       </select>
     </Field>
@@ -381,16 +410,24 @@ function SettingsForm({ page, onSaved }: { page: TargetPage; onSaved: () => Prom
         <Field label="Spending limit per round (tokens)" hint="A round that reaches it stops. Answers and grades count.">
           <input type="number" min={10000} step={10000} className={inputCls} value={s.spend_limit} onChange={(e) => setS({ ...s, spend_limit: Number(e.target.value) })} />
         </Field>
-        <fieldset className="space-y-1">
-          <legend className="text-xs font-medium text-muted">Models a proposal may use. With only the current one, models do not change.</legend>
-          <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-auto">
-            {base.map((m) => (
-              <Check key={m.id} checked={s.models_allowed.includes(m.id)} onChange={(on) => setS({ ...s, models_allowed: on ? [...s.models_allowed, m.id] : s.models_allowed.filter((x) => x !== m.id) })}>
-                {m.name || m.id}
-              </Check>
-            ))}
-          </div>
-        </fieldset>
+        {page.kind === 'cowork' ? (
+          <Field label="Run the tasks with" hint="Changing it starts the scores over.">
+            <select className={inputCls} value={s.run_model} onChange={(e) => setS({ ...s, run_model: e.target.value })}>
+              {chat.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
+            </select>
+          </Field>
+        ) : (
+          <fieldset className="space-y-1">
+            <legend className="text-xs font-medium text-muted">Models a proposal may use. With only the current one, models do not change.</legend>
+            <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-auto">
+              {base.map((m) => (
+                <Check key={m.id} checked={s.models_allowed.includes(m.id)} onChange={(on) => setS({ ...s, models_allowed: on ? [...s.models_allowed, m.id] : s.models_allowed.filter((x) => x !== m.id) })}>
+                  {m.name || m.id}
+                </Check>
+              ))}
+            </div>
+          </fieldset>
+        )}
         {modelSelect('Judge model', s.judge_model, (v) => setS({ ...s, judge_model: v }), 'Grades every answer against the reference. Prefer a different model from the assistant’s.')}
         {modelSelect('Improver model', s.improver_model, (v) => setS({ ...s, improver_model: v }), 'Writes the proposals.')}
         <div className="flex justify-end">

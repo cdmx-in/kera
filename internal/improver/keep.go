@@ -66,6 +66,9 @@ func (s *Service) judge(ctx context.Context, r *Round, u *auth.User, t Target, c
 // it during the round, and nothing is overwritten. A target a config file owns is never written (written is false):
 // the next apply of the file would undo it.
 func (s *Service) apply(ctx context.Context, tx pgx.Tx, t Target, from, to content) (same, written bool, err error) {
+	if t.Kind == kindCowork {
+		return applyCowork(ctx, tx, from, to)
+	}
 	var live content
 	var managed bool
 	if err := tx.QueryRow(ctx, `SELECT system_prompt, base_model_id, COALESCE(params->>'reasoning_effort', ''), managed FROM model
@@ -81,9 +84,35 @@ func (s *Service) apply(ctx context.Context, tx pgx.Tx, t Target, from, to conte
 	return true, tag.RowsAffected() > 0, err
 }
 
+// applyCowork is apply for the task instructions, which live in one config row that may not exist yet.
+func applyCowork(ctx context.Context, tx pgx.Tx, from, to content) (same, written bool, err error) {
+	live, managed, found, err := coworkLive(ctx, tx, " FOR UPDATE")
+	if err != nil || !live.same(from) || managed {
+		return err == nil && live.same(from), false, err
+	}
+	value, err := json.Marshal(to.Instructions)
+	if err != nil {
+		return false, false, err
+	}
+	q := `UPDATE config SET value = $2, updated_at = now() WHERE key = $1 AND NOT managed`
+	if !found { // nothing to lock: a row that appeared meanwhile wins
+		q = `INSERT INTO config (key, value, managed, updated_at) VALUES ($1, $2, false, now()) ON CONFLICT (key) DO NOTHING`
+	}
+	tag, err := tx.Exec(ctx, q, coworkKey, value)
+	ok := err == nil && tag.RowsAffected() > 0
+	return ok, ok, err
+}
+
 // written makes a change to the live version take effect and records who stood behind it.
 func (s *Service) written(ctx context.Context, u *auth.User, t Target, v Version) {
-	s.models.Invalidate(t.Ref)
-	audit.Record(audit.With(context.WithoutCancel(ctx), s.db, audit.KindUser, u.Name), audit.Event{
-		Action: "model.update", TargetID: t.Ref, ActorID: u.ID, Meta: map[string]any{"improver_version": v.ID}})
+	e := audit.Event{Action: "model.update", TargetID: t.Ref, ActorID: u.ID, Meta: map[string]any{"improver_version": v.ID}}
+	if t.Kind == kindCowork {
+		e.Action, e.Meta["settings"] = "settings.update", []string{coworkKey}
+		if eng := s.engine(); eng != nil {
+			eng.Settings.Invalidate(coworkKey)
+		}
+	} else {
+		s.models.Invalidate(t.Ref)
+	}
+	audit.Record(audit.With(context.WithoutCancel(ctx), s.db, audit.KindUser, u.Name), e)
 }

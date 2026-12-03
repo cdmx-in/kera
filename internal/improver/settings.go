@@ -23,6 +23,7 @@ type Settings struct {
 	ImproverModel string             `json:"improver_model"` // "" = the task model, else the target's own base model
 	JudgeModel    string             `json:"judge_model"`    // the same
 	SetID         string             `json:"set_id,omitempty"`
+	RunModel      string             `json:"run_model,omitempty"` // Cowork only: the assistant or model the tasks are run with
 }
 
 // defaultSettings: with 12 held-out questions one question is 8.3 points, and repeats of an unchanged assistant moved
@@ -48,6 +49,11 @@ func (s *Service) chatModel(ctx context.Context, u *auth.User, field, id string)
 
 // check validates what an admin saves. base is the target's current base model, which may stay whatever it is.
 func (s *Service) check(ctx context.Context, u *auth.User, t Target, st Settings, base string) error {
+	t.Settings = st
+	cowork := t.Kind == kindCowork
+	if cowork != (st.RunModel != "") {
+		return bad("run_model", "the Cowork prompt, and only it, needs an assistant to run the tasks with")
+	}
 	for name, m := range st.Measures {
 		if !slices.Contains(measureNames, name) {
 			return bad("measures", "unknown measure "+name)
@@ -71,7 +77,10 @@ func (s *Service) check(ctx context.Context, u *auth.User, t Target, st Settings
 	if st.SpendLimit < minSpendLimit {
 		return bad("spend_limit", "the spending limit is at least 10000 tokens")
 	}
-	if len(st.ModelsAllowed) == 0 {
+	if cowork && len(st.ModelsAllowed) > 0 {
+		return bad("models_allowed", "only the Cowork instructions can change, not a model")
+	}
+	if !cowork && len(st.ModelsAllowed) == 0 {
 		return bad("models_allowed", "allow at least one model")
 	}
 	for _, id := range st.ModelsAllowed {
@@ -155,7 +164,11 @@ func (s *Service) resolve(ctx context.Context, u *auth.User, t Target) (Settings
 
 // notEvaluable refuses a target whose answers depend on a tool that writes: it is not offered while measuring, so the
 // numbers would say nothing about what users get. Memory is left out silently (it would change the admin's memory).
+// The Cowork prompt is not refused: it is measured as a task's test run, which names what it left out.
 func (s *Service) notEvaluable(ctx context.Context, u *auth.User, t Target, o engine.AskOptions) error {
+	if t.Kind == kindCowork {
+		return nil
+	}
 	eng, err := s.chat()
 	if err != nil {
 		return err

@@ -76,7 +76,11 @@ func (e *Engine) buildContext(ctx context.Context, x *exec) error {
 		x.system = append([]string{unattendedPrompt}, x.system...)
 	}
 	if x.cowork() {
-		x.system = append([]string{renderVars(cowork.Prompt(ctx, e.Settings), x.u, x.profile, time.Now())}, x.system...)
+		task := x.req.CoworkPrompt
+		if task == "" {
+			task = cowork.Prompt(ctx, e.Settings)
+		}
+		x.system = append([]string{renderVars(task, x.u, x.profile, time.Now())}, x.system...)
 	}
 	if p := strings.TrimSpace(x.m.SystemPrompt); p != "" {
 		x.system = append([]string{renderVars(p, x.u, x.profile, time.Now())}, x.system...)

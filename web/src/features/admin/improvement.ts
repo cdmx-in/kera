@@ -19,6 +19,8 @@ export interface Settings {
   models_allowed: string[]
   improver_model: string
   judge_model: string
+  /** the Cowork prompt only: the assistant or model its tasks are run with */
+  run_model?: string
 }
 export interface Scores {
   runs: number

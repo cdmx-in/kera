@@ -141,6 +141,7 @@ func (s *Service) current(ctx context.Context, r *Round) (Target, Version, error
 	if err != nil {
 		return t, Version{}, err
 	}
+	t.Settings.RunModel = r.Settings.RunModel // a round keeps what it started with
 	v, err := s.version(ctx, t.CurrentID)
 	return t, v, err
 }

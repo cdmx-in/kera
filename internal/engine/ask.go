@@ -34,6 +34,9 @@ type AskResult struct {
 // AskOptions change how Ask runs a question.
 type AskOptions struct {
 	Variant *models.Variant // answer as this version of the assistant
+	// CoworkPrompt asks the question as the goal of a Cowork task with these task instructions: like a test run of a
+	// task (nobody is watching, only reading, and the answer says what was left out).
+	CoworkPrompt string
 }
 
 // resolve is the model a run uses: as stored, or as the given version of it.
@@ -50,7 +53,7 @@ func (e *Engine) resolve(ctx context.Context, u *auth.User, model string, v *mod
 // asked many times, so only tools that change nothing are offered (NoWrites).
 func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string, o AskOptions) (AskResult, error) {
 	req := &Request{Model: model, Messages: []WireMessage{{Role: "user", Content: mustMarshal(prompt, `""`)}}, Params: map[string]any{}, NoWrites: true,
-		Variant: o.Variant}
+		Variant: o.Variant, CoworkPrompt: o.CoworkPrompt, Unattended: o.CoworkPrompt != "", ReadOnly: o.CoworkPrompt != ""}
 	run, err := e.Start(ctx, u, req)
 	if err != nil {
 		return AskResult{}, err

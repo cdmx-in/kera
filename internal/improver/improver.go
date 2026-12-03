@@ -105,7 +105,7 @@ type TargetRow struct {
 }
 
 func (s *Service) listTargets(r *http.Request) (int, any, error) {
-	rows, err := s.db.Query(r.Context(), `SELECT t.id, t.kind, t.ref, COALESCE(NULLIF(m.name, ''), t.ref) AS target_name, t.set_id, e.name,
+	rows, err := s.db.Query(r.Context(), `SELECT t.id, t.kind, t.ref, CASE WHEN t.kind = 'cowork' THEN '`+coworkName+`' ELSE COALESCE(NULLIF(m.name, ''), t.ref) END AS target_name, t.set_id, e.name,
 		COALESCE((SELECT status FROM improver_round WHERE target_id = t.id ORDER BY created_at DESC LIMIT 1), '')
 		FROM improver_target t JOIN eval_set e ON e.id = t.set_id LEFT JOIN model m ON m.id = t.ref ORDER BY target_name, t.id`)
 	if err != nil {
@@ -123,13 +123,15 @@ func (s *Service) createTarget(r *http.Request) (int, any, error) {
 		Kind  string `json:"kind"`
 		Ref   string `json:"ref"`
 		SetID string `json:"set_id"`
+
+		RunModel string `json:"run_model"`
 	}
 	if err := api.Decode(r, &in); err != nil {
 		return 0, nil, err
 	}
 	ctx, u := r.Context(), auth.FromContext(r.Context())
-	if in.Kind != "assistant" {
-		return 0, nil, api.Errf(http.StatusBadRequest, "bad_kind", "kind must be assistant")
+	if (in.Kind != kindAssistant && in.Kind != kindCowork) || (in.Kind == kindCowork && in.Ref != "") {
+		return 0, nil, api.Errf(http.StatusBadRequest, "bad_kind", `kind must be assistant, or cowork without a ref`)
 	}
 	if _, err := s.evals.Set(ctx, in.SetID); err != nil {
 		return 0, nil, err
@@ -139,6 +141,9 @@ func (s *Service) createTarget(r *http.Request) (int, any, error) {
 		return 0, nil, err
 	}
 	t := Target{ID: ids.New(), Kind: in.Kind, Ref: in.Ref, SetID: in.SetID, Settings: defaultSettings(live.Model)}
+	if in.Kind == kindCowork {
+		t.Settings.ModelsAllowed, t.Settings.RunModel = []string{}, in.RunModel
+	}
 	if err := s.check(ctx, u, t, t.Settings, live.Model); err != nil {
 		return 0, nil, err
 	}
@@ -206,6 +211,9 @@ func (s *Service) getTarget(r *http.Request) (int, any, error) {
 		out.Managed = managed
 	}
 	_ = s.db.QueryRow(ctx, `SELECT name FROM model WHERE id = $1 AND name <> ''`, t.Ref).Scan(&out.Name)
+	if t.Kind == kindCowork {
+		out.Name = coworkName
+	}
 	resolved, err := s.resolve(ctx, u, t)
 	if err != nil && out.Problem == "" {
 		out.Problem = err.Error()

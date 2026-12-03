@@ -61,8 +61,11 @@ type exec struct {
 	params         map[string]any
 }
 
-// cowork reports a task run: the chat's mode decides, so follow-ups cannot forget it.
-func (x *exec) cowork() bool { return x.chat != nil && x.chat.Mode == "cowork" }
+// cowork reports a task run: the chat's mode decides, so follow-ups cannot forget it. A request without a chat is one
+// only when the server asks for it (CoworkPrompt).
+func (x *exec) cowork() bool {
+	return (x.req != nil && x.req.CoworkPrompt != "") || (x.chat != nil && x.chat.Mode == "cowork")
+}
 
 // turn is one conversation message with the files attached to it.
 type turn struct {

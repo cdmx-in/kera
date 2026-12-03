@@ -44,13 +44,14 @@ export const RELEASES: Release[] = [
       {
         icon: Repeat,
         title: 'Improvement',
-        text: 'Measure an assistant on your own questions, let a model propose better instructions, and keep a change only if it is better by a fixed rule on questions kept aside for that. You approve each proposal before it is measured.',
+        text: 'Measure an assistant, or the instructions every Cowork task gets, on your own questions, let a model propose better instructions, and keep a change only if it is better by a fixed rule on questions kept aside for that. You approve each proposal before it is measured.',
         for: 'admin',
         link: { to: '/admin/improvement', label: 'Open Improvement' },
         limits: [
           'An assistant with tools that may change things cannot be measured.',
           'A small set of questions only shows large differences.',
-          'An assistant managed by a config file is not changed: the page shows what to copy into the file.',
+          'What a config file manages is not changed: the page shows what to copy into the file.',
+          'Scheduled tasks and pipelines cannot be improved here.',
         ],
       },
     ],

@@ -40,6 +40,8 @@ Reply with exactly these two tags and nothing else:
 <reason>what this round showed that the new recipe takes into account</reason>
 <recipe>the complete new recipe</recipe>`
 
+	coworkNote = `These instructions are added to every task an assistant works on by itself, for all users; each question is the goal of such a task. Only the instructions can change: leave <model> and <effort> empty. The answers come from test runs that can only read, so they say what they would have changed.`
+
 	maxWrong, maxWeak   = 20, 5
 	maxInstructions     = 32 << 10
 	leftOut             = "(left out: it quotes a held-out question)"
@@ -269,7 +271,12 @@ func (s *Service) proposalPrompt(ctx context.Context, r *Round, t Target, cur Ve
 	}
 	var b strings.Builder
 	b.WriteString(head)
-	fmt.Fprintf(&b, "\nModels allowed: %s\nEfforts allowed: low, medium, high, or nothing\n\n## Answers to the development questions\n", strings.Join(allowedModels(r.Settings, cur), ", "))
+	if t.Kind == kindCowork {
+		b.WriteString("\n" + coworkNote + "\n")
+	} else {
+		fmt.Fprintf(&b, "\nModels allowed: %s\nEfforts allowed: low, medium, high, or nothing\n", strings.Join(allowedModels(r.Settings, cur), ", "))
+	}
+	b.WriteString("\n## Answers to the development questions\n")
 	wrong, weak := pickRows(rows)
 	writeRows(&b, "Wrong answers", wrong, facts)
 	writeRows(&b, "Right answers that stand on the least", weak, facts)
@@ -351,6 +358,8 @@ func proposal(reply string, st Settings, cur Version) (v Version, cause string) 
 	case len(instructions) > maxInstructions:
 		v.Instructions = clip(instructions, maxInstructions)
 		cause = "the instructions are longer than 32 KB"
+	case st.RunModel != "" && (v.Model != cur.Model || v.Effort != cur.Effort):
+		cause = "only the instructions can change here, not the model or the reasoning effort"
 	case v.Model != cur.Model && !slices.Contains(st.ModelsAllowed, v.Model):
 		cause = "the model " + v.Model + " is not allowed"
 	case v.Effort != cur.Effort && !slices.Contains(efforts, v.Effort):
