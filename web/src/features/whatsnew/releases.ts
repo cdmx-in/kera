@@ -40,6 +40,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     version: '1.7.0',
+    date: '2026-12-03',
     items: [
       {
         icon: KeyRound,
