@@ -14,7 +14,7 @@ The stack has four services: `kera`, its Postgres `kera-db`, `extract`, which re
 
 **Images.** Kera's own images are `ghcr.io/cdmx-in/kera`, `ghcr.io/cdmx-in/kera-extract` and `ghcr.io/cdmx-in/kera-runner`; `KERA_IMAGE`, `KERA_EXTRACT_IMAGE` and `KERA_RUNNER_IMAGE` in `.env` change them. The `kera` image, and only that one, is also on [Docker Hub](https://hub.docker.com/r/cdmx1/kera) from v1.4.0, with the same digest as on GHCR: `KERA_IMAGE=docker.io/cdmx1/kera:latest`. If you pin a version, give `KERA_RUNNER_IMAGE` the same version tag: the runner carries its own copy of the `kera` binary.
 
-Without `KERA_ADMIN_EMAIL`, `./init.sh` writes the same `.env` and prints how to get an admin. Before the first start you can delete `.env` and run it again with the variable. At any time while Kera has no users, you can add `KERA_ADMIN_EMAIL` and `KERA_ADMIN_PASSWORD` (10 or more characters) to `.env` and run `docker compose up -d`. Or run `docker compose exec kera kera user login-link you@example.com` for a one-time sign-in link.
+Without `KERA_ADMIN_EMAIL`, `./init.sh` writes the same `.env` and prints how to get an admin. `init.sh` writes `.env` once and leaves an existing one alone; before the first start you can delete `.env` and run it again with the variable. At any time while Kera has no users, you can add `KERA_ADMIN_EMAIL` and `KERA_ADMIN_PASSWORD` (10 or more characters) to `.env` and run `docker compose up -d`. Or run `docker compose exec kera kera user login-link you@example.com` for a one-time sign-in link.
 
 Without `init.sh`: `cp .env.example .env` and fill in `KERA_DB_PASSWORD` and `KERA_SECRET_KEY` (`openssl rand -hex 32`), and for a first admin `KERA_ADMIN_EMAIL` and `KERA_ADMIN_PASSWORD` (10 or more characters; avoid `$` and `#`, which `.env` files treat specially). `.env` holds the key that encrypts the API keys Kera stores, so keep it out of git and out of the backup of the data (see [The secret key](#the-secret-key)).
 
@@ -25,6 +25,15 @@ Without `init.sh`: `cp .env.example .env` and fill in `KERA_DB_PASSWORD` and `KE
 - `.env` is written readable by you alone (mode 600) and git ignores it, but it is plain text, and so is the container's environment (`docker inspect`, and anyone who can run Docker on the host can read it). Backups of `.env` carry it too.
 - After you have signed in, delete the two `KERA_ADMIN_` lines from `.env`, run `docker compose up -d` (it recreates the container without them), and change the password under Settings > Account. The printed one then lives only in your terminal's scrollback.
 - If the password never reached `.env` the way you wanted, `kera user passwd` sets another (below).
+
+## What works out of the box
+
+| Works after the quick start | Needs a service you start yourself |
+|---|---|
+| Chat with Ollama or any OpenAI-compatible model, Markdown, citations, folders, temporary chats | Reranking: the [rerank sidecar](../sidecars/rerank/README.md) |
+| Knowledge from PDF, DOCX, PPTX, ODT, text, HTML and spreadsheet files, OCR of scanned pages (English; more languages are an image rebuild), hybrid search, groups and access grants, guardrails, config as code | Code interpreter: a Jupyter server you run, set in `code_interpreter.url` |
+| Web search (DuckDuckGo by default; SearXNG with `./init.sh searxng`, or Brave, in settings), OpenAPI and MCP tool servers, pipelines, directory sync | Cowork tasks that drive a desktop: the [desktop sidecar](../sidecars/desktop/README.md). Scheduled Cowork tasks are on for admins and off for other users until you turn on `features.cowork_schedule` |
+| Spend per user with `./init.sh litellm` | A model check of citations: the [grounding sidecar](../sidecars/grounding/README.md) |
 
 ## Signing in
 
@@ -217,6 +226,23 @@ oauth_providers:
 ```
 
 **Where a server may be used.** By default people pick a tool server in a chat, or an assistant lists it. `local_only: true` keeps it to local models, and `model_only: true` to the assistants that list it. `task_only: true` keeps it to Cowork tasks: every task of the people it is granted to has it, without picking it, and no chat does. Use it for tools that act on their own, and let such a tool ask for confirmation before anything it should not do unwatched (a scheduled task cannot answer).
+
+## Environment variables
+
+| Variable | Purpose |
+|---|---|
+| `KERA_DATABASE_URL` | Postgres connection string (required). `KERA_DATABASE_URL_FILE` names a file that holds it instead (Docker or Kubernetes secrets; the file wins) |
+| `KERA_SECRET_KEY` | 32-byte hex key that signs sessions and encrypts stored secrets (required; changing it signs everyone out, and `kera secrets rotate` re-encrypts what is stored, see [The secret key](#the-secret-key)). `KERA_SECRET_KEY_FILE` names a file that holds it instead |
+| `KERA_URL` | Public URL of the server, used for sign-in redirects |
+| `KERA_CALLBACK_URL` | Callback base URL for tools and sidecars, if different from `KERA_URL` |
+| `KERA_LISTEN` | Listen address, default `:8080` |
+| `KERA_DATA_DIR` | Where uploaded files live, default `/data` |
+| `OLLAMA_BASE_URL` | Ollama server, default `http://host.docker.internal:11434` in the compose file |
+| `KERA_ADMIN_EMAIL`, `KERA_ADMIN_PASSWORD` | Create the first admin when Kera starts with no users (ignored once any user exists); `deploy/init.sh` writes them |
+| `KERA_EXTRACTOR_URL` | Default address of the document extraction service, used until one is saved in Admin > Settings > Retrieval; the compose file sets `http://extract:8000`, empty means none |
+| `KERA_TRUSTED_PROXIES` | CDNs (addresses or CIDRs) whose `X-Forwarded-For` is believed for sign-in rate limits; proxies on private addresses are always trusted for it too |
+
+Everything else (connections, sign-in providers, branding, guardrails, tool servers) is set in the admin console, or as code with `kera apply -f config.yaml`.
 
 ## Another address, HTTPS
 
