@@ -87,5 +87,7 @@ All routes are under `/api/v1/evals` and need an admin session or key.
 - Answers, tool results and the reference answers can contain knowledge-base content. Only admins see them. Delete runs you no longer need.
 - A run spends model calls: questions x repeats answers, and the same number of judge calls when the judge is on. The new-run dialog states the count.
 - Deleting a set that has runs is refused; delete the runs first.
+- A set that [Improvement](improver.md) measures against cannot be edited or deleted: make a new set and switch the target to it.
+  Its scoring runs cannot be deleted either; they go when the target is removed.
 - Scores are only as good as the patterns: read the answers behind a low score before trusting it, and check the judge against your own grades
   on a sample before using its scores to decide anything.

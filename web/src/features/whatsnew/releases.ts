@@ -39,6 +39,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.9.0',
+    items: [
+      {
+        icon: Repeat,
+        title: 'Improvement',
+        text: 'Measure an assistant on your own questions, and see whether a change to it is better by a fixed rule on questions kept aside for that.',
+        for: 'admin',
+        link: { to: '/admin/improvement', label: 'Open Improvement' },
+        limits: ['An assistant with tools that may change things cannot be measured.', 'A small set of questions only shows large differences.'],
+      },
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-04',
     items: [

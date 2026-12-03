@@ -7,6 +7,7 @@ import { AuditPage } from './Audit'
 import { EvalsPage } from './Evals'
 import { GroupsPage } from './Groups'
 import { HelpPage } from './help/Help'
+import { ImprovementPage } from './Improvement'
 import { PipelineDetail } from './PipelineRuns'
 import { RunnersPage } from './PipelineRunners'
 import { SecretsPage } from './Secrets'
@@ -52,6 +53,7 @@ function sections(): [string, string][] {
     ['pipelines', 'Pipelines'],
     ['traces', 'Traces'],
     ['evals', 'Evals'],
+    ['improvement', 'Improvement'],
     ['settings', 'Settings'],
     ['help', 'Help'],
   ]
@@ -73,6 +75,7 @@ export default function AdminPage() {
   else if (section === 'traces') body = <TracesPage message={sub} />
   else if (section === 'help') body = <HelpPage />
   else if (section === 'evals') body = <EvalsPage sub={sub} item={item} item2={item2} />
+  else if (section === 'improvement') body = <ImprovementPage id={sub} />
   else if (section === 'settings') {
     const tab = settingsTabs.find(([k]) => k === sub)
     if (!tab) return <Navigate to="/admin/settings/connections" replace />

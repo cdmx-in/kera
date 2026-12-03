@@ -1,0 +1,347 @@
+// Package improver is Admin > Improvement: it measures an assistant on an eval set, and keeps or rolls back a changed
+// version by a fixed rule on the held-out questions. Admin-only; docs/improver.md describes it.
+package improver
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/cdmx-in/kera/internal/api"
+	"github.com/cdmx-in/kera/internal/app"
+	"github.com/cdmx-in/kera/internal/auth"
+	"github.com/cdmx-in/kera/internal/engine"
+	"github.com/cdmx-in/kera/internal/evals"
+	"github.com/cdmx-in/kera/internal/ids"
+	"github.com/cdmx-in/kera/internal/models"
+)
+
+func init() { app.Register("improver", Mount) }
+
+// Service is the improver API and the rounds at work.
+type Service struct {
+	db     *pgxpool.Pool
+	models *models.Registry
+	engine func() *engine.Engine // set up by another feature's Mount
+	evals  *evals.Service
+	poll   time.Duration // how often a running eval is looked at
+
+	mu   sync.Mutex
+	jobs map[string]*job
+	wg   sync.WaitGroup
+}
+
+func newService(db *pgxpool.Pool, reg *models.Registry, eng func() *engine.Engine, ev *evals.Service) *Service {
+	return &Service{db: db, models: reg, engine: eng, evals: ev, poll: 2 * time.Second, jobs: map[string]*job{}}
+}
+
+// chat is the engine.
+func (s *Service) chat() (*engine.Engine, error) {
+	if e := s.engine(); e != nil {
+		return e, nil
+	}
+	return nil, api.Errf(http.StatusServiceUnavailable, "unavailable", "the chat engine is not available")
+}
+
+// Mount registers the admin-only routes and ends the rounds a restart interrupted.
+func Mount(a *app.App) error {
+	ev := evals.For(a) // mounted before us: Go initialises the packages we import first
+	if ev == nil {
+		return errors.New("improver: evals is not mounted")
+	}
+	s := newService(a.DB, models.For(a), func() *engine.Engine { return engine.For(a) }, ev)
+	if err := s.failInterrupted(context.Background()); err != nil {
+		return err
+	}
+	s.routes(a.Server, a.Auth.Admin)
+	return nil
+}
+
+// routes registers the handlers; every one goes through admin.
+func (s *Service) routes(h interface {
+	Handle(pattern string, handler http.Handler)
+}, admin func(http.Handler) http.Handler) {
+	for pattern, f := range map[string]func(*http.Request) (int, any, error){
+		"GET /api/v1/improver/targets":              s.listTargets,
+		"POST /api/v1/improver/targets":             s.createTarget,
+		"GET /api/v1/improver/targets/{id}":         s.getTarget,
+		"PUT /api/v1/improver/targets/{id}":         s.updateTarget,
+		"DELETE /api/v1/improver/targets/{id}":      s.deleteTarget,
+		"POST /api/v1/improver/targets/{id}/rounds": s.startRound,
+		"POST /api/v1/improver/rounds/{id}/stop":    s.stopRound,
+	} {
+		h.Handle(pattern, admin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			status, out, err := f(r)
+			if err != nil {
+				api.Fail(w, r, err)
+				return
+			}
+			api.JSON(w, status, out)
+		})))
+	}
+}
+
+var done = map[string]any{"ok": true}
+
+// TargetRow is a target in the list.
+type TargetRow struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Ref     string `json:"ref"`
+	Name    string `json:"name"`
+	SetID   string `json:"set_id"`
+	SetName string `json:"set_name"`
+	Status  string `json:"round_status"` // of the last round, "" before the first
+}
+
+func (s *Service) listTargets(r *http.Request) (int, any, error) {
+	rows, err := s.db.Query(r.Context(), `SELECT t.id, t.kind, t.ref, COALESCE(NULLIF(m.name, ''), t.ref) AS name, t.set_id, e.name,
+		COALESCE((SELECT status FROM improver_round WHERE target_id = t.id ORDER BY created_at DESC LIMIT 1), '')
+		FROM improver_target t JOIN eval_set e ON e.id = t.set_id LEFT JOIN model m ON m.id = t.ref ORDER BY name, t.id`)
+	if err != nil {
+		return 0, nil, err
+	}
+	out, err := pgx.CollectRows(rows, pgx.RowToStructByPos[TargetRow])
+	if out == nil {
+		out = []TargetRow{}
+	}
+	return http.StatusOK, out, err
+}
+
+func (s *Service) createTarget(r *http.Request) (int, any, error) {
+	var in struct {
+		Kind  string `json:"kind"`
+		Ref   string `json:"ref"`
+		SetID string `json:"set_id"`
+	}
+	if err := api.Decode(r, &in); err != nil {
+		return 0, nil, err
+	}
+	ctx, u := r.Context(), auth.FromContext(r.Context())
+	if in.Kind != "assistant" {
+		return 0, nil, api.Errf(http.StatusBadRequest, "bad_kind", "kind must be assistant")
+	}
+	if _, err := s.evals.Set(ctx, in.SetID); err != nil {
+		return 0, nil, err
+	}
+	live, _, err := s.live(ctx, in.Kind, in.Ref)
+	if err != nil {
+		return 0, nil, err
+	}
+	t := Target{ID: ids.New(), Kind: in.Kind, Ref: in.Ref, SetID: in.SetID, Settings: defaultSettings(live.Model)}
+	if err := s.check(ctx, u, t, t.Settings, live.Model); err != nil {
+		return 0, nil, err
+	}
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO improver_target (id, kind, ref, set_id, settings) VALUES ($1, $2, $3, $4, $5)`,
+			t.ID, t.Kind, t.Ref, t.SetID, t.Settings); err != nil {
+			return err
+		}
+		v, err := insertVersion(ctx, tx, Version{TargetID: t.ID, Instructions: live.Instructions, Model: live.Model, Effort: live.Effort,
+			Origin: "live", Status: "measured", Applied: true})
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE improver_target SET current_version_id = $2 WHERE id = $1`, t.ID, v)
+		return err
+	})
+	if pgCode(err) == "23505" {
+		return 0, nil, api.Errf(http.StatusConflict, "conflict", "there is already a target for this")
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusCreated, map[string]string{"id": t.ID}, nil
+}
+
+// SetInfo is what the page says about a target's questions.
+type SetInfo struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Dev  int    `json:"dev"`
+	Test int    `json:"test"` // held out
+}
+
+// TargetPage is everything the target's page shows.
+type TargetPage struct {
+	Target
+	Name     string    `json:"name"`
+	Managed  bool      `json:"managed"`
+	Set      SetInfo   `json:"set"`
+	Rule     string    `json:"rule"`
+	Problem  string    `json:"problem"` // why a round cannot start now
+	Versions []Version `json:"versions"`
+	Rounds   []Round   `json:"rounds"`
+	Open     *Round    `json:"open_round"`
+}
+
+func (s *Service) getTarget(r *http.Request) (int, any, error) {
+	ctx, u := r.Context(), auth.FromContext(r.Context())
+	t, err := s.target(ctx, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	out := TargetPage{Target: t, Name: t.Ref, Rule: RuleText(t.Settings)}
+	set, err := s.evals.Set(ctx, t.SetID)
+	if err != nil {
+		return 0, nil, err
+	}
+	out.Set = setInfo(set)
+	// a target whose assistant is gone, or whose settings no longer hold, still shows its history
+	if _, managed, err := s.live(ctx, t.Kind, t.Ref); err != nil {
+		out.Problem = err.Error()
+	} else {
+		out.Managed = managed
+	}
+	_ = s.db.QueryRow(ctx, `SELECT name FROM model WHERE id = $1 AND name <> ''`, t.Ref).Scan(&out.Name)
+	resolved, err := s.resolve(ctx, u, t)
+	if err != nil && out.Problem == "" {
+		out.Problem = err.Error()
+	}
+	if out.Versions, err = s.versionsWhere(ctx, `target_id = $1`, t.ID); err != nil {
+		return 0, nil, err
+	}
+	for i := range out.Versions {
+		v := &out.Versions[i]
+		if v.Dev, err = s.scores(ctx, v.ID, "dev", t.SetID, t.modelID(), resolved.JudgeModel); err != nil {
+			return 0, nil, err
+		}
+		if v.Test, err = s.scores(ctx, v.ID, "test", t.SetID, t.modelID(), resolved.JudgeModel); err != nil {
+			return 0, nil, err
+		}
+	}
+	if out.Rounds, err = s.roundsWhere(ctx, `target_id = $1`, t.ID); err != nil {
+		return 0, nil, err
+	}
+	if open, err := s.roundsWhere(ctx, `target_id = $1 AND `+openRound, t.ID); err != nil {
+		return 0, nil, err
+	} else if len(open) > 0 {
+		out.Open = &open[0]
+	}
+	return http.StatusOK, out, nil
+}
+
+func setInfo(set evals.SetRow) SetInfo {
+	out := SetInfo{ID: set.ID, Name: set.Name}
+	for _, c := range set.Cases {
+		switch c.Split {
+		case "dev":
+			out.Dev++
+		case "test":
+			out.Test++
+		}
+	}
+	return out
+}
+
+func (s *Service) updateTarget(r *http.Request) (int, any, error) {
+	ctx, u := r.Context(), auth.FromContext(r.Context())
+	t, err := s.target(ctx, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	var in struct {
+		SetID    string   `json:"set_id"`
+		Settings Settings `json:"settings"`
+	}
+	if err := api.Decode(r, &in); err != nil {
+		return 0, nil, err
+	}
+	if _, err := s.evals.Set(ctx, in.SetID); err != nil {
+		return 0, nil, err
+	}
+	live, _, err := s.live(ctx, t.Kind, t.Ref)
+	if err != nil {
+		return 0, nil, err
+	}
+	in.Settings.SetID = ""
+	if err := s.check(ctx, u, t, in.Settings, live.Model); err != nil {
+		return 0, nil, err
+	}
+	_, err = s.db.Exec(ctx, `UPDATE improver_target SET set_id = $2, settings = $3, updated_at = now() WHERE id = $1`, t.ID, in.SetID, in.Settings)
+	return http.StatusOK, done, err
+}
+
+func (s *Service) deleteTarget(r *http.Request) (int, any, error) {
+	ctx, id := r.Context(), r.PathValue("id")
+	tag, err := s.db.Exec(ctx, `DELETE FROM improver_target WHERE id = $1 AND NOT EXISTS
+		(SELECT 1 FROM improver_round WHERE target_id = $1 AND `+openRound+`)`, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		if _, err := s.target(ctx, id); err != nil {
+			return 0, nil, err
+		}
+		return 0, nil, api.Errf(http.StatusConflict, "round_open", "stop the round first")
+	}
+	return http.StatusOK, done, nil
+}
+
+func (s *Service) startRound(r *http.Request) (int, any, error) {
+	ctx, u := r.Context(), auth.FromContext(r.Context())
+	t, err := s.target(ctx, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	set, err := s.evals.Set(ctx, t.SetID)
+	if err != nil {
+		return 0, nil, err
+	}
+	if info := setInfo(set); info.Dev == 0 || info.Test == 0 {
+		return 0, nil, api.Errf(http.StatusBadRequest, "no_split", `the set needs questions with split "dev" and questions with split "test"`)
+	}
+	for _, c := range set.Cases {
+		if c.Split != "" && len(c.Facts) == 0 {
+			return 0, nil, api.Errf(http.StatusBadRequest, "no_facts", "question "+c.ID+" has no required facts")
+		}
+	}
+	if _, _, err := s.live(ctx, t.Kind, t.Ref); err != nil {
+		return 0, nil, err
+	}
+	st, err := s.resolve(ctx, u, t)
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := s.notEvaluable(ctx, u, t); err != nil {
+		return 0, nil, err
+	}
+	id := ids.New()
+	_, err = s.db.Exec(ctx, `INSERT INTO improver_round (id, target_id, settings, recipe, started_by) VALUES ($1, $2, $3, $4, $5)`,
+		id, t.ID, st, t.Recipe, u.ID)
+	if pgCode(err) == "23505" { // improver_round_one_open
+		return 0, nil, api.Errf(http.StatusConflict, "round_open", "a round is already open; only one runs at a time")
+	}
+	if err != nil {
+		return 0, nil, err
+	}
+	// only now: no other round can be changing versions
+	if err := s.reconcile(ctx, t, id); err != nil {
+		_ = s.finish(ctx, id, "failed", err.Error())
+		return 0, nil, err
+	}
+	round, err := s.round(ctx, id)
+	if err != nil {
+		return 0, nil, err
+	}
+	s.resume(id, u)
+	return http.StatusCreated, round, nil
+}
+
+func (s *Service) stopRound(r *http.Request) (int, any, error) {
+	ctx, id := r.Context(), r.PathValue("id")
+	if _, err := s.round(ctx, id); err != nil {
+		return 0, nil, err
+	}
+	err := s.finish(ctx, id, "stopped", "")
+	if errors.Is(err, errStopped) {
+		return 0, nil, api.Errf(http.StatusConflict, "conflict", "this round has already ended")
+	}
+	s.interrupt(id)
+	return http.StatusOK, done, err
+}
