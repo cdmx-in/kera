@@ -498,6 +498,8 @@ publish-docs:
 
 **A script with its own fetching**: wrap it with `kera pipeline run`, print step markers, call `kera pipeline push` once per collection. The `kera` binary must be where the script runs; it may be older than the server (the command warns).
 
+**Merged pull requests as a collection**: [`examples/pipelines/git-history`](../examples/pipelines/git-history/README.md) is such a script, ready to run by Kera or from cron. It publishes one file per month with titles, branch names and changed file names, which everyone who can read the collection then sees.
+
 **First migration of a folder that was uploaded by hand**: tick **Adopt once** for the pipeline, run `kera pipeline push ... --dry-run` and read the plan ("adopt N, upload 0, remove 0"), run it for real, then look for files nobody owns:
 
 ```sql
