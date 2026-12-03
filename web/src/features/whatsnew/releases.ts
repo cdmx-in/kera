@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, CalendarClock, Gauge, HelpCircle, KeyRound, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
+import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, HelpCircle, KeyRound, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -38,6 +38,19 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '1.8.0',
+    items: [
+      {
+        icon: ClipboardCheck,
+        title: 'Evals',
+        text: 'Ask a model or assistant your own set of questions and see how many it gets right, with the uncertainty of that number. Compare two runs before you change a prompt, a model or a knowledge base.',
+        for: 'admin',
+        link: { to: '/admin/evals', label: 'Open Evals' },
+        limits: ['A run only offers tools that cannot change anything.', 'A small set of questions gives a rough number: repeating the same run can differ by several points.'],
+      },
+    ],
+  },
   {
     version: '1.7.0',
     date: '2026-12-03',
