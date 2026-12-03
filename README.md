@@ -81,7 +81,7 @@ What Improvement does not do: it does not start a round by itself or try a chang
 - 🪶 **Small to run.** One Go binary and Postgres with pgvector, plus two small services in the Compose stack: one reads documents, one runs pipeline scripts. There is no Redis, vector database, document store or queue to look after, and the binary has nine direct Go dependencies. Measured idle on a small stack: Kera about 20 MB of memory (more for a moment during a burst of sign-ins), its Postgres about 50 MB, the document service about 33 MB, the pipeline runner about 30 MB ([docs/deploy.md](docs/deploy.md#what-it-needs)).
 - 🏠 **Local first.** Ollama models are first-class, and any OpenAI-compatible endpoint works too, including the Responses API.
 - 👥 **Built for teams.** Email and password, Google or any OIDC sign-in, groups, per-resource access grants, personal API keys, and a directory sync from Google Workspace.
-- 🛡️ **Guardrails and spend in the base install.** Every model call passes one guard: personal-data redaction or blocking, prompt-injection and blocklist checks, optional moderation, and an audit trail that never stores the matched text. With the `litellm` profile, Admin > Spend shows one row per person.
+- 🛡️ **Guardrails and spend in the base install.** One guard sits on model calls (local models are exempt until you turn that off): personal-data redaction or blocking, prompt-injection and blocklist checks, optional moderation, and an audit trail that never stores the matched text. With the `litellm` profile, Admin > Spend shows one row per person.
 - 🔄 **Knowledge that stays current.** Pipelines keep a knowledge collection equal to a folder that lives somewhere else, on your schedule, and show every run as a flow of steps with logs and errors. A file is replaced only after its new version is indexed.
 - 🔓 **Open.** Apache-2.0 with no branding clause and no tenant limits. Plugins and tools are HTTP services (OpenAPI or MCP), not code loaded into the server.
 
@@ -102,7 +102,7 @@ How it differs from Open WebUI, LibreChat, AnythingLLM and Onyx, row by row and 
 - 📈 **Evals.** Score a model or assistant on your own questions and compare runs ([docs/evals.md](docs/evals.md)).
 - 🔁 **Improvement.** A proposed prompt change is kept only if it measures better on held-out questions, after you approve it ([docs/improver.md](docs/improver.md)).
 - 🧠 **Memory.** Automatic memory capture, which users manage in Settings.
-- 🛡️ **Guardrails.** Personal-data, prompt-injection, blocklist and moderation checks on every model call ([see below](#guardrails)).
+- 🛡️ **Guardrails.** Personal-data, prompt-injection, blocklist and moderation checks on model calls; local models are exempt by default ([see below](#guardrails)).
 - 🔍 **Source check (off by default).** Notes cited numbers and codes that are not in the cited passage ([see below](#source-check)).
 - 🧾 **Audit log.** Who did what and when, with filters, CSV export and retention ([docs/audit.md](docs/audit.md)).
 - 🔗 **Integrations.** Scheduled directory sync from Google Workspace ([docs/integrations.md](docs/integrations.md)).
@@ -174,7 +174,7 @@ A few [environment variables](docs/deploy.md#environment-variables) start the se
 <a id="guardrails"></a>
 ## 🛡️ Guardrails
 
-Every call to a model server (chats, background tasks, memory, embeddings) goes through one guard: personal data (log, redact or block), prompt-injection phrases, a blocklist and optional moderation. Events are recorded without the matched text. Local models are exempt by default. Settings and modes: [docs/guardrails.md](docs/guardrails.md).
+Calls to a model server (chats, background tasks, memory, embeddings) go through one guard: personal data (log, redact or block), prompt-injection phrases, a blocklist and optional moderation. Events are recorded without the matched text. Calls to local (Ollama) models skip it by default (`guardrails.local_exempt`). Settings and modes: [docs/guardrails.md](docs/guardrails.md).
 
 <a id="status-and-limits"></a>
 ## 🧭 Status and limits
