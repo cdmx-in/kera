@@ -392,6 +392,7 @@ type ToolServer struct {
 	AutoEnableWhenConnected bool               `yaml:"auto_enable_when_connected,omitempty"`
 	LocalOnly               bool               `yaml:"local_only,omitempty"`
 	ModelOnly               bool               `yaml:"model_only,omitempty"` // only through models that list it, never the Tools picker
+	TaskOnly                bool               `yaml:"task_only,omitempty"`  // every task and no chat, never the Tools picker
 	Display                 *ToolServerDisplay `yaml:"display,omitempty"`
 	Enabled                 *bool              `yaml:"enabled,omitempty"`
 }

@@ -49,7 +49,13 @@ export const RELEASES: Release[] = [
       {
         icon: KeyRound,
         title: 'Less setup for some sign-ins',
-        text: 'A tool server whose service supports client ID metadata documents needs no registered app and no secret: the setup guide shows what to enter.',
+        text: 'A tool server whose service lets apps register themselves needs no registered app and no secret: the setup guide shows what to enter.',
+        for: 'admin',
+      },
+      {
+        icon: ListChecks,
+        title: 'Tools for tasks only',
+        text: 'A tool server can be set to work in Cowork tasks only: every task of the people it is shared with has it, and chats never do.',
         for: 'admin',
       },
     ],

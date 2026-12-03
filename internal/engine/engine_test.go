@@ -1343,6 +1343,55 @@ func TestModelOnlyServerOnlyThroughItsModel(t *testing.T) {
 	}
 }
 
+// taskOnlyTools is fakeTools marked task-only. It offers nothing unless on, because a registered
+// task-only provider would otherwise join every later test's tasks.
+type taskOnlyTools struct {
+	fakeTools
+	on atomic.Bool
+}
+
+func (*taskOnlyTools) ID() string     { return "fake-task-only" }
+func (*taskOnlyTools) TaskOnly() bool { return true }
+func (f *taskOnlyTools) Tools(ctx context.Context, u *auth.User) ([]tools.Spec, error) {
+	if !f.on.Load() {
+		return nil, nil
+	}
+	return f.fakeTools.Tools(ctx, u)
+}
+
+func TestTaskOnlyServerJoinsTasksAndNoChat(t *testing.T) {
+	h := newHarness(t)
+	p := &taskOnlyTools{}
+	p.on.Store(true)
+	t.Cleanup(func() { p.on.Store(false) })
+	tools.Register(p)
+	ctx := context.Background()
+	for _, c := range []struct {
+		mode string
+		ids  []string
+		want bool
+	}{
+		{"chat", []string{"server:fake-task-only"}, false}, // asked for in a chat: refused
+		{"cowork", nil, true},                              // a task has it without asking
+		{"cowork", []string{}, true},                       // also when no server was picked
+	} {
+		chat := chats.Chat{UserID: h.u.ID, Mode: c.mode}
+		if err := h.e.Chats.Create(ctx, &chat); err != nil {
+			t.Fatal(err)
+		}
+		run, err := h.e.Start(ctx, h.u, &Request{Model: "m1", StreamFormat: "events", ChatID: chat.ID, ToolIDs: c.ids,
+			UserMessage: &UserMessage{Content: "please use tool"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := types(wait(t, run))
+		h.e.Wait()
+		if strings.Contains(got, "tool_call") != c.want {
+			t.Fatalf("%s %v: tool_call=%v, events %s", c.mode, c.ids, !c.want, got)
+		}
+	}
+}
+
 // fileTools returns a new file on its first call and records the FileIDs every call sees.
 type fileTools struct {
 	mu   sync.Mutex

@@ -216,6 +216,8 @@ oauth_providers:
     scope: read
 ```
 
+**Where a server may be used.** By default people pick a tool server in a chat, or an assistant lists it. `local_only: true` keeps it to local models, and `model_only: true` to the assistants that list it. `task_only: true` keeps it to Cowork tasks: every task of the people it is granted to has it, without picking it, and no chat does. Use it for tools that act on their own, and let such a tool ask for confirmation before anything it should not do unwatched (a scheduled task cannot answer).
+
 ## Another address, HTTPS
 
 Set `KERA_URL` in `.env` to the address people open (sign-in links and OAuth redirects are built from it), then `docker compose up -d`. Put a reverse proxy in front for HTTPS. With Caddy, which gets the certificate itself:

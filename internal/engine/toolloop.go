@@ -129,6 +129,12 @@ func (x *exec) serverIDs() []string {
 	return out
 }
 
+// taskOnly reports whether the provider joins tasks only, and all of them.
+func taskOnly(p tools.Provider) bool {
+	s, ok := p.(interface{ TaskOnly() bool })
+	return ok && s.TaskOnly()
+}
+
 // assembleTools lists the functions for this run. Later providers shadow
 // earlier ones with the same function name: built-ins first, then servers
 // in order (so a server's fetch_url replaces the built-in). Passthrough
@@ -151,7 +157,16 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 		}
 	}
 	if !x.disableServers {
-		for _, id := range x.serverIDs() {
+		ids := x.serverIDs()
+		if x.cowork() { // task-only servers join every task; Tools drops those the user has no access to
+			ids = slices.Clone(ids)
+			for _, p := range all {
+				if taskOnly(p) && !containsStr(ids, p.ID()) {
+					ids = append(ids, p.ID())
+				}
+			}
+		}
+		for _, id := range ids {
 			for _, p := range all {
 				if p.ID() == id && !strings.HasPrefix(id, "builtin:") {
 					if s, ok := p.(interface{ LocalOnly() bool }); ok && s.LocalOnly() && !x.m.Local {
@@ -161,6 +176,9 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 					if s, ok := p.(interface{ ModelOnly() bool }); ok && s.ModelOnly() && !containsStr(x.m.Tools.Servers, id) {
 						slog.Warn("model-only tool server refused: the model does not list it", "server", id, "model", x.m.ID)
 						continue // confidential tools stay inside the assistants built for them
+					}
+					if taskOnly(p) && !x.cowork() {
+						continue
 					}
 					order = append(order, p)
 				}
