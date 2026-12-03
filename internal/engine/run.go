@@ -43,6 +43,8 @@ type exec struct {
 	ck          *checkpoint // where a resumed run goes on from; nil starts the conversation from the beginning
 	missing     []string    // requested tool servers that did not join (assembleTools)
 	withheld    []string    // read-only runs: functions left out because their server does not declare them read-only
+	// withheldFrom is withheld as provider/function.
+	withheldFrom []string
 
 	turns       []turn
 	fileIDs     []string // readable files attached anywhere in the conversation

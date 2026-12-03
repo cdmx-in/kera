@@ -6,6 +6,9 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/cdmx-in/kera/internal/api"
 	"github.com/cdmx-in/kera/internal/app"
@@ -21,25 +24,122 @@ type Service struct {
 	run *Runner
 }
 
-// Mount registers the admin-only routes and starts the runner. Runs left queued or running by a
+var (
+	regMu sync.Mutex
+	reg   = map[*app.App]*Service{}
+)
+
+// For returns the service Mount built for a (Admin > Improvement starts runs on its own).
+func For(a *app.App) *Service {
+	regMu.Lock()
+	defer regMu.Unlock()
+	return reg[a]
+}
+
+// New builds the service and starts its runner, which works until ctx ends. Runs left queued or running by a
 // restart are marked failed (the engine's runs live in memory, so they cannot be resumed).
-func Mount(a *app.App) error {
-	st := &Store{db: a.DB}
-	if err := st.failUnfinished(context.Background()); err != nil {
-		return err
+func New(ctx context.Context, db *pgxpool.Pool, models func() (Models, error)) (*Service, error) {
+	st := &Store{db: db}
+	if err := st.failUnfinished(ctx); err != nil {
+		return nil, err
 	}
-	s := &Service{st: st, run: newRunner(st, func() (Models, error) {
+	s := &Service{st: st, run: newRunner(st, models)}
+	go s.run.Loop(ctx)
+	return s, nil
+}
+
+// Mount registers the admin-only routes and starts the runner.
+func Mount(a *app.App) error {
+	ctx, stop := context.WithCancel(context.Background())
+	a.Server.OnShutdown(stop)
+	s, err := New(ctx, a.DB, func() (Models, error) {
 		if e := engine.For(a); e != nil {
 			return e, nil
 		}
 		return nil, errors.New("the chat engine is not available")
-	})}
-	ctx, stop := context.WithCancel(context.Background())
-	go s.run.Loop(ctx)
-	a.Server.OnShutdown(stop)
-
+	})
+	if err != nil {
+		return err
+	}
+	regMu.Lock()
+	reg[a] = s
+	regMu.Unlock()
 	s.routes(a.Server, func(f http.HandlerFunc) http.Handler { return a.Auth.Admin(f) })
 	return nil
+}
+
+// RunSpec is a run to start. The set is taken as stored: Cases of one Split ("" = all of them).
+type RunSpec struct {
+	SetID, ModelID, JudgeModel string
+	Repeats                    int // 0 = 1
+	Split                      string
+	VersionID, RoundID         string // the improver's runs
+}
+
+// StartRun creates a run as u and queues it.
+func (s *Service) StartRun(ctx context.Context, u *auth.User, in RunSpec) (string, error) {
+	set, err := s.st.getSet(ctx, in.SetID)
+	if err != nil {
+		return "", err
+	}
+	in.Repeats = max(in.Repeats, 1)
+	n := len(casesOf(set.Cases, in.Split))
+	if n == 0 {
+		return "", api.Errf(http.StatusBadRequest, "no_cases", "the set has no "+in.Split+" questions")
+	}
+	if err := needsFacts(casesOf(set.Cases, in.Split)); err != nil {
+		return "", err
+	}
+	id, err := s.st.createRun(ctx, s.st.db, u.ID, set.ID, in.ModelID, in.Repeats, in.JudgeModel, "live", n*in.Repeats, "queued", nil)
+	if err != nil {
+		return "", err
+	}
+	if in.Split != "" || in.VersionID != "" {
+		if _, err := s.st.db.Exec(ctx, `UPDATE eval_run SET split = $2, version_id = NULLIF($3, ''), round_id = NULLIF($4, '') WHERE id = $1`,
+			id, in.Split, in.VersionID, in.RoundID); err != nil {
+			return "", err
+		}
+	}
+	if err := s.run.Enqueue(id, u); err != nil {
+		_, _ = s.st.db.Exec(ctx, `DELETE FROM eval_run WHERE id = $1`, id)
+		return "", err
+	}
+	return id, nil
+}
+
+// Run returns one run, Set one set with its cases, Rows a run's answers joined with their questions.
+func (s *Service) Run(ctx context.Context, id string) (RunRow, error) { return s.st.getRun(ctx, id) }
+func (s *Service) Set(ctx context.Context, id string) (SetRow, error) { return s.st.getSet(ctx, id) }
+func (s *Service) Rows(ctx context.Context, id string) ([]Row, error) { return s.st.loadRows(ctx, id) }
+
+// Cancel stops a queued or running run.
+func (s *Service) Cancel(ctx context.Context, id string) error { return s.run.Cancel(ctx, id) }
+
+// Tokens is what a run's answers and grades cost so far. A call that reported no usage counts a quarter of its text's
+// length. ponytail: that estimate leaves out retrieved context that is not a tool result, and Kera's own side calls
+// (query writing, compaction) are not counted; the provider's bill is the real figure.
+func (s *Service) Tokens(ctx context.Context, id string) (int64, error) {
+	rows, err := s.st.loadRows(ctx, id)
+	if err != nil {
+		return 0, err
+	}
+	var total int64
+	for _, r := range rows {
+		answer := r.Usage.total()
+		if answer == 0 {
+			chars := len(r.Q) + len(r.Answer)
+			for _, t := range r.Tools {
+				chars += len(t.Result)
+			}
+			answer = chars / 4
+		}
+		judge := r.Usage.JudgeTokens
+		if judge == 0 && (r.JudgeScore != nil || r.JudgeNote != "") {
+			judge = (len(r.Q) + len(r.Ref) + len(r.Answer)) / 4
+		}
+		total += int64(answer + judge)
+	}
+	return total, nil
 }
 
 // routes registers the handlers; admin wraps each in the access check.
@@ -192,13 +292,8 @@ func (s *Service) createRun(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, r, err)
 		return
 	}
-	id, err := s.st.createRun(ctx, s.st.db, u.ID, set.ID, in.ModelID, in.Repeats, judge, "live", len(set.Cases)*in.Repeats, "queued", nil)
+	id, err := s.StartRun(ctx, u, RunSpec{SetID: set.ID, ModelID: in.ModelID, Repeats: in.Repeats, JudgeModel: judge})
 	if err != nil {
-		api.Fail(w, r, err)
-		return
-	}
-	if err := s.run.Enqueue(id, u); err != nil {
-		_ = s.st.deleteRun(ctx, id)
 		api.Fail(w, r, err)
 		return
 	}

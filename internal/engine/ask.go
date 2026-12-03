@@ -73,6 +73,28 @@ func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string) (A
 	return res, nil
 }
 
+// WithheldInTest lists, as provider/function, the tools a run of Ask would leave out because they may change things.
+// ponytail: inlet hooks are not run, so a tool a hook would switch off is still listed (the caller refuses too much,
+// never too little).
+func (e *Engine) WithheldInTest(ctx context.Context, u *auth.User, model string) ([]string, error) {
+	m, err := e.Models.Resolve(ctx, u, model)
+	if err != nil {
+		return nil, err
+	}
+	if m.Kind != "" {
+		return nil, models.ErrNotChat
+	}
+	m.UserHeaders = m.Connection.UserHeaders(u)
+	x := &exec{u: u, m: m, req: &Request{Model: model, Params: map[string]any{}, NoWrites: true}, disabledNames: map[string]bool{}}
+	ctx = auth.WithUser(ctx, u)
+	x.profile = e.profile(ctx, u)
+	x.features = e.features(ctx, x)
+	if _, _, err := e.assembleTools(ctx, x); err != nil {
+		return nil, err
+	}
+	return x.withheldFrom, nil
+}
+
 // dropRunFiles removes what a run without a chat stored (long tool results, code outputs, files a tool returned):
 // nothing can open them again, and an Ask run leaves nothing behind. Every such writer notes the message id.
 func (e *Engine) dropRunFiles(ctx context.Context, userID, messageID string) {
@@ -94,23 +116,28 @@ func (e *Engine) dropRunFiles(ctx context.Context, userID, messageID string) {
 }
 
 // Complete asks model one question with an optional system prompt and no
-// tools, knowledge or memory (the judge of an eval run).
-func (e *Engine) Complete(ctx context.Context, u *auth.User, model, system, user string) (string, error) {
+// tools, knowledge or memory (the judge of an eval run, the improver), and
+// returns the tokens it used. A context without a deadline gets 3 minutes.
+func (e *Engine) Complete(ctx context.Context, u *auth.User, model, system, user string) (string, Usage, error) {
 	m, err := e.Models.Resolve(ctx, u, model)
 	if err != nil {
-		return "", err
+		return "", Usage{}, err
 	}
 	if m.Kind != "" {
-		return "", models.ErrNotChat
+		return "", Usage{}, models.ErrNotChat
 	}
 	m.UserHeaders = m.Connection.UserHeaders(u)
-	cctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
-	defer cancel()
-	text, _, err := e.complete(cctx, m, system, user)
-	if err != nil && errors.Is(context.Cause(ctx), context.Canceled) {
-		return "", context.Canceled
+	cctx, cancel := ctx, context.CancelFunc(func() {})
+	if _, ok := ctx.Deadline(); !ok {
+		cctx, cancel = context.WithTimeout(ctx, 3*time.Minute)
 	}
-	return text, err
+	defer cancel()
+	text, pu, err := e.complete(cctx, m, system, user)
+	used := Usage{PromptTokens: pu.PromptTokens, CompletionTokens: pu.CompletionTokens}
+	if err != nil && errors.Is(context.Cause(ctx), context.Canceled) {
+		return "", used, context.Canceled
+	}
+	return text, used, err
 }
 
 // TaskModelID is the model background tasks use for chats of model (the default judge of its eval runs): the local

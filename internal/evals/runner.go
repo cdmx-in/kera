@@ -24,7 +24,7 @@ const (
 // Models is what a run needs from the chat engine.
 type Models interface {
 	Ask(ctx context.Context, u *auth.User, model, prompt string) (engine.AskResult, error)
-	Complete(ctx context.Context, u *auth.User, model, system, user string) (string, error)
+	Complete(ctx context.Context, u *auth.User, model, system, user string) (string, engine.Usage, error)
 	TaskModelID(ctx context.Context, u *auth.User, model string) (string, error)
 }
 
@@ -131,17 +131,22 @@ func (r *Runner) execute(parent context.Context, id string) {
 	r.mu.Lock()
 	r.cancels[id] = cancel
 	r.mu.Unlock()
-	if _, err := r.st.db.Exec(ctx, `UPDATE eval_run SET status = 'running', started_at = now() WHERE id = $1`, id); err != nil {
+	// only from queued: it may have been cancelled since it was read
+	tag, err := r.st.db.Exec(ctx, `UPDATE eval_run SET status = 'running', started_at = now() WHERE id = $1 AND status = 'queued'`, id)
+	if err != nil {
 		slog.Warn("evals: mark running", "run", id, "err", err)
+	} else if tag.RowsAffected() == 0 {
+		return
 	}
 
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, concurrency)
 	var mu sync.Mutex
 	jobs, failures, firstErr := 0, 0, ""
+	cases := casesOf(set.Cases, run.Split)
 loop:
 	for rep := 0; rep < run.Repeats; rep++ {
-		for _, c := range set.Cases {
+		for _, c := range cases {
 			select {
 			case sem <- struct{}{}:
 			case <-runCtx.Done():
@@ -196,6 +201,20 @@ func coalesce(a, b string) string {
 	return b
 }
 
+// casesOf is the questions of one split; "" is all of them.
+func casesOf(all []Case, split string) []Case {
+	if split == "" {
+		return all
+	}
+	var out []Case
+	for _, c := range all {
+		if c.Split == split {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // answer asks the model one question, scores the answer and has it judged.
 func (r *Runner) answer(ctx context.Context, m Models, u *auth.User, run RunRow, c Case, rep int) Row {
 	row := Row{CaseID: c.ID, Rep: rep, System: "kb", Answerable: c.Answerable}
@@ -231,7 +250,8 @@ func (r *Runner) answer(ctx context.Context, m Models, u *auth.User, run RunRow,
 		row.Evidence = &ev
 	}
 	if run.JudgeModel != "" && ctx.Err() == nil && err == nil {
-		out, jerr := m.Complete(ctx, u, run.JudgeModel, "", judgePrompt(c.Q, c.Ref, res.Text, c.Answerable))
+		out, used, jerr := m.Complete(ctx, u, run.JudgeModel, "", judgePrompt(c.Q, c.Ref, res.Text, c.Answerable))
+		row.Usage.JudgeTokens = used.PromptTokens + used.CompletionTokens
 		if jerr != nil {
 			row.JudgeNote = "judge failed: " + clip(jerr.Error(), 120)
 		} else {

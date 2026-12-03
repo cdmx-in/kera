@@ -15,6 +15,7 @@ type Usage struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
+	JudgeTokens      int `json:"judge_tokens,omitempty"` // what grading the answer cost, not part of total_tokens
 }
 
 func (u Usage) total() int {

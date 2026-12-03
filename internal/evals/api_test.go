@@ -54,14 +54,14 @@ func (f *fakeModels) Ask(ctx context.Context, _ *auth.User, model, prompt string
 	return res, nil
 }
 
-func (f *fakeModels) Complete(_ context.Context, _ *auth.User, model, system, user string) (string, error) {
+func (f *fakeModels) Complete(_ context.Context, _ *auth.User, model, system, user string) (string, engine.Usage, error) {
 	f.mu.Lock()
 	f.judged = append(f.judged, model+"|"+system+"|"+user)
 	f.mu.Unlock()
 	if strings.Contains(user, "I made something up") {
-		return `{"score": 0, "invented": true, "note": "wrong"}`, nil
+		return `{"score": 0, "invented": true, "note": "wrong"}`, engine.Usage{PromptTokens: 3, CompletionTokens: 1}, nil
 	}
-	return `{"score": 2, "invented": false, "note": "fine"}`, nil
+	return `{"score": 2, "invented": false, "note": "fine"}`, engine.Usage{PromptTokens: 3, CompletionTokens: 1}, nil
 }
 
 func (f *fakeModels) TaskModelID(context.Context, *auth.User, string) (string, error) {
@@ -425,5 +425,53 @@ func TestRestartFailsUnfinishedRuns(t *testing.T) {
 	}
 	if r := g.waitRun(id, "failed"); !strings.Contains(r.Error, "restarted") {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// A set an improvement target measures against cannot be edited or removed, and its scoring runs cannot be deleted.
+func TestSetUsedByTargetCannotBeEdited(t *testing.T) {
+	g := newRig(t)
+	set := g.newSet()
+	ctx := context.Background()
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := g.s.st.db.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO improver_target (id, kind, ref, set_id, settings) VALUES ('t1', 'assistant', 'a', $1, '{}')`, set.ID)
+	exec(`INSERT INTO improver_version (id, target_id, origin, status) VALUES ('v1', 't1', 'live', 'measured')`)
+	exec(`INSERT INTO eval_run (id, set_id, model_id, status, split, version_id) VALUES ('r1', $1, 'a', 'done', 'test', 'v1')`, set.ID)
+	for _, c := range [][2]string{{"PUT", "/api/v1/evals/sets/" + set.ID}, {"DELETE", "/api/v1/evals/sets/" + set.ID}, {"DELETE", "/api/v1/evals/runs/r1"}} {
+		if code, b := g.do(c[0], c[1], setJSON); code != http.StatusConflict || !strings.Contains(string(b), "Improvement") {
+			t.Errorf("%s %s: %d %s", c[0], c[1], code, b)
+		}
+	}
+	// once the target is gone the set is free again
+	exec(`DELETE FROM improver_target`)
+	g.ok("PUT", "/api/v1/evals/sets/"+set.ID, setJSON, nil)
+	g.ok("DELETE", "/api/v1/evals/sets/"+set.ID, "", nil)
+}
+
+// A run of one split asks only its questions, and reports what the answers and the grades cost.
+func TestRunOfOneSplit(t *testing.T) {
+	g := newRig(t)
+	set := g.newSet()
+	ctx := context.Background()
+	id, err := g.s.StartRun(ctx, g.u, RunSpec{SetID: set.ID, ModelID: "m1", JudgeModel: "j", Split: "dev"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := g.waitRun(id, "done")
+	if run.Total != 2 || run.Done != 2 || run.Split != "dev" {
+		t.Fatalf("%+v", run)
+	}
+	for _, q := range g.fm.asked {
+		if strings.Contains(q, "beta") {
+			t.Fatalf("a held-out question was asked: %v", g.fm.asked)
+		}
+	}
+	if n, err := g.s.Tokens(ctx, id); err != nil || n != 2*(15+4) {
+		t.Fatalf("tokens %d %v", n, err)
 	}
 }

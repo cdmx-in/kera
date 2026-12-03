@@ -188,7 +188,7 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 	table := map[string]toolEntry{}
 	var names []string
 	listed := map[string]bool{} // requested servers that offered at least one function
-	x.withheld = nil
+	x.withheld, x.withheldFrom = nil, nil
 	add := func(p tools.Provider) {
 		specs, err := p.Tools(ctx, x.u)
 		if err != nil {
@@ -206,6 +206,7 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 			}
 			if (x.req.ReadOnly || x.req.NoWrites) && !s.ReadOnly && !testSets[p.ID()] {
 				x.withheld = append(x.withheld, s.Name)
+				x.withheldFrom = append(x.withheldFrom, p.ID()+"/"+s.Name)
 				continue
 			}
 			if _, dup := table[s.Name]; !dup {

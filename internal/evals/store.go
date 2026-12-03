@@ -52,6 +52,8 @@ type RunRow struct {
 	Meta       json.RawMessage `json:"meta"`
 	Summary    json.RawMessage `json:"summary"`
 	CreatedBy  string          `json:"created_by"`
+	Split      string          `json:"split"`      // dev or test when only that part of the set was asked
+	VersionID  string          `json:"version_id"` // set on the improver's runs
 	CreatedAt  int64           `json:"created_at"`
 	StartedAt  *int64          `json:"started_at"`
 	FinishedAt *int64          `json:"finished_at"`
@@ -78,7 +80,24 @@ func (s *Store) createSet(ctx context.Context, q execer, userID string, set Set)
 	return id, err
 }
 
+// inUse is true when an improvement target, or an open round, measures against the set: editing it would move
+// questions between the part the improver sees and the part it does not, or change scores without saying so.
+func (s *Store) inUse(ctx context.Context, setID string) (bool, error) {
+	var used bool
+	err := s.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM improver_target WHERE set_id = $1) OR EXISTS (SELECT 1 FROM improver_round
+		WHERE settings->>'set_id' = $1 AND status NOT IN ('done', 'stopped', 'failed'))`, setID).Scan(&used)
+	return used, err
+}
+
+var errSetInUse = conflict("Admin > Improvement measures against this set; make a new set and switch the target to it")
+
 func (s *Store) updateSet(ctx context.Context, id string, set Set) error {
+	if used, err := s.inUse(ctx, id); err != nil || used {
+		if used {
+			return errSetInUse
+		}
+		return err
+	}
 	cases, _ := json.Marshal(set.Cases)
 	tag, err := s.db.Exec(ctx, `UPDATE eval_set SET name = $2, description = $3, system = $4, cases = $5, updated_at = now() WHERE id = $1`,
 		id, set.Name, set.Description, set.System, cases)
@@ -94,6 +113,12 @@ func (s *Store) updateSet(ctx context.Context, id string, set Set) error {
 }
 
 func (s *Store) deleteSet(ctx context.Context, id string) error {
+	if used, err := s.inUse(ctx, id); err != nil || used {
+		if used {
+			return errSetInUse
+		}
+		return err
+	}
 	tag, err := s.db.Exec(ctx, `DELETE FROM eval_set WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM eval_run WHERE set_id = $1)`, id)
 	if err != nil {
 		return err
@@ -153,12 +178,12 @@ func (s *Store) listSets(ctx context.Context) ([]SetRow, error) {
 }
 
 const runCols = `r.id, r.set_id, s.name, r.model_id, r.repeats, r.judge_model, r.source, r.status, r.done, r.total, r.error, r.meta, r.summary,
-	COALESCE(r.created_by, ''), extract(epoch FROM r.created_at)::bigint, extract(epoch FROM r.started_at)::bigint, extract(epoch FROM r.finished_at)::bigint`
+	COALESCE(r.created_by, ''), r.split, COALESCE(r.version_id, ''), extract(epoch FROM r.created_at)::bigint, extract(epoch FROM r.started_at)::bigint, extract(epoch FROM r.finished_at)::bigint`
 
 func scanRun(row pgx.Row) (RunRow, error) {
 	var r RunRow
 	err := row.Scan(&r.ID, &r.SetID, &r.SetName, &r.ModelID, &r.Repeats, &r.JudgeModel, &r.Source, &r.Status, &r.Done, &r.Total, &r.Error,
-		&r.Meta, &r.Summary, &r.CreatedBy, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
+		&r.Meta, &r.Summary, &r.CreatedBy, &r.Split, &r.VersionID, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
 	return r, err
 }
 
@@ -193,12 +218,15 @@ func (s *Store) createRun(ctx context.Context, q execer, userID, setID, model st
 }
 
 func (s *Store) deleteRun(ctx context.Context, id string) error {
-	tag, err := s.db.Exec(ctx, `DELETE FROM eval_run WHERE id = $1 AND status NOT IN ('queued', 'running')`, id)
+	tag, err := s.db.Exec(ctx, `DELETE FROM eval_run WHERE id = $1 AND status NOT IN ('queued', 'running') AND version_id IS NULL`, id)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		if r, err := s.getRun(ctx, id); err == nil && (r.Status == "queued" || r.Status == "running") {
+		if r, err := s.getRun(ctx, id); err == nil {
+			if r.VersionID != "" {
+				return conflict("this run is a score in Admin > Improvement; it goes when its target is removed")
+			}
 			return conflict("cancel the run before deleting it")
 		}
 		return notFound("run")

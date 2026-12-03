@@ -77,8 +77,8 @@ func TestAskOffersNoToolThatMayWrite(t *testing.T) {
 
 func TestCompleteAndTaskModel(t *testing.T) {
 	h := newHarness(t)
-	out, err := h.e.Complete(context.Background(), h.u, "m1", "", "hi")
-	if err != nil || out != "hello world" {
+	out, used, err := h.e.Complete(context.Background(), h.u, "m1", "", "hi")
+	if err != nil || out != "hello world" || used.PromptTokens != 10 || used.CompletionTokens != 2 {
 		t.Fatalf("got %q, %v", out, err)
 	}
 	task := func() string {
