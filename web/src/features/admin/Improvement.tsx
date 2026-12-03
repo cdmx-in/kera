@@ -177,6 +177,9 @@ function TargetDetail({ id }: { id: string }) {
         {cowork && 'These instructions are part of every Cowork task of every user: a version that is kept changes all of them. '}
         {t.managed && `${cowork ? 'The prompt' : 'This assistant'} is managed by the config file, so Kera never writes it.`}
       </p>
+      <p className="text-sm text-muted" data-testid="data-warning">
+        The questions are asked as your account: answers can use your knowledge access, connected apps and earlier chats. The judge model receives every answer, and the improver model the instructions and the dev answers. If those models are hosted, that text leaves your servers.
+      </p>
       {t.problem && <p role="alert" className="rounded-lg bg-surface-2 p-3 text-sm">{t.problem}</p>}
       {open && <OpenRound round={open} />}
       {waiting && (

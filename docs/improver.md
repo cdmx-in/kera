@@ -44,6 +44,21 @@ reference answer is refused, and earlier reasons or recipes that do are left out
 not paraphrase and not one or two short words: say what is wrong in your own words. If you switch the target to another
 set, a question that was a dev question before may now be held-out while the instructions already reflect it.
 
+## Whose account, and what the models receive
+
+A round's questions are asked **as an admin's account**: the one who starts it, and after a decision the one who made it.
+Answers can use what that account can: its knowledge access, its connected apps (for the Cowork prompt also the task-only
+tool servers) and, through the chat search tool, **its earlier chats**, also chats it had with local models.
+
+- The **judge** receives every question, reference answer and answer, the held-out ones too.
+- The **improver** receives the current instructions, and the dev questions with their reference answers, answers, judge
+  notes and error messages.
+
+Answers can quote what the tools returned, so with a hosted judge or improver that text leaves your servers. Pick local
+ones, or run rounds from an account whose chats and connections hold nothing private. The answers and tool results are
+also stored with the runs, which every admin can read in Evals. Scores are reused by later rounds whoever runs them: if
+two admins' accounts see different things, their scores do not compare (remove the target and add it again).
+
 ## Kept versions
 
 A kept version is written to the assistant (audit event `model.update`, under the admin whose round it is). If someone
@@ -102,7 +117,8 @@ shorter context cuts it off without an error: set `num_ctx` (Ollama) high enough
 ## Local models
 
 A local model's answers can quote data that must not leave. So a local assistant can only use local models here (allowed,
-judge, improver), and once any allowed model is local, the judge and the improver must be local too.
+judge, improver), and once any allowed model, or the model of the current version, is local, the judge and the improver
+must be local too.
 
 ## API
 

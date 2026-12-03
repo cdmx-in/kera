@@ -52,6 +52,7 @@ export const RELEASES: Release[] = [
           'A small set of questions only shows large differences.',
           'What a config file manages is not changed: the page shows what to copy into the file.',
           'Scheduled tasks and pipelines cannot be improved here.',
+          'Questions are asked as your account. What the answers quote from your connected apps or earlier chats goes to the judge and improver models.',
         ],
       },
     ],
