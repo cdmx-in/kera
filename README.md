@@ -84,7 +84,7 @@ Run the tests with `make test`. The database tests use the `testdb` container.
 <a id="why-kera"></a>
 ## 💡 Why Kera
 
-- 🪶 **Small to run.** One Go binary and Postgres with pgvector, plus a small stateless service that reads documents in the Compose stack. There is no Redis, vector database, document store or queue to look after, and the binary has nine direct Go dependencies. Measured idle on a small stack: Kera about 20 MB of memory (more for a moment during a burst of sign-ins), its Postgres about 50 MB, the document service about 33 MB ([docs/deploy.md](docs/deploy.md#what-it-needs)).
+- 🪶 **Small to run.** One Go binary and Postgres with pgvector, plus two small services in the Compose stack: one reads documents, one runs pipeline scripts. There is no Redis, vector database, document store or queue to look after, and the binary has nine direct Go dependencies. Measured idle on a small stack: Kera about 20 MB of memory (more for a moment during a burst of sign-ins), its Postgres about 50 MB, the document service about 33 MB, the pipeline runner about 30 MB ([docs/deploy.md](docs/deploy.md#what-it-needs)).
 - 🏠 **Local first.** Ollama models are first-class, and any OpenAI-compatible endpoint works too, including the Responses API.
 - 👥 **Built for teams.** Email and password, Google or any OIDC sign-in, groups, per-resource access grants, personal API keys, and a directory sync from Google Workspace.
 - 🛡️ **Guardrails and spend in the base install.** Every model call passes one guard: personal-data redaction or blocking, prompt-injection and blocklist checks, optional moderation, and an audit trail that never stores the matched text. With the `litellm` profile, Admin > Spend shows one row per person.
@@ -223,7 +223,7 @@ Run times, a run in progress, a run waiting for a runner and the step that faile
   <img src="docs/images/architecture.svg" alt="Architecture: clients talk to one Kera binary with guardrails, a chat engine, tools and skills, knowledge search, an admin console and Cowork tasks. Kera uses Postgres with pgvector, model servers, tool servers and sidecars for code, desktop and document extraction." width="900">
 </p>
 
-Only Postgres is required. The sidecars (document extraction, reranking, code sandbox, Cowork desktop) are HTTP services: the Compose stack starts the document extraction one for you, and you start the others when you need them; the table in [Quick start](#quick-start) says which feature needs which.
+Only Postgres is required. The sidecars (document extraction, reranking, code sandbox, Cowork desktop) are HTTP services: the Compose stack starts the document extraction one for you, along with a [runner](docs/kera-run-pipelines.md) for pipeline scripts, and you start the others when you need them; the table in [Quick start](#quick-start) says which feature needs which.
 
 <a id="how-it-answers"></a>
 ## 🔎 How it answers
@@ -358,7 +358,7 @@ Kera is young: v1.0.0 was released on 2026-11-21. Schema migrations run on start
 
 - Sign-in is by email and password, Google or generic OIDC.
 - The web interface is in English only.
-- The default stack runs Kera, Postgres and the document extraction service. Reranking, the code interpreter's Jupyter server and the Cowork desktop are separate services (see [Quick start](#quick-start)). OCR reads English until you add languages to the extraction image.
+- The default stack runs four services: Kera, Postgres, the document extraction service and the pipeline runner. Reranking, the code interpreter's Jupyter server and the Cowork desktop are separate services (see [Quick start](#quick-start)). OCR reads English until you add languages to the extraction image.
 - Scheduled Cowork tasks are off for non-admin users until you turn on `features.cowork_schedule`.
 - The quick start expects a model server. Small CPU-only models are slow; add a GPU or point Kera at a hosted model.
 - On Ollama, a request for a JSON answer (`response_format`) runs without tools: in JSON mode Ollama stops tool calls without saying so, and the model makes up what a tool would have told it. A request whose answer needs tools (its own `tools`, a tool server, web search or code execution) is refused with `unsupported_response_format`, unless it sends `tool_choice: "none"`.
@@ -385,7 +385,7 @@ Found a gap that is not listed here? [Open an issue](https://github.com/cdmx-in/
 | `cmd/kera` | the binary: `serve`, `db`, `apply`, `export`, `user`, `pipeline`, `health`, ... |
 | `internal/` | server packages, one per feature |
 | `web/` | React + Vite app, embedded into the binary |
-| `sidecars/` | helper services: document extraction (in the Compose stack), reranking, Cowork desktop, source check |
+| `sidecars/` | helper services: document extraction and the pipeline runner (both in the Compose stack), reranking, Cowork desktop, source check |
 | `deploy/` | Docker Compose example, with opt-in Ollama and LiteLLM profiles |
 | `docs/` | documentation |
 
