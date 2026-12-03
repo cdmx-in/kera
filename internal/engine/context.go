@@ -241,7 +241,9 @@ func (e *Engine) knowledge(ctx context.Context, x *exec) error {
 	}
 	var fullIDs, searchIDs []string
 	for _, c := range cols {
-		switch coalesce(modes[c.ID], modes[c.Name]) {
+		// the model's own mode first (by name, else by id): attaching one of its collections to the chat changes nothing.
+		// Only an attached collection the model does not have falls through to "retrieve".
+		switch coalesce(modes[c.Name], modes[c.ID]) {
 		case "full":
 			fullIDs = append(fullIDs, c.ID)
 		case "retrieve":
@@ -278,7 +280,9 @@ func (e *Engine) knowledge(ctx context.Context, x *exec) error {
 		docs = append(docs, hits...)
 	}
 	rr, reranks := r.(retrieval.Reranking)
-	x.run.trace.add(retrievalStep(started, len(cols), fullDocs, docs[fullDocs:], reranks && rr.Reranks(ctx)))
+	if n := len(fullIDs) + len(searchIDs); n > 0 { // none in tools mode: no step, the model's tool calls show what it read
+		x.run.trace.add(retrievalStep(started, n, fullDocs, docs[fullDocs:], reranks && rr.Reranks(ctx)))
+	}
 	if len(docs) == 0 {
 		return nil
 	}

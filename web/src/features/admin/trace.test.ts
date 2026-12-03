@@ -45,4 +45,9 @@ describe('trace helpers', () => {
     expect(stepChips(step({ kind: 'retrieval', detail: { hits: 3, top_score: 0.91, reranked: true } })).map((c) => c.text)).toEqual(['3 passages', 'top score 0.91', 'reranked'])
     expect(stepChips(step({ error: 'provider_error', detail: { http_status: 502 } })).map((c) => c.text)).toEqual(['provider error', 'HTTP 502'])
   })
+  it('says why a tool failed and that the call repeats, and does not call fused ranks or whole documents a miss', () => {
+    expect(stepChips(step({ kind: 'tool', detail: { result_chars: 80, is_error: true, http_status: 422, same_as_round: 3 } })).map((c) => c.text)).toEqual(['80 chars back', 'error', 'same call as round 3', 'HTTP 422'])
+    expect(stepChips(step({ kind: 'retrieval', detail: { hits: 6, top_score: 0.031, reranked: false } })).map((c) => c.text)).toEqual(['6 passages', 'top rank score 0.031'])
+    expect(stepChips(step({ kind: 'retrieval', detail: { hits: 0, full_docs: 2 } })).map((c) => c.text)).toEqual(['2 whole documents'])
+  })
 })

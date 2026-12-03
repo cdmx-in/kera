@@ -99,7 +99,7 @@ const kindLabel: Record<StepKind, string> = { model: 'Model', tool: 'Tool', retr
 function statusOf(s: TraceStep): StepStatus {
   if (s.error === 'cancelled') return 'warning' // somebody stopped the run: nothing failed
   if (s.error || s.detail?.is_error === true || s.detail?.known === false) return 'failed'
-  if (s.detail?.truncated === true || (s.kind === 'retrieval' && s.detail?.hits === 0)) return 'warning'
+  if (s.detail?.truncated === true || (s.kind === 'retrieval' && s.detail?.hits === 0 && !s.detail?.full_docs)) return 'warning'
   return 'ok'
 }
 

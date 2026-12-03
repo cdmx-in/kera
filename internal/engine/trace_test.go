@@ -127,6 +127,32 @@ func TestTraceFlagsFailures(t *testing.T) {
 	}
 }
 
+// A failed tool call keeps the HTTP status its server answered with, and a call the run made before says in which round.
+func TestTraceToolStatusAndSameCall(t *testing.T) {
+	h := newHarness(t)
+	tools.Register(&textTool{id: "kb-server", name: "section", isError: true, body: func(int) string { return `HTTP 422: {"detail":"secret-detail"}` }})
+	h.ctxModel(t, func(n int, _ ctxReq, s *sse) {
+		if n < 3 {
+			s.call(fmt.Sprintf("c%d", n), "section", []string{`{"i":1}`, `{"i":1}`, `{"i":2}`}[n])
+			return
+		}
+		s.text("ok")
+	})
+	run := h.startCtx(t, &Request{ToolIDs: []string{"server:kb-server"}, Temporary: true})
+	var got []string
+	for _, s := range h.stepsOf(t, run.ID) {
+		if s.Kind == "tool" {
+			got = append(got, fmt.Sprint(s.Detail["http_status"], " ", s.Detail["same_as_round"]))
+		}
+		if strings.Contains(fmt.Sprint(s.Detail), "secret-detail") {
+			t.Fatalf("the server's message is in the trace: %v", s.Detail)
+		}
+	}
+	if want := "422 <nil>, 422 1, 422 <nil>"; strings.Join(got, ", ") != want {
+		t.Fatalf("tool steps %q, want %q", strings.Join(got, ", "), want)
+	}
+}
+
 // Knowledge retrieval and compaction get their own steps.
 func TestTraceRetrievalAndCompaction(t *testing.T) {
 	h := newHarness(t)

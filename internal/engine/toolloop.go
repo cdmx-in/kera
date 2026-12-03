@@ -995,10 +995,18 @@ func (e *Engine) runTool(ctx context.Context, x *exec, table map[string]toolEntr
 	} else {
 		x.evidence.add(Evidence{Name: c.Name, Text: shown})
 	}
-	x.run.trace.add(traceStep{Kind: stepTool, Name: c.Name, Round: round, Started: started, Duration: time.Since(started),
-		Detail: map[string]any{"server": entry.server, "args_chars": len(c.Arguments), "result_chars": utf8.RuneCountInString(res.Content),
-			"is_error": res.IsError, "truncated": res.Truncated || capped, "files": len(res.Files), "images": len(res.Images), "known": ok,
-			"spilled": spilledOut, "repeat_refused": skip != "", "capped": capped, "cap_chars": b.callChars}})
+	detail := map[string]any{"server": entry.server, "args_chars": len(c.Arguments), "result_chars": utf8.RuneCountInString(res.Content),
+		"is_error": res.IsError, "truncated": res.Truncated || capped, "files": len(res.Files), "images": len(res.Images), "known": ok,
+		"spilled": spilledOut, "repeat_refused": skip != "", "capped": capped, "cap_chars": b.callChars}
+	// the status an OpenAPI tool server answered with: the number only, never its message, which can echo the arguments
+	var status int
+	if _, err := fmt.Sscanf(res.Content, "HTTP %d:", &status); err == nil && res.IsError {
+		detail["http_status"] = status
+	}
+	if first := x.run.trace.sameCall(c.Name, string(c.Arguments), round); first > 0 {
+		detail["same_as_round"] = first
+	}
+	x.run.trace.add(traceStep{Kind: stepTool, Name: c.Name, Round: round, Started: started, Duration: time.Since(started), Detail: detail})
 	refs := e.fileRefs(ctx, res.Files)
 	x.run.files(refs)
 	var inputs []FileRef

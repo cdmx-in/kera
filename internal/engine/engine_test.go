@@ -762,8 +762,10 @@ func (fakeRetriever) Resolve(_ context.Context, _ *auth.User, refs []string) ([]
 	var out []retrieval.Collection
 	for _, r := range refs {
 		switch r {
-		case "Policies":
-			out = append(out, retrieval.Collection{ID: "k1", Name: "Policies"})
+		case "Policies", "k1":
+			if !slices.ContainsFunc(out, func(c retrieval.Collection) bool { return c.ID == "k1" }) {
+				out = append(out, retrieval.Collection{ID: "k1", Name: "Policies"})
+			}
 		case "k2":
 			out = append(out, retrieval.Collection{ID: "k2", Name: "Docs"})
 		}
@@ -886,6 +888,28 @@ func TestKnowledgeAutoMode(t *testing.T) {
 		sys := run.stateText()
 		if got := strings.Contains(sys, `<source id="1" name="hit.md" section="Guide &gt; Refunds">`); got != inject {
 			t.Errorf("%s: injected=%v, want %v: %q", model, got, inject, sys)
+		}
+	}
+	// attaching one of the assistant's own collections changes nothing: no passages, and no retrieval step for a
+	// search that never ran. Another collection is searched, and the step counts that one only.
+	for attached, searched := range map[string]int{"k1": 0, "k2": 1} {
+		run, err := h.e.Start(ctx, h.u, &Request{Model: "auto", Files: []FileAttach{{Type: "collection", ID: attached}},
+			Messages: []WireMessage{{Role: "user", Content: json.RawMessage(`"echo system"`)}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait(t, run)
+		if got := strings.Contains(run.stateText(), `name="hit.md"`); got != (searched > 0) {
+			t.Errorf("attached %s: injected=%v: %q", attached, got, run.stateText())
+		}
+		var steps []string
+		for _, s := range h.stepsOf(t, run.ID) {
+			if s.Kind == "retrieval" {
+				steps = append(steps, fmt.Sprint(s.Detail["collections"]))
+			}
+		}
+		if want := []string{"", "1"}[searched]; strings.Join(steps, " ") != want {
+			t.Errorf("attached %s: retrieval steps %v, want %q", attached, steps, want)
 		}
 	}
 	// with a working reranker, auto injects even next to tool servers

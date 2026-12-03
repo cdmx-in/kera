@@ -111,6 +111,7 @@ Read: [Context management inside a run](context-management.md)
 - Each knowledge collection of an assistant has a mode (Workspace > Models > Knowledge): relevant parts in the prompt (retrieve), the model searches with tools (tools), whole documents in the prompt (full), or automatic.
 - Automatic means retrieve when a reranker works. Without one it means tools if the run has tool servers, and otherwise retrieve.
 - Full puts whole documents in the prompt, up to a size limit.
+- A collection attached to a chat is searched in retrieve mode, unless it is one of the assistant’s own: that one keeps the assistant’s mode.
 - In tools mode nothing is added to the prompt. The model calls list_knowledge, search_knowledge_files, query_knowledge_files or view_knowledge_file when it decides to. These tools are offered in every mode when the assistant has knowledge.
 
 | Setting | Default | Where |

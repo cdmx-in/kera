@@ -82,10 +82,12 @@ export function stepChips(s: TraceStep): { text: string; tone: Tone }[] {
     if (d.truncated === true) add('result truncated', 'amber')
     if (d.is_error === true) add('error', 'red')
     if (d.known === false) add('unknown tool', 'red')
+    if (n(d.same_as_round)) add(`same call as round ${n(d.same_as_round)}`, 'amber')
   } else if (s.kind === 'retrieval') {
-    add(`${n(d.hits)} ${n(d.hits) === 1 ? 'passage' : 'passages'}`, n(d.hits) === 0 ? 'amber' : 'grey')
+    if (n(d.hits) || !n(d.full_docs)) add(`${n(d.hits)} ${n(d.hits) === 1 ? 'passage' : 'passages'}`, n(d.hits) === 0 ? 'amber' : 'grey')
     if (n(d.full_docs)) add(`${n(d.full_docs)} whole documents`)
-    if (d.top_score !== undefined) add(`top score ${n(d.top_score)}`)
+    // without a reranker the number only ranks the passages (it is small by design): it does not say how relevant they are
+    if (d.top_score !== undefined) add(`top ${d.reranked === true ? 'score' : 'rank score'} ${n(d.top_score)}`)
     if (d.reranked === true) add('reranked')
   } else {
     add(`${compact(n(d.tokens_before))} to ${compact(n(d.tokens_after))} tokens`)

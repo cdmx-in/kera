@@ -11,15 +11,15 @@ A step records:
 | Step | What is kept |
 |---|---|
 | model round | the model, duration, prompt, completion and cached prompt tokens (cached only when the server reports them: OpenAI-compatible `prompt_tokens_details.cached_tokens` and Responses `input_tokens_details.cached_tokens`; Ollama does not), the stop reason (`stop`, `tool_calls`, `length`), a `truncated` flag for `length`, messages and characters sent, tools offered and the size of their definitions, characters of text and number of tool calls the model returned |
-| tool call | the tool name and server, characters of arguments and of the result, `is_error`, `truncated` (set when a tool server cut the result at its size cap), files and images returned |
-| retrieval | collections searched, whole documents added, passages found, the top scores, whether the search was reranked |
+| tool call | the tool name and server, characters of arguments and of the result, `is_error`, `truncated` (set when a tool server cut the result at its size cap), files and images returned; for a failed call the HTTP status of the tool server when it sent one (never its message), and the round an identical call was first made in |
+| retrieval | collections searched (a run that only searches with tools has no retrieval step), whole documents added, passages found, the top scores, whether the search was reranked |
 | compaction | turns summarised, estimated tokens before and after. Context management adds steps of this kind inside a run: `clear`, `truncate`, `summarise_run`, `spill`, `overflow_suspected`, `too_large` and `overflow_retry` (see [context-management.md](context-management.md)) |
 
 Model calls that were retried, and the closing report at the tool-round cap (stop reason `round_cap`, or `repeat_stop` when a refused call kept repeating; a step cut by Stop has the error `cancelled`, which does not mark the run failed), are recorded as their own model steps; see [context-management.md](context-management.md).
 
 A failed model call stores a short code (`provider_error`, `timeout`, `cancelled`...) and the HTTP status, never the server's message.
 
-**What is never stored:** prompts, answers, tool arguments, tool results (not even a preview), search queries, or any secret. A trace holds sizes, counts, timings and flags, so it is not encrypted and is not part of `kera secrets rotate`. Background model calls (titles, tags, follow-ups, memory review, search-query rewriting) are not traced; they appear in the usage totals only.
+**What is never stored:** prompts, answers, tool arguments, tool results (not even a preview), search queries, or any secret. A trace holds sizes, counts, timings and flags, so it is not encrypted and is not part of `kera secrets rotate`. Background model calls (titles, tags, follow-ups, memory review, search-query rewriting) are not traced, and their tokens are not in the usage totals.
 
 Writing is cheap and best effort: steps are collected in memory (at most 2,000 per run) and inserted in one batch after the answer is saved. If the insert fails, a warning is logged and the chat is not affected.
 

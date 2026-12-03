@@ -218,6 +218,7 @@ type textTool struct {
 	body     func(n int) string
 	n        atomic.Int32
 	readOnly bool
+	isError  bool
 	inputs   []string
 	gauge    *gauge
 	delay    time.Duration
@@ -234,7 +235,7 @@ func (f *textTool) Execute(ctx context.Context, c tools.Call) (tools.Result, err
 	}
 	time.Sleep(f.delay)
 	n := int(f.n.Add(1))
-	return tools.Result{Content: f.body(n), Inputs: f.inputs}, nil
+	return tools.Result{Content: f.body(n), Inputs: f.inputs, IsError: f.isError}, nil
 }
 
 // gauge records how many calls ran at the same time.

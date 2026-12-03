@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -52,7 +53,25 @@ type runTrace struct {
 	on        bool
 	steps     []traceStep
 	dropped   int
-	toolChars int // size of the tool definitions offered, measured once
+	toolChars int                       // size of the tool definitions offered, measured once
+	calls     map[[sha256.Size]byte]int // the round each distinct tool call was first made in
+}
+
+// sameCall is the round (numbered from 1, as the Traces page does) in which this run first made the same tool call,
+// or 0 for a new one. Only a hash is held, in memory while the run goes: the arguments stay out of the trace.
+// ponytail: compares the raw argument text, and a run resumed after a restart starts over.
+func (t *runTrace) sameCall(name, args string, round int) int {
+	key := sha256.Sum256([]byte(name + "\x00" + args))
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if first, ok := t.calls[key]; ok {
+		return first
+	}
+	if t.calls == nil {
+		t.calls = map[[sha256.Size]byte]int{}
+	}
+	t.calls[key] = round + 1
+	return 0
 }
 
 func (t *runTrace) enable(on bool) {
