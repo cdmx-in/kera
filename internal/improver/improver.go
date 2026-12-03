@@ -74,6 +74,11 @@ func (s *Service) routes(h interface {
 		"DELETE /api/v1/improver/targets/{id}":      s.deleteTarget,
 		"POST /api/v1/improver/targets/{id}/rounds": s.startRound,
 		"POST /api/v1/improver/rounds/{id}/stop":    s.stopRound,
+
+		"POST /api/v1/improver/versions/{id}/approve":      s.approveVersion,
+		"POST /api/v1/improver/versions/{id}/reject":       s.rejectVersion,
+		"POST /api/v1/improver/rounds/{id}/recipe/approve": s.approveRecipe,
+		"POST /api/v1/improver/rounds/{id}/recipe/reject":  s.rejectRecipe,
 	} {
 		h.Handle(pattern, admin(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			status, out, err := f(r)
@@ -100,9 +105,9 @@ type TargetRow struct {
 }
 
 func (s *Service) listTargets(r *http.Request) (int, any, error) {
-	rows, err := s.db.Query(r.Context(), `SELECT t.id, t.kind, t.ref, COALESCE(NULLIF(m.name, ''), t.ref) AS name, t.set_id, e.name,
+	rows, err := s.db.Query(r.Context(), `SELECT t.id, t.kind, t.ref, COALESCE(NULLIF(m.name, ''), t.ref) AS target_name, t.set_id, e.name,
 		COALESCE((SELECT status FROM improver_round WHERE target_id = t.id ORDER BY created_at DESC LIMIT 1), '')
-		FROM improver_target t JOIN eval_set e ON e.id = t.set_id LEFT JOIN model m ON m.id = t.ref ORDER BY name, t.id`)
+		FROM improver_target t JOIN eval_set e ON e.id = t.set_id LEFT JOIN model m ON m.id = t.ref ORDER BY target_name, t.id`)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -178,6 +183,8 @@ type TargetPage struct {
 	Versions []Version `json:"versions"`
 	Rounds   []Round   `json:"rounds"`
 	Open     *Round    `json:"open_round"`
+
+	BuiltinRecipe string `json:"builtin_recipe"`
 }
 
 func (s *Service) getTarget(r *http.Request) (int, any, error) {
@@ -186,7 +193,7 @@ func (s *Service) getTarget(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	out := TargetPage{Target: t, Name: t.Ref, Rule: RuleText(t.Settings)}
+	out := TargetPage{Target: t, Name: t.Ref, Rule: RuleText(t.Settings), BuiltinRecipe: builtinRecipe}
 	set, err := s.evals.Set(ctx, t.SetID)
 	if err != nil {
 		return 0, nil, err
@@ -308,7 +315,7 @@ func (s *Service) startRound(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	if err := s.notEvaluable(ctx, u, t); err != nil {
+	if err := s.notEvaluable(ctx, u, t, engine.AskOptions{}); err != nil {
 		return 0, nil, err
 	}
 	id := ids.New()

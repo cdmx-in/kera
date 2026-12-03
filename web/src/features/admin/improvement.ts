@@ -61,6 +61,11 @@ export interface Round {
   id: string
   status: string
   settings: Settings
+  /** the recipe the round runs with, "" for the built-in one; the other three are about the one it proposes */
+  recipe: string
+  recipe_proposal: string
+  recipe_reason: string
+  recipe_note: string
   spent: number
   error: string
   created_at: number
@@ -90,7 +95,21 @@ export interface TargetPage {
   versions: Version[]
   rounds: Round[]
   open_round: Round | null
+  builtin_recipe: string
 }
+
+/** The version of a round that waits for a decision, and the one it was made from. */
+export function proposalOf(versions: Version[], roundId: string) {
+  const proposal = versions.find((v) => v.round_id === roundId && v.status === 'proposed')
+  return proposal && { proposal, from: versions.find((v) => v.id === proposal.parent_id) }
+}
+
+/** The current version when it was kept but is not what runs: a config file holds the target. */
+export const keptNotLive = (page: Pick<TargetPage, 'versions' | 'current_version_id'>) =>
+  page.versions.find((v) => v.id === page.current_version_id && v.status === 'kept' && !v.applied)
+
+/** A model or effort before and after a proposal. */
+export const fromTo = (before: string, after: string) => (before === after ? after || 'default' : `${before || 'default'} → ${after || 'default'}`)
 
 const num = (v: number | null, digits = 1) => (v == null ? '–' : v.toLocaleString('en-US', { maximumFractionDigits: digits }))
 

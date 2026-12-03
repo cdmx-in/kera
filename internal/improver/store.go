@@ -178,12 +178,14 @@ func (s *Service) round(ctx context.Context, id string) (Round, error) {
 	return rs[0], nil
 }
 
-// scores are a version's means on one split. A run counts only when it asked the questions of the target's current set
-// (as last edited), to the same model, graded by the same judge: change one and the scores start over.
+// countedRuns are the runs that count for a version ($1) on a split ($2): they asked the questions of this set ($3, as
+// last edited), to this model ($4), graded by this judge ($5). Change one and the scores start over.
+const countedRuns = `FROM eval_run r JOIN eval_set e ON e.id = r.set_id WHERE r.version_id = $1 AND r.split = $2 AND r.status = 'done'
+	AND r.set_id = $3 AND r.model_id = $4 AND r.judge_model = $5 AND r.created_at >= e.updated_at`
+
+// scores are a version's means on one split.
 func (s *Service) scores(ctx context.Context, versionID, split, setID, model, judge string) (Scores, error) {
-	rows, err := s.db.Query(ctx, `SELECT r.summary FROM eval_run r JOIN eval_set e ON e.id = r.set_id
-		WHERE r.version_id = $1 AND r.split = $2 AND r.status = 'done' AND r.set_id = $3 AND r.model_id = $4 AND r.judge_model = $5
-		AND r.created_at >= e.updated_at ORDER BY r.created_at`, versionID, split, setID, model, judge)
+	rows, err := s.db.Query(ctx, `SELECT r.summary `+countedRuns+` ORDER BY r.created_at`, versionID, split, setID, model, judge)
 	if err != nil {
 		return Scores{}, err
 	}

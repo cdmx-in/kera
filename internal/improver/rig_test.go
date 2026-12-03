@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -52,7 +53,7 @@ func (f *fake) respond(c call) (text, tool string) {
 	improve, grade, answer := f.improve, f.grade, f.answer
 	f.mu.Unlock()
 	switch {
-	case strings.Contains(c.System, "<instructions>") || strings.Contains(c.System, "<recipe>"):
+	case isImprover(c):
 		if improve != nil {
 			return improve(c.System, c.User), ""
 		}
@@ -79,6 +80,21 @@ func (f *fake) respond(c call) (text, tool string) {
 		return "RIGHT fact " + q, ""
 	}
 	return "no idea", ""
+}
+
+func isImprover(c call) bool {
+	return strings.Contains(c.System, "<instructions>") || strings.Contains(c.System, "<recipe>")
+}
+
+// improverCalls are the prompts the improver model got.
+func (f *fake) improverCalls() []call {
+	var out []call
+	for _, c := range f.sent() {
+		if isImprover(c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // sent returns the calls made so far.
@@ -325,4 +341,74 @@ func (g *rig) wait(roundID string, states ...string) Round {
 	}
 	g.t.Fatalf("round is %s (%s), want %v", r.Status, r.Error, states)
 	return r
+}
+
+// measure starts a round, waits until the current version is measured and a proposal waits, and stops it there.
+func (g *rig) measure(target string) Round {
+	g.t.Helper()
+	r := g.wait(g.start(target).ID, "awaiting_version", "failed", "stopped")
+	if r.Status != "awaiting_version" {
+		g.t.Fatalf("%+v", r)
+	}
+	g.ok("POST", "/api/v1/improver/rounds/"+r.ID+"/stop", "", nil)
+	return r
+}
+
+// currentVersion is the current version on a target's page; measured ones are those not proposed by the improver.
+func currentVersion(p TargetPage) Version {
+	for _, v := range p.Versions {
+		if v.ID == p.CurrentID {
+			return v
+		}
+	}
+	return Version{}
+}
+
+func measured(p TargetPage) []Version {
+	return slices.DeleteFunc(slices.Clone(p.Versions), func(v Version) bool { return v.Origin == "improver" })
+}
+
+// proposed is the version of a round that waits for an admin.
+func (g *rig) proposed(roundID string) Version {
+	g.t.Helper()
+	vs, err := g.s.versionsWhere(context.Background(), `round_id = $1 AND status = 'proposed'`, roundID)
+	if err != nil || len(vs) != 1 {
+		g.t.Fatalf("%v %+v", err, vs)
+	}
+	return vs[0]
+}
+
+// verdict approves the waiting proposal and returns it once judged.
+func (g *rig) verdict(roundID string) (Version, Round) {
+	g.t.Helper()
+	v := g.proposed(roundID)
+	g.ok("POST", "/api/v1/improver/versions/"+v.ID+"/approve", "", nil)
+	r := g.wait(roundID, "awaiting_recipe", "done", "failed", "stopped")
+	v, err := g.s.version(context.Background(), v.ID)
+	if err != nil {
+		g.t.Fatal(err)
+	}
+	return v, r
+}
+
+// liveRow is the stored assistant.
+func (g *rig) liveRow() string {
+	g.t.Helper()
+	var out string
+	if err := g.pool.QueryRow(context.Background(), `SELECT concat_ws('|', system_prompt, base_model_id, params::text) FROM model WHERE id = 'helper'`).Scan(&out); err != nil {
+		g.t.Fatal(err)
+	}
+	return out
+}
+
+// proposes makes the improver answer with these instructions.
+func (f *fake) proposes(reason, instructions string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.improve = func(system, _ string) string {
+		if strings.Contains(system, "<recipe>") {
+			return "<reason>r</reason><recipe>Be brief.</recipe>"
+		}
+		return "<reason>" + reason + "</reason><instructions>" + instructions + "</instructions>"
+	}
 }

@@ -74,6 +74,7 @@ type RunSpec struct {
 	Repeats                    int // 0 = 1
 	Split                      string
 	VersionID, RoundID         string // the improver's runs
+	Ask                        engine.AskOptions
 }
 
 // StartRun creates a run as u and queues it.
@@ -100,7 +101,7 @@ func (s *Service) StartRun(ctx context.Context, u *auth.User, in RunSpec) (strin
 			return "", err
 		}
 	}
-	if err := s.run.Enqueue(id, u); err != nil {
+	if err := s.run.Enqueue(id, u, in.Ask); err != nil {
 		_, _ = s.st.db.Exec(ctx, `DELETE FROM eval_run WHERE id = $1`, id)
 		return "", err
 	}

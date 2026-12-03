@@ -1,15 +1,15 @@
 # Improvement
 
-Admin > Improvement measures an assistant on your own questions and judges a changed version by a fixed rule on questions
-the change was not made from. It is admin-only.
+Admin > Improvement measures an assistant on your own questions, has a model propose a better version, and keeps that
+version only if a fixed rule says it is better on questions the proposal was not made from. It is admin-only.
 
 ## What you need
 
 - An **assistant**: a model with a base model. Its instructions, base model and reasoning effort are its version.
 - An **eval set** ([evals.md](evals.md)) whose questions carry `"split": "dev"` or `"split": "test"` and required facts. The
   `test` questions are the held-out ones: they decide, and nothing about them but scores is used to change anything.
-- A judge. Nothing needs setting up: the task model is used (Settings > Tasks), else the assistant's own base model, so an
-  install with one local model works.
+- A judge and an improver model. Nothing needs setting up: the task model is used (Settings > Tasks), else the assistant's
+  own base model, so an install with one local model works.
 
 ## A round
 
@@ -21,9 +21,36 @@ target and add it again. The runs show in Evals and cannot be deleted there.
 If a person changed the assistant since the last round, the round takes the change as a new version, measures it, and says
 what the rule thinks of it. That is advice: nothing a person did is reverted.
 
-One round is open at a time for the whole install. It stops when it reaches its **spending limit** (tokens, 3,000,000 by
-default; answers and grades count), overshooting by what was already being answered. A restart of Kera fails a round that
-was working.
+Then the round goes on:
+
+1. The improver reads the instructions, the scores, the wrong and weakest **dev** answers, what happened to earlier
+   proposals, the rule and the **recipe** (how to write proposals), and proposes new instructions and, if you allow it,
+   another base model or reasoning effort. A reply that cannot be used is refused and asked again; the third ends the round.
+2. You **approve** or **reject** the proposal. You cannot edit it. A rejection needs a reason, which the improver reads.
+3. An approved version is measured the same way: dev once, held-out twice. The rule alone keeps it or rolls it back; what
+   the improver says about its own proposal changes nothing. Users keep the old version until it is kept.
+4. The improver proposes a better recipe from what the round showed. Approve it (the next rounds of this target use it),
+   reject it with a reason, or stop the round.
+
+One round is open at a time for the whole install, also while it waits for you. It stops when it reaches its **spending
+limit** (tokens, 3,000,000 by default; answers, grades and proposals count), overshooting by what was already being
+answered. A restart of Kera fails a round that was working; one that waits for you keeps waiting.
+
+## What the improver can see
+
+Of the held-out questions it gets the four scores, and the verdicts made of them. It never gets their questions, reference
+answers, answers, judge notes or tool results. A rejection reason that repeats six words in a row of a held-out question or
+reference answer is refused, and earlier reasons or recipes that do are left out of the next prompt. This catches quoting,
+not paraphrase and not one or two short words: say what is wrong in your own words. If you switch the target to another
+set, a question that was a dev question before may now be held-out while the instructions already reflect it.
+
+## Kept versions
+
+A kept version is written to the assistant (audit event `model.update`, under the admin whose round it is). If someone
+edited the assistant while the round ran, nothing is written and the version is rolled back.
+
+An assistant that a config file manages (`kera apply`) is never written. The version is marked kept, not live, and the page
+shows its instructions, base model and reasoning effort to copy into the file. Later rounds build on it.
 
 ## The rule
 
@@ -46,6 +73,11 @@ file is stored, and the prompt is the one users get. **Hook servers are called**
 An assistant with a tool that may change things (other than memory, which is left out) cannot be measured, because it
 would answer differently without it. The error names the tools.
 
+## Models with a short context
+
+The improver's prompt holds up to 25 questions with answers, often 10,000 to 20,000 tokens. A local model that serves a
+shorter context cuts it off without an error: set `num_ctx` (Ollama) high enough on the model you use as improver.
+
 ## Local models
 
 A local model's answers can quote data that must not leave. So a local assistant can only use local models here (allowed,
@@ -61,3 +93,5 @@ All routes are under `/api/v1/improver` and need an admin session or key.
 | `GET/PUT/DELETE /targets/{id}` | page data; save `{set_id, settings}`; remove |
 | `POST /targets/{id}/rounds` | start a round (409 `round_open`, `not_evaluable`) |
 | `POST /rounds/{id}/stop` | stop it |
+| `POST /versions/{id}/approve`, `.../reject` | decide on a proposal; reject takes `{reason}` (422 `quotes_held_out`) |
+| `POST /rounds/{id}/recipe/approve`, `.../reject` | decide on a proposed recipe; reject takes `{reason}` |

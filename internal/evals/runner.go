@@ -23,7 +23,7 @@ const (
 
 // Models is what a run needs from the chat engine.
 type Models interface {
-	Ask(ctx context.Context, u *auth.User, model, prompt string) (engine.AskResult, error)
+	Ask(ctx context.Context, u *auth.User, model, prompt string, o engine.AskOptions) (engine.AskResult, error)
 	Complete(ctx context.Context, u *auth.User, model, system, user string) (string, engine.Usage, error)
 	TaskModelID(ctx context.Context, u *auth.User, model string) (string, error)
 }
@@ -37,17 +37,18 @@ type Runner struct {
 	mu      sync.Mutex
 	queue   chan string
 	users   map[string]*auth.User
+	options map[string]engine.AskOptions // how an improver run asks; like users, only in memory
 	cancels map[string]context.CancelFunc
 }
 
 func newRunner(st *Store, models func() (Models, error)) *Runner {
-	return &Runner{st: st, models: models, queue: make(chan string, queueSize), users: map[string]*auth.User{}, cancels: map[string]context.CancelFunc{}}
+	return &Runner{st: st, models: models, queue: make(chan string, queueSize), users: map[string]*auth.User{}, options: map[string]engine.AskOptions{}, cancels: map[string]context.CancelFunc{}}
 }
 
 // Enqueue puts a created run (status queued) behind the others.
-func (r *Runner) Enqueue(runID string, u *auth.User) error {
+func (r *Runner) Enqueue(runID string, u *auth.User, o engine.AskOptions) error {
 	r.mu.Lock()
-	r.users[runID] = u
+	r.users[runID], r.options[runID] = u, o
 	r.mu.Unlock()
 	select {
 	case r.queue <- runID:
@@ -61,6 +62,7 @@ func (r *Runner) Enqueue(runID string, u *auth.User) error {
 func (r *Runner) forget(id string) {
 	r.mu.Lock()
 	delete(r.users, id)
+	delete(r.options, id)
 	delete(r.cancels, id)
 	r.mu.Unlock()
 }
@@ -108,7 +110,7 @@ func (r *Runner) fail(ctx context.Context, id, msg string) {
 
 func (r *Runner) execute(parent context.Context, id string) {
 	r.mu.Lock()
-	u := r.users[id]
+	u, opts := r.users[id], r.options[id]
 	r.mu.Unlock()
 	defer r.forget(id)
 	ctx := context.WithoutCancel(parent) // bookkeeping still lands while a stop is being handled
@@ -157,7 +159,7 @@ loop:
 			go func() {
 				defer wg.Done()
 				defer func() { <-sem }()
-				row := r.answer(runCtx, m, u, run, c, rep)
+				row := r.answer(runCtx, m, u, opts, run, c, rep)
 				if runCtx.Err() != nil && row.Error != "" {
 					return // stopped mid-answer: nothing worth keeping
 				}
@@ -216,12 +218,12 @@ func casesOf(all []Case, split string) []Case {
 }
 
 // answer asks the model one question, scores the answer and has it judged.
-func (r *Runner) answer(ctx context.Context, m Models, u *auth.User, run RunRow, c Case, rep int) Row {
+func (r *Runner) answer(ctx context.Context, m Models, u *auth.User, opts engine.AskOptions, run RunRow, c Case, rep int) Row {
 	row := Row{CaseID: c.ID, Rep: rep, System: "kb", Answerable: c.Answerable}
 	facts, _ := compileFacts(c.Facts) // validated when the set was saved
 	start := time.Now()
 	qctx, cancel := context.WithTimeout(ctx, answerLimit)
-	res, err := m.Ask(qctx, u, run.ModelID, c.Q)
+	res, err := m.Ask(qctx, u, run.ModelID, c.Q, opts)
 	cancel()
 	secs := time.Since(start).Seconds()
 	row.Seconds = &secs

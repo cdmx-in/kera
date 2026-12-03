@@ -1,6 +1,7 @@
 package improver
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 type provider struct {
 	readOnly bool
 	ran      *sync.Map // set when the tool ran
+	result   string
 }
 
 func (provider) ID() string { return "app-server" }
@@ -30,7 +32,7 @@ func (p provider) Execute(context.Context, tools.Call) (tools.Result, error) {
 	if p.ran != nil {
 		p.ran.Store("ran", true)
 	}
-	return tools.Result{Content: strings.Repeat("a long tool result\n", 200)}, nil
+	return tools.Result{Content: cmp.Or(p.result, strings.Repeat("a long tool result\n", 200))}, nil
 }
 
 func (g *rig) withApp(p provider) {
@@ -46,27 +48,32 @@ func (noTools) Tools(context.Context, *auth.User) ([]tools.Spec, error) { return
 func TestRoundMeasuresCurrentVersion(t *testing.T) {
 	g := newRig(t)
 	id := g.target("helper", nil)
-	r := g.wait(g.start(id).ID, "done", "failed")
-	if r.Status != "done" || r.Spent == 0 || r.Settings.JudgeModel != "judge" || r.Settings.SetID != "set1" || r.FinishedAt == nil {
+	r := g.measure(id)
+	if r.Spent == 0 || r.Settings.JudgeModel != "judge" || r.Settings.SetID != "set1" {
 		t.Fatalf("%+v", r)
 	}
+	_, body := g.do("GET", "/api/v1/improver/targets", "")
+	if !strings.Contains(string(body), `"name":"Helper"`) || !strings.Contains(string(body), `"round_status":"stopped"`) {
+		t.Fatalf("%s", body)
+	}
 	page := g.page(id)
-	if len(page.Versions) != 1 || page.Open != nil || page.Set.Dev != 4 || page.Set.Test != 4 || !strings.Contains(page.Rule, "held-out") {
+	if len(measured(page)) != 1 || page.Open != nil || page.Set.Dev != 4 || page.Set.Test != 4 || !strings.Contains(page.Rule, "held-out") {
 		t.Fatalf("%+v", page)
 	}
-	v := page.Versions[0]
+	v := currentVersion(page)
 	// one dev run and two held-out ones; only q-*-1 is answered right
 	if v.Dev.Runs != 1 || v.Test.Runs != 2 || *v.Test.Judge != 25 || *v.Test.Facts != 25 || !v.Applied || v.Origin != "live" || v.Verdict != nil {
 		t.Fatalf("%+v judge %v", v, v.Test.Judge)
 	}
-	// the scores are kept: the next round asks nothing
+	// the scores are kept: the next round asks the improver only
 	before := len(g.fake.sent())
-	if r = g.wait(g.start(id).ID, "done", "failed"); r.Status != "done" || r.Spent != 0 || len(g.fake.sent()) != before {
-		t.Fatalf("%+v, %d new calls", r, len(g.fake.sent())-before)
+	g.measure(id)
+	if n := len(g.fake.sent()) - before; n != 1 || g.count(`SELECT count(*) FROM eval_run`) != 3 {
+		t.Fatalf("%d new calls", n)
 	}
 	// another judge starts them over
 	g.settings(id, func(st *Settings) { st.JudgeModel = "other" })
-	if v = g.page(id).Versions[0]; v.Test.Runs != 0 {
+	if v = currentVersion(g.page(id)); v.Test.Runs != 0 {
 		t.Fatalf("scores of another judge: %+v", v.Test)
 	}
 }
@@ -74,7 +81,7 @@ func TestRoundMeasuresCurrentVersion(t *testing.T) {
 func TestScoresAverageWholeSetRuns(t *testing.T) {
 	g := newRig(t)
 	id := g.target("helper", nil)
-	g.wait(g.start(id).ID, "done")
+	g.measure(id)
 	v := g.page(id).CurrentID
 	score := func() Scores {
 		s, err := g.s.scores(context.Background(), v, "test", "set1", "helper", "judge")
@@ -105,19 +112,19 @@ func TestScoresAverageWholeSetRuns(t *testing.T) {
 func TestRoundImportsOutsideChangeAndAdvises(t *testing.T) {
 	g := newRig(t)
 	id := g.target("helper", nil)
+	g.fake.proposes("r", "Something else.")
 	g.sql(`UPDATE model SET system_prompt = 'You help. BETTER' WHERE id = 'helper'`)
 	g.reg.Invalidate()
-	g.wait(g.start(id).ID, "done") // the target was created before the change: version 0 has no scores to compare with
+	g.measure(id) // the target was created before the change: version 0 has no scores to compare with
 	page := g.page(id)
-	if len(page.Versions) != 2 || page.Versions[0].Origin != "outside" || page.CurrentID != page.Versions[0].ID || !page.Versions[0].Applied ||
-		page.Versions[1].Applied || page.Versions[0].Verdict != nil {
-		t.Fatalf("%+v", page.Versions)
+	if vs := measured(page); len(vs) != 2 || vs[0].Origin != "outside" || page.CurrentID != vs[0].ID || !vs[0].Applied || vs[1].Applied || vs[0].Verdict != nil {
+		t.Fatalf("%+v", vs)
 	}
 	// a change back, now that the better version has scores: the rule would roll it back, but nothing is reverted
 	g.sql(`UPDATE model SET system_prompt = 'You help less.' WHERE id = 'helper'`)
-	g.wait(g.start(id).ID, "done")
+	g.measure(id)
 	page = g.page(id)
-	v := page.Versions[0]
+	v := measured(page)[0]
 	if v.Verdict == nil || v.Verdict.Keep || v.Verdict.Code != codeWorse || v.Status != "measured" || page.CurrentID != v.ID {
 		t.Fatalf("%+v %+v", v, v.Verdict)
 	}
@@ -129,7 +136,6 @@ func TestRoundImportsOutsideChangeAndAdvises(t *testing.T) {
 func TestRoundUsesSettingsAtStart(t *testing.T) {
 	g := newRig(t)
 	release := make(chan struct{})
-	g.fake.block = nil
 	g.fake.grade = func(string) string {
 		<-release
 		return `{"score": 2, "invented": false, "note": "ok"}`
@@ -138,8 +144,8 @@ func TestRoundUsesSettingsAtStart(t *testing.T) {
 	round := g.start(id)
 	g.settings(id, func(st *Settings) { st.JudgeModel, st.SpendLimit = "other", 20_000 })
 	close(release)
-	r := g.wait(round.ID, "done", "failed", "stopped")
-	if r.Status != "done" || r.Settings.JudgeModel != "judge" || r.Settings.SpendLimit != 3_000_000 {
+	r := g.wait(round.ID, "awaiting_version", "failed", "stopped")
+	if r.Status != "awaiting_version" || r.Settings.JudgeModel != "judge" || r.Settings.SpendLimit != 3_000_000 {
 		t.Fatalf("%+v", r)
 	}
 	if n := g.count(`SELECT count(*) FROM eval_run WHERE judge_model = 'judge'`); n != 3 {
@@ -307,8 +313,11 @@ func TestEvaluationHasNoSideEffects(t *testing.T) {
 		return "RIGHT fact " + factRe.FindString(c.User), ""
 	}
 	before := g.count(traces)
-	r := g.wait(g.start(g.target("helper", nil)).ID, "done", "failed")
-	if r.Status != "done" {
+	round := g.wait(g.start(g.target("helper", nil)).ID, "awaiting_version", "failed")
+	if round.Status != "awaiting_version" {
+		t.Fatalf("%+v", round)
+	}
+	if _, r := g.verdict(round.ID); r.Status == "failed" { // the candidate is asked the same way
 		t.Fatalf("%+v", r)
 	}
 	if _, ok := ran.Load("ran"); !ok {
@@ -318,6 +327,9 @@ func TestEvaluationHasNoSideEffects(t *testing.T) {
 		t.Fatalf("evaluating left %d rows behind", got-before)
 	}
 	for _, c := range g.fake.sent() {
+		if isImprover(c) && len(c.Tools) > 0 {
+			t.Fatal("the improver gets no tools")
+		}
 		if strings.Contains(c.System, "test run") {
 			t.Fatalf("the answer is scored, so the prompt must read as a person's would: %q", c.System)
 		}
@@ -329,6 +341,7 @@ func TestEvaluationHasNoSideEffects(t *testing.T) {
 	}
 }
 
+// One local model is enough: it is asked, grades and proposes, with no task model set.
 func TestRoundOnFreshInstallWithOllama(t *testing.T) {
 	g := newBareRig(t)
 	g.sql(`INSERT INTO connection (id, kind, base_url) VALUES ('ollama', 'ollama', $1)`, g.url)
@@ -336,12 +349,18 @@ func TestRoundOnFreshInstallWithOllama(t *testing.T) {
 	g.sql(`INSERT INTO eval_set (id, name, cases) VALUES ('set1', 'Set one', $1)`, cases(""))
 	var out struct{ ID string }
 	g.ok("POST", "/api/v1/improver/targets", `{"kind":"assistant","ref":"helper","set_id":"set1"}`, &out)
-	r := g.wait(g.start(out.ID).ID, "done", "awaiting_version", "failed")
-	if r.Status == "failed" || r.Settings.JudgeModel != "local-base" || r.Settings.ImproverModel != "local-base" {
-		t.Fatalf("%+v", r)
+	round := g.wait(g.start(out.ID).ID, "awaiting_version", "failed")
+	if round.Status != "awaiting_version" || round.Settings.JudgeModel != "local-base" || round.Settings.ImproverModel != "local-base" {
+		t.Fatalf("%+v", round)
 	}
-	if v := g.page(out.ID).Versions; v[len(v)-1].Test.Runs != 2 {
-		t.Fatalf("%+v", v)
+	v, r := g.verdict(round.ID)
+	if r.Status != "awaiting_recipe" || v.Status != "kept" || !v.Applied {
+		t.Fatalf("%+v %+v", r, v)
+	}
+	g.ok("POST", "/api/v1/improver/rounds/"+r.ID+"/recipe/approve", "", nil)
+	g.wait(r.ID, "done")
+	if got := g.liveRow(); !strings.Contains(got, "BETTER|local-base|") {
+		t.Fatal(got)
 	}
 }
 

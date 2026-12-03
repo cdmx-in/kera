@@ -552,6 +552,45 @@ func (r *Registry) Resolve(ctx context.Context, u *auth.User, id string) (*Resol
 	return &out, nil
 }
 
+// Variant is a change to an assistant that only the caller sees: instructions, base model and reasoning effort, tried
+// before anyone else gets them. An empty Model keeps the assistant's base model, an empty Effort removes the setting.
+type Variant struct{ System, Model, Effort string }
+
+// Variant is Resolve of the assistant id with v in place of what is stored. Nothing is written: the connection, Local
+// and every rule that depends on them follow the new base model, as for a stored assistant.
+func (r *Registry) Variant(ctx context.Context, u *auth.User, id string, v Variant) (*Resolved, error) {
+	if _, err := r.Resolve(ctx, u, id); err != nil {
+		return nil, err
+	}
+	rw, err := loadRow(ctx, r.DB, id)
+	if err != nil {
+		return nil, err
+	}
+	if rw == nil || rw.BaseModelID == nil || *rw.BaseModelID == "" {
+		return nil, api.Errf(http.StatusBadRequest, "not_an_assistant", "only an assistant (a model with a base model) has versions")
+	}
+	cp := *rw
+	base := *rw.BaseModelID
+	if v.Model != "" {
+		base = v.Model
+	}
+	if base == id {
+		return nil, ErrNotFound
+	}
+	cp.BaseModelID, cp.SystemPrompt, cp.Params = &base, v.System, maps.Clone(rw.Params)
+	delete(cp.Params, "reasoning_effort")
+	if v.Effort != "" {
+		cp.Params = mergeMaps(cp.Params, map[string]any{"reasoning_effort": v.Effort})
+	}
+	parent, err := r.Resolve(ctx, u, base)
+	if err != nil {
+		return nil, err
+	}
+	out := cp.presetOf(parent)
+	out.UserHeaders = out.Connection.UserHeaders(u)
+	return out, nil
+}
+
 // visibility: admins see everything; users see models they hold a read grant
 // on, plus base models without a row when models.base_public is set.
 func (r *Registry) visibility(ctx context.Context, u *auth.User) (func(*Resolved) bool, error) {

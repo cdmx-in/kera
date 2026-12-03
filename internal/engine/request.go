@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/cdmx-in/kera/internal/api"
+	"github.com/cdmx-in/kera/internal/models"
 	"github.com/cdmx-in/kera/internal/provider"
 )
 
@@ -44,6 +45,9 @@ type Request struct {
 	// NoWrites withholds the same tools as ReadOnly and refuses questions at once, but says nothing about it in the
 	// prompt or the answer: an eval scores the answer, so it must read as a person's would. Stored chats do not use it.
 	NoWrites bool `json:"-"`
+	// Variant answers as the assistant Model would with these instructions, base model and effort (an improvement
+	// round tries a version before anyone gets it). Stored chats do not use it.
+	Variant *models.Variant `json:"-"`
 	// Origin names what started a run that no person sent: "schedule:<task>" or "test:<user>". It is stored with
 	// the run, so a resumed run keeps it, and tools read it from their context (Origin).
 	Origin string `json:"-"`

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaText, errorText, optional, questionWorth, roundTone, scoreText, verdictText, type Scores } from './improvement'
+import { deltaText, errorText, fromTo, keptNotLive, optional, proposalOf, questionWorth, roundTone, scoreText, verdictText, type Scores, type Version } from './improvement'
 
 const scores: Scores = { runs: 2, ungraded: 0, judge: 66.666, facts: 50, invented: 0, tokens: 12345.6 }
 
@@ -23,6 +23,16 @@ describe('improvement helpers', () => {
     expect(errorText('model not found')).toBe('model not found')
     expect(roundTone('awaiting_version')).toBe('amber')
     expect(roundTone('measuring')).toBe('accent')
+  })
+  it('finds the waiting proposal and what is kept but not live', () => {
+    const v = (id: string, patch: Partial<Version>) => ({ id, round_id: 'r', parent_id: '', status: 'measured', applied: true, ...patch }) as Version
+    const versions = [v('b', { parent_id: 'a', status: 'proposed', applied: false }), v('a', {})]
+    expect(proposalOf(versions, 'r')).toMatchObject({ proposal: { id: 'b' }, from: { id: 'a' } })
+    expect(proposalOf(versions, 'other')).toBeUndefined()
+    expect(keptNotLive({ versions, current_version_id: 'a' })).toBeUndefined()
+    expect(keptNotLive({ versions: [v('c', { status: 'kept', applied: false })], current_version_id: 'c' })?.id).toBe('c')
+    expect(fromTo('', '')).toBe('default')
+    expect(fromTo('low', '')).toBe('low → default')
   })
   it('says what one question is worth and reads optional numbers', () => {
     expect(questionWorth(12)).toBe('One held-out question is 8.3 points.')

@@ -75,7 +75,7 @@ type turn struct {
 // Start resolves the model, records the user turn and an assistant
 // placeholder (persisted chats), registers the run and starts it.
 func (e *Engine) Start(ctx context.Context, u *auth.User, req *Request) (*Run, error) {
-	m, err := e.Models.Resolve(ctx, u, req.Model)
+	m, err := e.resolve(ctx, u, req.Model, req.Variant)
 	if err != nil {
 		return nil, err
 	}

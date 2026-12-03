@@ -8,6 +8,7 @@ import (
 
 	"github.com/cdmx-in/kera/internal/api"
 	"github.com/cdmx-in/kera/internal/auth"
+	"github.com/cdmx-in/kera/internal/engine"
 	"github.com/cdmx-in/kera/internal/models"
 )
 
@@ -154,12 +155,12 @@ func (s *Service) resolve(ctx context.Context, u *auth.User, t Target) (Settings
 
 // notEvaluable refuses a target whose answers depend on a tool that writes: it is not offered while measuring, so the
 // numbers would say nothing about what users get. Memory is left out silently (it would change the admin's memory).
-func (s *Service) notEvaluable(ctx context.Context, u *auth.User, t Target) error {
+func (s *Service) notEvaluable(ctx context.Context, u *auth.User, t Target, o engine.AskOptions) error {
 	eng, err := s.chat()
 	if err != nil {
 		return err
 	}
-	withheld, err := eng.WithheldInTest(ctx, u, t.modelID())
+	withheld, err := eng.WithheldInTest(ctx, u, t.modelID(), o)
 	if err != nil {
 		return err
 	}

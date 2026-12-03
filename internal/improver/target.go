@@ -9,6 +9,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/cdmx-in/kera/internal/api"
+	"github.com/cdmx-in/kera/internal/engine"
+	"github.com/cdmx-in/kera/internal/models"
 )
 
 // content is what a version changes.
@@ -33,6 +35,11 @@ func (s *Service) live(ctx context.Context, kind, ref string) (c content, manage
 
 // modelID is the model a target's questions are asked to.
 func (t Target) modelID() string { return t.Ref }
+
+// ask is how a version is asked: as the assistant with its content in place of the stored one.
+func (t Target) ask(v Version) engine.AskOptions {
+	return engine.AskOptions{Variant: &models.Variant{System: v.Instructions, Model: v.Model, Effort: v.Effort}}
+}
 
 // reconcile makes the current version match what happened outside: a change a person made becomes a version of its own.
 func (s *Service) reconcile(ctx context.Context, t Target, roundID string) error {

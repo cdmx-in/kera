@@ -31,12 +31,26 @@ type AskResult struct {
 	Error   string // why the run failed or stopped; Text may still hold a partial answer
 }
 
+// AskOptions change how Ask runs a question.
+type AskOptions struct {
+	Variant *models.Variant // answer as this version of the assistant
+}
+
+// resolve is the model a run uses: as stored, or as the given version of it.
+func (e *Engine) resolve(ctx context.Context, u *auth.User, model string, v *models.Variant) (*models.Resolved, error) {
+	if v != nil {
+		return e.Models.Variant(ctx, u, model, *v)
+	}
+	return e.Models.Resolve(ctx, u, model)
+}
+
 // Ask runs one question through the same path as POST /api/chat/completions
 // without a chat (nothing is stored), as u, and waits for the answer. The
 // evals runner uses it; ctx cancels the run. Nobody watches and a question is
 // asked many times, so only tools that change nothing are offered (NoWrites).
-func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string) (AskResult, error) {
-	req := &Request{Model: model, Messages: []WireMessage{{Role: "user", Content: mustMarshal(prompt, `""`)}}, Params: map[string]any{}, NoWrites: true}
+func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string, o AskOptions) (AskResult, error) {
+	req := &Request{Model: model, Messages: []WireMessage{{Role: "user", Content: mustMarshal(prompt, `""`)}}, Params: map[string]any{}, NoWrites: true,
+		Variant: o.Variant}
 	run, err := e.Start(ctx, u, req)
 	if err != nil {
 		return AskResult{}, err
@@ -76,8 +90,8 @@ func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string) (A
 // WithheldInTest lists, as provider/function, the tools a run of Ask would leave out because they may change things.
 // ponytail: inlet hooks are not run, so a tool a hook would switch off is still listed (the caller refuses too much,
 // never too little).
-func (e *Engine) WithheldInTest(ctx context.Context, u *auth.User, model string) ([]string, error) {
-	m, err := e.Models.Resolve(ctx, u, model)
+func (e *Engine) WithheldInTest(ctx context.Context, u *auth.User, model string, o AskOptions) ([]string, error) {
+	m, err := e.resolve(ctx, u, model, o.Variant)
 	if err != nil {
 		return nil, err
 	}

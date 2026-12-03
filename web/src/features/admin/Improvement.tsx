@@ -1,5 +1,5 @@
 // Admin > Improvement: targets measured on an eval set, rounds, versions and the settings of the verdict rule.
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { Play, Square, Trash2 } from 'lucide-react'
@@ -10,9 +10,11 @@ import { cx } from '@/lib/format'
 import { Dialog, DialogHeader } from '@/ui/Dialog'
 import { enc } from './api'
 import { SETS } from './EvalRun'
+import { DiffView } from './PipelineScript'
+import { collapseDiff, diffLines } from './pipelines'
 import type { EvalSet } from './evals'
 import {
-  deltaText, errorText, lowerIsBetter, MEASURE_LABEL, MEASURES, optional, questionWorth, roundText, roundTone, scoreText, verdictText,
+  deltaText, errorText, fromTo, keptNotLive, lowerIsBetter, MEASURE_LABEL, MEASURES, optional, proposalOf, questionWorth, roundText, roundTone, scoreText, verdictText,
   type Round, type Settings, type TargetPage, type TargetRow, type Version,
 } from './improvement'
 import { ago } from './lib'
@@ -36,7 +38,7 @@ function Targets() {
   return (
     <Page title="Improvement" actions={<Btn variant="primary" onClick={() => setAdding(true)} data-testid="new-target">Add target</Btn>}>
       <p className="max-w-3xl text-sm text-muted">
-        A target is an assistant and an eval set that says what a good answer is. A round measures the assistant: its dev questions once, its held-out questions twice, graded by a judge. Create the set in{' '}
+        A target is an assistant and an eval set that says what a good answer is. A round measures the assistant (its dev questions once, its held-out questions twice, graded by a judge), asks a model for a better version, and keeps it only if the held-out scores say so. Create the set in{' '}
         <Link to="/admin/evals" className="underline">Evals</Link> with questions marked <code>dev</code> and <code>test</code>.
       </p>
       <Card title="Targets">
@@ -129,6 +131,8 @@ function TargetDetail({ id }: { id: string }) {
   const t = q.data
   if (!t) return <Page title="Improvement"><Loading q={q} /></Page>
   const open = t.open_round
+  const waiting = open?.status === 'awaiting_version' ? proposalOf(t.versions, open.id) : undefined
+  const pending = keptNotLive(t)
   return (
     <Page
       title={t.name}
@@ -152,6 +156,41 @@ function TargetDetail({ id }: { id: string }) {
       </p>
       {t.problem && <p role="alert" className="rounded-lg bg-surface-2 p-3 text-sm">{t.problem}</p>}
       {open && <OpenRound round={open} />}
+      {waiting && (
+        <Decision
+          key={waiting.proposal.id}
+          title="Proposed version"
+          hint="Approving measures it. It is only used if the rule keeps it."
+          reason={waiting.proposal.reason}
+          before={waiting.from?.instructions ?? ''}
+          after={waiting.proposal.instructions}
+          approve={() => act(`/versions/${waiting.proposal.id}/approve`)}
+          reject={(reason) => act(`/versions/${waiting.proposal.id}/reject`, { reason })}
+        >
+          Base model: {fromTo(waiting.from?.model ?? '', waiting.proposal.model)}. Reasoning effort: {fromTo(waiting.from?.effort ?? '', waiting.proposal.effort)}.
+        </Decision>
+      )}
+      {open?.status === 'awaiting_recipe' && (
+        <Decision
+          key={open.recipe_proposal}
+          title="Proposed recipe"
+          hint="The recipe is how the improver writes proposals. The next rounds of this target use it."
+          reason={open.recipe_reason}
+          before={open.recipe || t.builtin_recipe}
+          after={open.recipe_proposal}
+          approve={() => act(`/rounds/${open.id}/recipe/approve`)}
+          reject={(reason) => act(`/rounds/${open.id}/recipe/reject`, { reason })}
+        />
+      )}
+      {pending && (
+        <Card title="Kept, not live: copy into your config" hint="The config file manages this assistant, so Kera does not write it. The next rounds build on this version.">
+          <div className="space-y-2 p-5 text-sm" data-testid="kept-not-live">
+            <p>Base model (<code>base_model_id</code>): <code>{pending.model}</code></p>
+            <p>Reasoning effort (<code>params.reasoning_effort</code>): <code>{pending.effort || '(not set)'}</code></p>
+            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-xs">{pending.instructions}</pre>
+          </div>
+        </Card>
+      )}
       <Versions page={t} />
       <Card title="Rounds">
         {!t.rounds.length && <p className="p-5 text-sm text-muted">No rounds yet.</p>}
@@ -190,6 +229,43 @@ function OpenRound({ round }: { round: Round }) {
       <div className="space-y-1 px-5 py-3" data-testid="open-round">
         <Bar value={Math.min(round.spent, round.settings.spend_limit)} max={round.settings.spend_limit} />
         <p className="text-xs text-muted">Judge: {round.settings.judge_model}. Improver: {round.settings.improver_model}. Runs also show in Evals.</p>
+      </div>
+    </Card>
+  )
+}
+
+/** A change that waits for an admin: why, what differs, approve or say why not. Nothing here can be edited. */
+function Decision(p: {
+  title: string
+  hint: string
+  reason: string
+  before: string
+  after: string
+  children?: ReactNode
+  approve: () => Promise<unknown>
+  reject: (reason: string) => Promise<unknown>
+}) {
+  const [why, setWhy] = useState('')
+  const [busy, setBusy] = useState(false)
+  const run = (what: () => Promise<unknown>) => {
+    setBusy(true)
+    void what().finally(() => setBusy(false))
+  }
+  return (
+    <Card title={p.title} hint={p.hint}>
+      <div className="space-y-3 p-5" data-testid="decision">
+        {p.reason && <p className="text-sm">{p.reason}</p>}
+        {p.children && <p className="text-sm text-muted">{p.children}</p>}
+        <div className="rounded-lg border border-line">
+          <DiffView items={collapseDiff(diffLines(p.before, p.after))} />
+        </div>
+        <Field label="Why not (needed to reject)" hint="The improver reads this. Do not quote held-out questions or their answers.">
+          <textarea className={inputCls} rows={2} maxLength={4000} value={why} onChange={(e) => setWhy(e.target.value)} data-testid="reject-reason" />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Btn disabled={busy || !why.trim()} onClick={() => run(() => p.reject(why))} data-testid="reject">Reject</Btn>
+          <Btn variant="primary" disabled={busy} onClick={() => run(p.approve)} data-testid="approve">Approve</Btn>
+        </div>
       </div>
     </Card>
   )
@@ -242,7 +318,7 @@ function VersionRow({ v, current }: { v: Version; current: boolean }) {
             <div className="text-muted">{v.verdict.measures.map((c) => `${MEASURE_LABEL[c.name]} ${deltaText(c)}`).join(' · ')}</div>
           </>
         ) : (
-          <span className="text-muted">{v.status}</span>
+          <span className="text-muted">{v.status.replace('_', ' ')}</span>
         )}
       </td>
     </tr>

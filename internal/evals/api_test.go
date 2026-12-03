@@ -26,7 +26,7 @@ type fakeModels struct {
 	task   string
 }
 
-func (f *fakeModels) Ask(ctx context.Context, _ *auth.User, model, prompt string) (engine.AskResult, error) {
+func (f *fakeModels) Ask(ctx context.Context, _ *auth.User, model, prompt string, _ engine.AskOptions) (engine.AskResult, error) {
 	f.mu.Lock()
 	f.asked = append(f.asked, model+":"+prompt)
 	f.mu.Unlock()

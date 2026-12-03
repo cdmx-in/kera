@@ -8,19 +8,20 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cdmx-in/kera/internal/models"
 	"github.com/cdmx-in/kera/internal/tools"
 )
 
 func TestAskAnswersLikeAnAPICall(t *testing.T) {
 	h := newHarness(t)
-	res, err := h.e.Ask(context.Background(), h.u, "m1", "hi")
+	res, err := h.e.Ask(context.Background(), h.u, "m1", "hi", AskOptions{})
 	if err != nil || res.Text != "hello world" || res.Error != "" {
 		t.Fatalf("got %+v, %v", res, err)
 	}
 	if res.Usage.PromptTokens != 10 || res.Usage.CompletionTokens != 2 {
 		t.Fatalf("usage %+v", res.Usage)
 	}
-	if _, err := h.e.Ask(context.Background(), h.u, "nope", "hi"); err == nil {
+	if _, err := h.e.Ask(context.Background(), h.u, "nope", "hi", AskOptions{}); err == nil {
 		t.Fatal("an unknown model must fail before a run starts")
 	}
 }
@@ -31,7 +32,7 @@ func TestAskReportsToolCallsAndSources(t *testing.T) {
 	if _, err := h.pool.Exec(context.Background(), `INSERT INTO model (id, base_model_id, tools) VALUES ('agent', 'm1', '{"servers":["fake-server"]}')`); err != nil {
 		t.Fatal(err)
 	}
-	res, err := h.e.Ask(context.Background(), h.u, "agent", "please use tool")
+	res, err := h.e.Ask(context.Background(), h.u, "agent", "please use tool", AskOptions{})
 	if err != nil || res.Text != "done: tool says hi" {
 		t.Fatalf("got %+v, %v", res, err)
 	}
@@ -44,7 +45,7 @@ func TestAskStopsWhenContextEnds(t *testing.T) {
 	h := newHarness(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
-	res, err := h.e.Ask(ctx, h.u, "m1", "slow please")
+	res, err := h.e.Ask(ctx, h.u, "m1", "slow please", AskOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,7 +62,7 @@ func TestAskOffersNoToolThatMayWrite(t *testing.T) {
 	if _, err := h.pool.Exec(context.Background(), `INSERT INTO model (id, base_model_id, tools) VALUES ('agent', 'm1', '{"servers":["fake-server"]}')`); err != nil {
 		t.Fatal(err)
 	}
-	res, err := h.e.Ask(context.Background(), h.u, "agent", "please use tool")
+	res, err := h.e.Ask(context.Background(), h.u, "agent", "please use tool", AskOptions{})
 	if err != nil || res.Error != "" {
 		t.Fatalf("got %+v, %v", res, err)
 	}
@@ -125,7 +126,7 @@ func TestAskKeepsNoFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	res, err := h.e.Ask(ctx, h.u, "agent", "please use tool")
+	res, err := h.e.Ask(ctx, h.u, "agent", "please use tool", AskOptions{})
 	if err != nil || res.Error != "" {
 		t.Fatalf("got %+v, %v", res, err)
 	}
@@ -135,5 +136,55 @@ func TestAskKeepsNoFiles(t *testing.T) {
 	var n int
 	if err := h.pool.QueryRow(ctx, `SELECT count(*) FROM file`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("%d files left behind, %v", n, err)
+	}
+}
+
+// A variant answers with its own instructions and base model, writes nothing, and nobody else is touched by it.
+func TestVariantRunStoresNothing(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	if _, err := h.pool.Exec(ctx, `INSERT INTO model (id, base_model_id, system_prompt, params) VALUES ('agent', 'm1', 'OLD', '{"reasoning_effort":"low","temperature":0.1}')`); err != nil {
+		t.Fatal(err)
+	}
+	row := func() (out string) {
+		if err := h.pool.QueryRow(ctx, `SELECT row_to_json(m)::text FROM model m WHERE id = 'agent'`).Scan(&out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := row()
+	res, err := h.e.Ask(ctx, h.u, "agent", "echo system", AskOptions{Variant: &models.Variant{System: "NEW", Effort: "high"}})
+	if err != nil || !strings.Contains(res.Text, "NEW") || strings.Contains(res.Text, "OLD") || strings.Contains(res.Text, "test run") {
+		t.Fatalf("%+v %v", res, err)
+	}
+	m, err := h.e.Models.Variant(ctx, h.u, "agent", models.Variant{System: "NEW"})
+	if err != nil || m.ID != "agent" || m.BaseModelID != "m1" || m.Params["reasoning_effort"] != nil || m.Params["temperature"] == nil {
+		t.Fatalf("%+v %v", m, err)
+	}
+	live, err := h.e.Models.Resolve(ctx, h.u, "agent")
+	if err != nil || live.SystemPrompt != "OLD" || live.Params["reasoning_effort"] != "low" || row() != before {
+		t.Fatalf("the stored assistant changed: %+v %v", live, err)
+	}
+	if _, err := h.e.Models.Variant(ctx, h.u, "m1", models.Variant{System: "x"}); err == nil {
+		t.Fatal("a base model has no versions")
+	}
+	var n int
+	if err := h.pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM chat) + (SELECT count(*) FROM message) + (SELECT count(*) FROM file)`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows %v", n, err)
+	}
+}
+
+// What an Ask run would leave out is known beforehand, so a version that cannot be judged fairly is not judged.
+func TestWithheldInTest(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.pool.Exec(context.Background(), `INSERT INTO model (id, base_model_id, tools) VALUES ('agent', 'm1', '{"servers":["fake-server"]}')`); err != nil {
+		t.Fatal(err)
+	}
+	for readOnly, want := range map[bool]string{true: "", false: "fake-server/fake_tool"} {
+		tools.Register(&fakeTools{readOnly: readOnly})
+		got, err := h.e.WithheldInTest(context.Background(), h.u, "agent", AskOptions{})
+		if err != nil || strings.Join(got, ",") != want {
+			t.Fatalf("read only %v: %v, %v", readOnly, got, err)
+		}
 	}
 }

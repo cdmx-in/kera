@@ -6,13 +6,19 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/evals"
 )
 
-const heldOutRuns = 2 // runs of the held-out questions a version needs; the dev questions are asked once
+const (
+	heldOutRuns     = 2 // runs of the held-out questions a version needs; the dev questions are asked once
+	improverTimeout = 15 * time.Minute
+)
 
 var (
 	errStopped    = errors.New("the round was stopped") // by a person; there is nothing left to record
@@ -113,6 +119,12 @@ func (s *Service) work(ctx context.Context, roundID string, u *auth.User) error 
 		switch r.Status {
 		case "measuring":
 			err = s.measure(ctx, &r, u)
+		case "proposing":
+			err = s.propose(ctx, &r, u)
+		case "evaluating":
+			err = s.evaluate(ctx, &r, u)
+		case "proposing_recipe":
+			err = s.proposeRecipe(ctx, &r, u)
 		default:
 			return nil
 		}
@@ -149,7 +161,7 @@ func (s *Service) runOne(ctx context.Context, r *Round, u *auth.User, t Target, 
 		return none, errSpendLimit
 	}
 	id, err := s.evals.StartRun(ctx, u, evals.RunSpec{SetID: r.Settings.SetID, ModelID: t.modelID(), JudgeModel: r.Settings.JudgeModel,
-		Split: split, VersionID: v.ID, RoundID: r.ID})
+		Split: split, VersionID: v.ID, RoundID: r.ID, Ask: t.ask(v)})
 	if err != nil {
 		if ctx.Err() != nil {
 			return none, errStopped
@@ -233,7 +245,12 @@ func (s *Service) measure(ctx context.Context, r *Round, u *auth.User) error {
 		}
 		last = run.Error
 	}
-	ok, err := s.move(ctx, r.ID, "measuring", "done")
+	return s.advance(ctx, r.ID, "measuring", "proposing")
+}
+
+// advance is move for the round's own goroutine: someone else having moved the round ends its work.
+func (s *Service) advance(ctx context.Context, roundID, from, to string) error {
+	ok, err := s.move(ctx, roundID, from, to)
 	if err == nil && !ok {
 		return errStopped
 	}
@@ -255,4 +272,147 @@ func (s *Service) advise(ctx context.Context, r *Round, t Target, v Version, tes
 	}
 	_, err = s.db.Exec(ctx, `UPDATE improver_version SET verdict = $2 WHERE id = $1`, v.ID, b)
 	return err
+}
+
+// askImprover sends one prompt to the improver model, within the spending limit.
+func (s *Service) askImprover(ctx context.Context, r *Round, u *auth.User, system, user string) (string, error) {
+	if r.Spent >= r.Settings.SpendLimit {
+		return "", errSpendLimit
+	}
+	eng, err := s.chat()
+	if err != nil {
+		return "", err
+	}
+	cctx, cancel := context.WithTimeout(ctx, improverTimeout)
+	defer cancel()
+	reply, usage, err := eng.Complete(cctx, u, r.Settings.ImproverModel, system, user)
+	used := int64(usage.PromptTokens + usage.CompletionTokens)
+	if used == 0 {
+		used = int64(len(system)+len(user)+len(reply)) / 4
+	}
+	r.Spent += used
+	if _, e := s.db.Exec(context.WithoutCancel(ctx), `UPDATE improver_round SET spent = $2 WHERE id = $1`, r.ID, r.Spent); e != nil {
+		return "", e
+	}
+	if ctx.Err() != nil {
+		return "", errStopped
+	}
+	if err != nil {
+		return "", fmt.Errorf("the improver model: %w", err)
+	}
+	return reply, nil
+}
+
+// propose asks for versions until one can be shown to an admin; three in a row that cannot end the round.
+func (s *Service) propose(ctx context.Context, r *Round, u *auth.User) error {
+	t, cur, err := s.current(ctx, r)
+	if err != nil {
+		return err
+	}
+	for range 3 {
+		system, user, err := s.proposalPrompt(ctx, r, t, cur)
+		if err != nil {
+			return err
+		}
+		reply, err := s.askImprover(ctx, r, u, system, user)
+		if err != nil {
+			return err
+		}
+		v, cause := proposal(reply, r.Settings, cur)
+		v.TargetID, v.RoundID, v.ParentID, v.Origin, v.Status, v.Note = t.ID, r.ID, cur.ID, "improver", "proposed", cause
+		if cause != "" {
+			v.Status = "refused"
+			if _, err := insertVersion(ctx, s.db, v); err != nil {
+				return err
+			}
+			continue
+		}
+		return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `UPDATE improver_round SET status = 'awaiting_version' WHERE id = $1 AND status = 'proposing'`, r.ID)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errStopped
+			}
+			_, err = insertVersion(ctx, tx, v)
+			return err
+		})
+	}
+	return errors.New("no_valid_proposal")
+}
+
+// evaluate measures the approved version as the current one was measured, and judges it.
+func (s *Service) evaluate(ctx context.Context, r *Round, u *auth.User) error {
+	t, cur, err := s.current(ctx, r)
+	if err != nil {
+		return err
+	}
+	vs, err := s.versionsWhere(ctx, `round_id = $1 AND status = 'approved'`, r.ID)
+	if err != nil {
+		return err
+	}
+	if len(vs) == 0 {
+		return errors.New("the approved version is gone")
+	}
+	cand := vs[0]
+	if err := s.notEvaluable(ctx, u, t, t.ask(cand)); err != nil {
+		return err
+	}
+	for _, split := range []string{"dev", "test", "test"} { // once: a run that is not graded is the candidate's loss
+		run, err := s.runOne(ctx, r, u, t, cand, split)
+		if err != nil {
+			return err
+		}
+		if run.Status == "cancelled" {
+			return errors.New("run_cancelled")
+		}
+	}
+	_, before, err := s.both(ctx, r, t, cur.ID)
+	if err != nil {
+		return err
+	}
+	_, after, err := s.both(ctx, r, t, cand.ID)
+	if err != nil {
+		return err
+	}
+	return s.judge(ctx, r, u, t, cand, decide(r.Settings, before, after))
+}
+
+// proposeRecipe asks for a better recipe. The verdict stands whatever comes of it: no usable answer ends the round.
+func (s *Service) proposeRecipe(ctx context.Context, r *Round, u *auth.User) error {
+	t, cur, err := s.current(ctx, r)
+	if err != nil {
+		return err
+	}
+	set, err := s.evals.Set(ctx, r.Settings.SetID)
+	if err != nil {
+		return err
+	}
+	for range 3 {
+		system, user, err := s.recipePrompt(ctx, r, t, cur)
+		if err != nil {
+			return err
+		}
+		reply, err := s.askImprover(ctx, r, u, system, user)
+		if err != nil {
+			return err
+		}
+		reply = answerOnly(reply)
+		reason, _ := tag(reply, "reason")
+		recipe, ok := tag(reply, "recipe")
+		if !ok || recipe == "" || len(recipe) > maxInstructions {
+			continue
+		}
+		if recipe == strings.TrimSpace(recipeOf(r, set.Cases)) {
+			break
+		}
+		res, err := s.db.Exec(ctx, `UPDATE improver_round SET status = 'awaiting_recipe', recipe_proposal = $2, recipe_reason = $3
+			WHERE id = $1 AND status = 'proposing_recipe'`, r.ID, recipe, clip(reason, 4000))
+		if err == nil && res.RowsAffected() == 0 {
+			return errStopped
+		}
+		return err
+	}
+	return s.advance(ctx, r.ID, "proposing_recipe", "done")
 }
