@@ -398,3 +398,19 @@ func TestBarelyGradedCandidateIsRolledBack(t *testing.T) {
 		t.Fatalf("%s %+v", v.Status, v.Verdict)
 	}
 }
+
+// An admin who decides before the goroutine that made the proposal is gone starts the next one; the old one must not
+// go on beside it.
+func TestOneWorkerAfterAProposal(t *testing.T) {
+	g := newRig(t)
+	// stands for that decision: the first time the round waits, it is already back at proposing
+	g.sql(`CREATE SEQUENCE decided`)
+	g.sql(`CREATE FUNCTION decide_at_once() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+		IF nextval('decided') = 1 THEN UPDATE improver_round SET status = 'proposing' WHERE id = NEW.id; END IF; RETURN NULL; END $$`)
+	g.sql(`CREATE TRIGGER decide_at_once AFTER UPDATE OF status ON improver_round FOR EACH ROW
+		WHEN (NEW.status = 'awaiting_version') EXECUTE FUNCTION decide_at_once()`)
+	g.wait(g.start(g.target("helper", nil)).ID, "proposing", "awaiting_version", "failed")
+	if n := len(g.fake.improverCalls()); n != 1 {
+		t.Fatalf("the goroutine went on: %d improver calls", n)
+	}
+}

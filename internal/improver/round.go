@@ -120,11 +120,13 @@ func (s *Service) work(ctx context.Context, roundID string, u *auth.User) error 
 		case "measuring":
 			err = s.measure(ctx, &r, u)
 		case "proposing":
-			err = s.propose(ctx, &r, u)
+			// Both proposing steps leave the round waiting for an admin (or done). Looking again could find that they
+			// have decided already, and their decision has started the next goroutine.
+			return s.propose(ctx, &r, u)
 		case "evaluating":
 			err = s.evaluate(ctx, &r, u)
 		case "proposing_recipe":
-			err = s.proposeRecipe(ctx, &r, u)
+			return s.proposeRecipe(ctx, &r, u)
 		default:
 			return nil
 		}
