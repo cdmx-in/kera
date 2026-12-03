@@ -128,7 +128,7 @@ export function deltaText(c: Compared): string {
 
 const VERDICTS: Record<string, string> = {
   better: 'Keep: better by more than the noise',
-  no_grade: 'Roll back: a held-out run is missing or ungraded',
+  no_grade: 'Roll back: a held-out run is missing, or too many of its answers failed or were not graded',
   objective: 'Roll back: an objective is not met',
   worse: 'Roll back: worse by more than the tolerance',
   no_gain: 'Roll back: no gain above the noise',
@@ -151,7 +151,7 @@ export const roundText = (s: string) => ROUND_STATUS[s] ?? s
 
 const ROUND_ERRORS: Record<string, string> = {
   spending_limit: 'The spending limit was reached.',
-  judge_did_not_grade: 'The judge graded nothing, twice. Pick another judge model.',
+  judge_did_not_grade: 'Too many answers failed or were not graded, twice. Look at the runs in Evals, or pick another judge model.',
   run_cancelled: 'A run of the round was stopped in Evals.',
   no_valid_proposal: 'Three proposals in a row could not be used. Pick another improver model.',
 }

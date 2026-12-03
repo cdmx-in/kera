@@ -377,3 +377,24 @@ func TestQuotesHeldOut(t *testing.T) {
 		}
 	}
 }
+
+// A judge that fails on most of the candidate's answers must not let the one grade it gave decide.
+func TestBarelyGradedCandidateIsRolledBack(t *testing.T) {
+	g := newRig(t)
+	g.fake.grade = func(user string) string {
+		_, cand, _ := strings.Cut(user, "Candidate answer: ")
+		if !strings.HasPrefix(cand, "RIGHT") {
+			return `{"score": 0, "invented": false, "note": "wrong"}`
+		}
+		if !strings.Contains(user, "-1") { // only the improved version gets these right
+			return "no JSON"
+		}
+		return `{"score": 2, "invented": false, "note": "fine"}`
+	}
+	before := g.liveRow()
+	round := g.wait(g.start(g.target("helper", nil)).ID, "awaiting_version", "failed")
+	v, _ := g.verdict(round.ID)
+	if v.Status != "rolled_back" || v.Verdict.Code != codeNoGrade || g.liveRow() != before {
+		t.Fatalf("%s %+v", v.Status, v.Verdict)
+	}
+}

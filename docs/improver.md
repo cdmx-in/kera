@@ -57,7 +57,8 @@ shows its instructions, base model and reasoning effort to copy into the file. L
 Compared on the held-out questions only, as the mean of two runs: the judge's grade, required facts found, answers with
 invented details (all in points from 0 to 100), and tokens per answer (in percent).
 
-1. A held-out run missing or without a single grade: roll back.
+1. A held-out run missing, or one in which more than one answer in ten failed or got no grade: roll back. Such a run of the
+   current version does not count either: it is asked again, and a second one fails the round.
 2. An objective you set (a minimum, or a maximum for invented details and tokens) not met: roll back.
 3. A measure worse by more than its **tolerance**: roll back.
 4. A measure better by more than its **noise**: keep. Otherwise: roll back.

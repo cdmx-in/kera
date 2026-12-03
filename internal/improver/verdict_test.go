@@ -72,3 +72,25 @@ func TestScoresAverageGradedRuns(t *testing.T) {
 		t.Fatalf("%+v %v %v %v", got, *got.Judge, *got.Facts, *got.Tokens)
 	}
 }
+
+func TestRunsWithTooManyHolesDoNotCount(t *testing.T) {
+	run := func(questions, graded, errors int) evals.Summary {
+		return evals.Summary{Questions: questions, Answers: questions, Errors: errors,
+			Groups: []evals.Group{{Name: "all", Judge: evals.Stat{N: graded, Mean: p(1)}}}}
+	}
+	for _, c := range []struct {
+		run    evals.Summary
+		counts bool
+	}{
+		{run(12, 12, 0), true},
+		{run(20, 18, 2), true}, // one in ten is allowed
+		{run(12, 10, 0), false},
+		{run(12, 12, 2), false}, // answers that failed and were graded as empty
+		{run(4, 3, 0), false},
+		{run(4, 0, 0), false},
+	} {
+		if got := scoresOf([]evals.Summary{c.run}); (got.Ungraded == 0) != c.counts {
+			t.Errorf("%d questions, %+v: %+v", c.run.Questions, c.run, got)
+		}
+	}
+}

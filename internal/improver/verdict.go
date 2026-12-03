@@ -27,7 +27,7 @@ type Measure struct {
 // learns about the held-out questions.
 type Scores struct {
 	Runs     int      `json:"runs"`
-	Ungraded int      `json:"ungraded"` // runs the judge graded nothing of; they are not in the means
+	Ungraded int      `json:"ungraded"` // runs with no grade or too many holes (holeShare); they are not in the means
 	Judge    *float64 `json:"judge"`
 	Facts    *float64 `json:"facts"`
 	Invented *float64 `json:"invented"`
@@ -48,6 +48,10 @@ func (s *Scores) of(name string) **float64 {
 	return &s.Tokens
 }
 
+// A run in which more than one answer in holeShare failed or got no grade does not count: what is left of it says
+// too little (one grade could decide a version), and a failed answer says nothing about the version it is compared to.
+const holeShare = 10
+
 // scoresOf averages whole-set runs: each run weighs the same.
 func scoresOf(runs []evals.Summary) Scores {
 	out := Scores{Runs: len(runs)}
@@ -59,7 +63,7 @@ func scoresOf(runs []evals.Summary) Scores {
 				all = g
 			}
 		}
-		if all.Judge.N == 0 {
+		if all.Judge.N == 0 || (r.Questions-all.Judge.N)*holeShare > r.Questions || r.Errors*holeShare > r.Answers {
 			out.Ungraded++
 			continue
 		}
@@ -167,8 +171,8 @@ func decide(s Settings, cur, cand Scores) Result {
 func RuleText(s Settings) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "A version is compared with the current one on the held-out questions only, by the mean of %d runs each.\n"+
-		"It is rolled back when a run is missing or ungraded, when an objective is not met, or when a measure is worse by more than its tolerance.\n"+
-		"Otherwise it is kept only if at least one measure is better by more than its noise.\n", heldOutRuns)
+		"It is rolled back when a run is missing, or more than one answer in %d of it failed or was not graded, when an objective is not met, or when a measure is worse by more than its tolerance.\n"+
+		"Otherwise it is kept only if at least one measure is better by more than its noise.\n", heldOutRuns, holeShare)
 	labels := map[string]string{"judge": "judge grade (points, higher is better)", "facts": "required facts found (points, higher is better)",
 		"invented": "answers with invented details (points, lower is better)", "tokens": "tokens per answer (percent, lower is better)"}
 	for _, name := range measureNames {
