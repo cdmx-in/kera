@@ -41,6 +41,9 @@ type Request struct {
 	// ReadOnly is a test run: only tools their server declares read-only (and the built-in sets
 	// that change nothing outside the run) are offered, so a trial cannot write to a connected app.
 	ReadOnly bool `json:"-"`
+	// NoWrites withholds the same tools as ReadOnly and refuses questions at once, but says nothing about it in the
+	// prompt or the answer: an eval scores the answer, so it must read as a person's would. Stored chats do not use it.
+	NoWrites bool `json:"-"`
 	// Origin names what started a run that no person sent: "schedule:<task>" or "test:<user>". It is stored with
 	// the run, so a resumed run keeps it, and tools read it from their context (Origin).
 	Origin string `json:"-"`

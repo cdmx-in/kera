@@ -187,7 +187,7 @@ func (s *Service) createRun(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, r, api.Errf(http.StatusServiceUnavailable, "unavailable", err.Error()))
 		return
 	}
-	judge, err := resolveJudge(ctx, m, in.Judge, in.JudgeModel)
+	judge, err := resolveJudge(ctx, m, u, in.ModelID, in.Judge, in.JudgeModel)
 	if err != nil {
 		api.Fail(w, r, err)
 		return

@@ -204,7 +204,7 @@ func (e *Engine) assembleTools(ctx context.Context, x *exec) (map[string]toolEnt
 			if e.toolDisabled(x, s.Name) {
 				continue
 			}
-			if x.req.ReadOnly && !s.ReadOnly && !testSets[p.ID()] {
+			if (x.req.ReadOnly || x.req.NoWrites) && !s.ReadOnly && !testSets[p.ID()] {
 				x.withheld = append(x.withheld, s.Name)
 				continue
 			}

@@ -30,9 +30,10 @@ type AskResult struct {
 
 // Ask runs one question through the same path as POST /api/chat/completions
 // without a chat (nothing is stored), as u, and waits for the answer. The
-// evals runner uses it; ctx cancels the run.
+// evals runner uses it; ctx cancels the run. Nobody watches and a question is
+// asked many times, so only tools that change nothing are offered (NoWrites).
 func (e *Engine) Ask(ctx context.Context, u *auth.User, model, prompt string) (AskResult, error) {
-	req := &Request{Model: model, Messages: []WireMessage{{Role: "user", Content: mustMarshal(prompt, `""`)}}, Params: map[string]any{}}
+	req := &Request{Model: model, Messages: []WireMessage{{Role: "user", Content: mustMarshal(prompt, `""`)}}, Params: map[string]any{}, NoWrites: true}
 	run, err := e.Start(ctx, u, req)
 	if err != nil {
 		return AskResult{}, err
@@ -88,10 +89,18 @@ func (e *Engine) Complete(ctx context.Context, u *auth.User, model, system, user
 	return text, err
 }
 
-// TaskModelID is the model background tasks use for external chats (the
-// default judge); empty when none is configured.
-func (e *Engine) TaskModelID(ctx context.Context) string {
+// TaskModelID is the model background tasks use for chats of model (the default judge of its eval runs): the local
+// task model for a local model, so what it answers is not sent to a hosted one. Empty when none is configured.
+func (e *Engine) TaskModelID(ctx context.Context, u *auth.User, model string) (string, error) {
+	m, err := e.Models.Resolve(ctx, u, model)
+	if err != nil {
+		return "", err
+	}
+	key := "tasks.model_external"
+	if m.Local {
+		key = "tasks.model_local"
+	}
 	var id string
-	e.setting(ctx, "tasks.model_external", &id)
-	return id
+	e.setting(ctx, key, &id)
+	return id, nil
 }

@@ -295,7 +295,7 @@ function NewRunDialog({ open, sets, onClose, onStarted }: { open: boolean; sets:
             ))}
           </select>
         </Field>
-        <Field label="Model or assistant" hint="The run goes through the same path as a chat from an API client, with this model's own prompt, knowledge and tools.">
+        <Field label="Model or assistant" hint="The run goes through the same path as a chat from an API client, with this model's own prompt, knowledge and tools. Tools that may change things are not offered.">
           <select className={inputCls} value={modelId || chat[0]?.id || ''} onChange={(e) => setModelId(e.target.value)} data-testid="run-model">
             {chat.map((m) => (
               <option key={m.id} value={m.id}>
@@ -315,7 +315,7 @@ function NewRunDialog({ open, sets, onClose, onStarted }: { open: boolean; sets:
           Grade each answer with a judge model
         </Check>
         {judge && (
-          <Field label="Judge model" hint="Empty uses the task model for external chats (Settings > Tasks). Use a different model from the one under test.">
+          <Field label="Judge model" hint="The judge is sent each question, reference and answer. Empty uses the task model (Settings > Tasks): the local one for a local model. Use a different model from the one under test.">
             <input className={inputCls} value={judgeModel} onChange={(e) => setJudgeModel(e.target.value)} placeholder="task model" />
           </Field>
         )}

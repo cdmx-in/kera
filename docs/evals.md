@@ -7,14 +7,22 @@ a model or a knowledge base can be judged by numbers instead of impressions. It 
 
 - Each question is sent through the same path as `POST /api/chat/completions` from an API client: the model's own prompt,
   knowledge, tools and guardrails apply, nothing is stored as a chat, and the call is made as the admin who started the run.
-- Up to 4 answers are in flight at a time; one run executes at a time and the rest wait. A run can be stopped.
+- **A run changes nothing.** As in a Cowork test run, only tools their server declares read-only (an MCP tool with
+  `readOnlyHint`, an OpenAPI `GET`) and the built-in tools that change nothing outside the run are offered, and a question
+  the model asks back gets no answer. A server that declares nothing offers nothing to a run: if answers score far below
+  what a chat gives, look at the tool calls of a few answers first.
+- Up to 4 answers are in flight at a time; one run executes at a time and the rest wait. Each answer has 5 minutes,
+  counting any wait for the model server: with a local server that answers one request at a time, the answer times
+  include that wait, and a slow model can run out of time. A run can be stopped.
   A restart marks unfinished runs as failed (running answers live in memory and cannot be resumed).
 - Each answer is scored by **required facts**: the share of facts with at least one matching pattern (case-insensitive).
   `evidence` is the share of required facts found in what the tools returned, which separates a retrieval failure
   (the fact never came back) from a generation failure (it came back and the answer still missed it).
 - With the judge on, a second model grades each answer 0 to 2 against the reference answer and flags invented specifics.
   The judge sees only the question, the reference and the answer, never the assistant's own prompt. Leave the judge model
-  empty to use the task model for external chats (Settings > Tasks), and prefer a different model from the one under test.
+  empty to use the task model (Settings > Tasks): the one for local chats when the model under test is local, else the one
+  for external chats. Prefer a different model from the one under test. A judge you pick yourself is used as picked: a
+  hosted judge receives whatever a local model's answers quote.
 - The run page shows the means over questions (repeats are averaged per question first) with a 95% interval that resamples
   the questions, the repeat spread, answering versus declining, the evidence grid, tool use and cost, and every answer with its
   reference, tool calls and judge note. A difference between two runs smaller than the interval is not a finding.

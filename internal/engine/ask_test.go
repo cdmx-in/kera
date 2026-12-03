@@ -2,6 +2,8 @@ package engine
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +27,7 @@ func TestAskAnswersLikeAnAPICall(t *testing.T) {
 
 func TestAskReportsToolCallsAndSources(t *testing.T) {
 	h := newHarness(t)
-	tools.Register(&fakeTools{})
+	tools.Register(&fakeTools{readOnly: true})
 	if _, err := h.pool.Exec(context.Background(), `INSERT INTO model (id, base_model_id, tools) VALUES ('agent', 'm1', '{"servers":["fake-server"]}')`); err != nil {
 		t.Fatal(err)
 	}
@@ -51,19 +53,59 @@ func TestAskStopsWhenContextEnds(t *testing.T) {
 	}
 }
 
+// An eval asks the same question many times with nobody watching: a tool that may change things is not offered,
+// and the answer carries no note about it, which would be scored with it.
+func TestAskOffersNoToolThatMayWrite(t *testing.T) {
+	h := newHarness(t)
+	tools.Register(&fakeTools{})
+	if _, err := h.pool.Exec(context.Background(), `INSERT INTO model (id, base_model_id, tools) VALUES ('agent', 'm1', '{"servers":["fake-server"]}')`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.e.Ask(context.Background(), h.u, "agent", "please use tool")
+	if err != nil || res.Error != "" {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	for _, call := range res.Tools {
+		if !call.Error {
+			t.Fatalf("the writing tool ran: %+v", call)
+		}
+	}
+	if strings.Contains(res.Text, "tool says hi") || strings.Contains(res.Text, "Test run") {
+		t.Fatalf("answer %q", res.Text)
+	}
+}
+
 func TestCompleteAndTaskModel(t *testing.T) {
 	h := newHarness(t)
 	out, err := h.e.Complete(context.Background(), h.u, "m1", "", "hi")
 	if err != nil || out != "hello world" {
 		t.Fatalf("got %q, %v", out, err)
 	}
-	if h.e.TaskModelID(context.Background()) != "" {
+	task := func() string {
+		id, err := h.e.TaskModelID(context.Background(), h.u, "m1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	if task() != "" {
 		t.Fatal("no task model is set by default")
 	}
 	if err := h.e.Settings.Set(context.Background(), "tasks.model_external", "m1", false); err != nil {
 		t.Fatal(err)
 	}
-	if got := h.e.TaskModelID(context.Background()); got != "m1" {
+	if got := task(); got != "m1" {
 		t.Fatalf("task model %q", got)
+	}
+	// a local model takes the local task model: its answers must not go to the external one
+	ol := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"models":[{"model":"loc"}]}`))
+	}))
+	defer ol.Close()
+	if _, err := h.pool.Exec(context.Background(), `INSERT INTO connection (id, kind, base_url) VALUES ('ol', 'ollama', $1)`, ol.URL); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := h.e.TaskModelID(context.Background(), h.u, "loc"); err != nil || got != "" {
+		t.Fatalf("a local model got the task model %q, %v", got, err)
 	}
 }

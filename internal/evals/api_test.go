@@ -64,7 +64,9 @@ func (f *fakeModels) Complete(_ context.Context, _ *auth.User, model, system, us
 	return `{"score": 2, "invented": false, "note": "fine"}`, nil
 }
 
-func (f *fakeModels) TaskModelID(context.Context) string { return f.task }
+func (f *fakeModels) TaskModelID(context.Context, *auth.User, string) (string, error) {
+	return f.task, nil
+}
 
 const setJSON = `{"title":"Sample","system":"Be brief.","cases":[
  {"id":"q1","q":"alpha question","ref":"ALPHA","facts":[["alpha"]],"cat":"lookup","split":"dev","tools":["search_kb"]},

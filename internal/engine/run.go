@@ -117,7 +117,7 @@ func (e *Engine) Start(ctx context.Context, u *auth.User, req *Request) (*Run, e
 		chatID = req.ChatID // later turns of a temporary chat keep its id (answers and cancel use it)
 	}
 	run := newRun(chatID, msgID, u.ID, m.ID, x.chat != nil)
-	run.unattended = req.Unattended
+	run.unattended = req.Unattended || req.NoWrites
 	run.resumes = x.durable
 	x.run = run
 	if err := e.runs.add(run); err != nil {
@@ -362,7 +362,7 @@ func (e *Engine) process(ctx context.Context, x *exec) error {
 	if table, specs, err = jsonTools(x, table, specs); err != nil {
 		return err
 	}
-	if len(x.withheld) > 0 && ck == nil { // the first line of the answer, so the reader of a test sees what was left out
+	if x.req.ReadOnly && len(x.withheld) > 0 && ck == nil { // the first line of the answer, so the reader of a test sees what was left out
 		x.run.delta(withheldNote(x.withheld) + "\n\n")
 	}
 	if x.req.Unattended && len(x.missing) > 0 {

@@ -25,7 +25,7 @@ const (
 type Models interface {
 	Ask(ctx context.Context, u *auth.User, model, prompt string) (engine.AskResult, error)
 	Complete(ctx context.Context, u *auth.User, model, system, user string) (string, error)
-	TaskModelID(ctx context.Context) string
+	TaskModelID(ctx context.Context, u *auth.User, model string) (string, error)
 }
 
 // Runner executes queued runs one at a time. ponytail: single instance, in-memory queue; a restart fails
@@ -242,23 +242,28 @@ func (r *Runner) answer(ctx context.Context, m Models, u *auth.User, run RunRow,
 	return row
 }
 
+// clip cuts s to n bytes without leaving half a character, which a text column would refuse.
 func clip(s string, n int) string {
 	if len(s) <= n {
 		return s
 	}
-	return s[:n]
+	return strings.ToValidUTF8(s[:n], "")
 }
 
-// resolveJudge returns the judge model for a run: explicit, else the task model; "" turns judging off.
-func resolveJudge(ctx context.Context, m Models, want bool, explicit string) (string, error) {
+// resolveJudge returns the judge model for a run of model: explicit, else the task model; "" turns judging off.
+func resolveJudge(ctx context.Context, m Models, u *auth.User, model string, want bool, explicit string) (string, error) {
 	if !want {
 		return "", nil
 	}
 	if j := strings.TrimSpace(explicit); j != "" {
 		return j, nil
 	}
-	if j := m.TaskModelID(ctx); j != "" {
+	j, err := m.TaskModelID(ctx, u, model)
+	if err != nil {
+		return "", err
+	}
+	if j != "" {
 		return j, nil
 	}
-	return "", api.FieldErr("judge_model", "no_judge", "no judge model: pick one, or set a task model for external chats in Settings > Tasks")
+	return "", api.FieldErr("judge_model", "no_judge", "no judge model: pick one, or set a task model for this kind of model (local or external) in Settings > Tasks")
 }
