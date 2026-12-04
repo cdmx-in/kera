@@ -146,10 +146,6 @@ export function progress(done: number, total: number): number {
 
 export type Tone = 'grey' | 'accent' | 'red' | 'amber' | 'green'
 
-export function statusTone(s: RunStatus): Tone {
-  return { queued: 'grey', running: 'accent', done: 'green', failed: 'red', cancelled: 'amber' }[s] as Tone
-}
-
 export const isLive = (s: RunStatus) => s === 'queued' || s === 'running'
 
 /** Sorts by a number or string key, nulls always last. */

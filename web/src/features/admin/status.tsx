@@ -5,7 +5,7 @@ import { cx } from '@/lib/format'
 import type { State, StepStatus } from './pipelines'
 import type { RunChip } from './runview'
 
-export type StatusKey = State | StepStatus | RunChip | 'stopped' | 'dry' | 'notebook'
+export type StatusKey = State | StepStatus | RunChip | 'stopped' | 'dry' | 'notebook' | 'done'
 export type StatusTone = 'idle' | 'accent' | 'ok' | 'warn' | 'bad'
 
 const defs: Record<StatusKey, { icon: LucideIcon; word: string; tone: StatusTone }> = {
@@ -13,6 +13,7 @@ const defs: Record<StatusKey, { icon: LucideIcon; word: string; tone: StatusTone
   running: { icon: Loader2, word: 'Running', tone: 'accent' },
   stopping: { icon: Square, word: 'Stopping', tone: 'warn' },
   ok: { icon: Check, word: 'OK', tone: 'ok' },
+  done: { icon: Check, word: 'Done', tone: 'ok' },
   warning: { icon: TriangleAlert, word: 'Warning', tone: 'warn' },
   failed: { icon: CircleX, word: 'Failed', tone: 'bad' },
   cancelled: { icon: Ban, word: 'Cancelled', tone: 'warn' },
@@ -40,7 +41,7 @@ export const fillOf: Record<StatusTone, string> = { idle: 'bg-line', accent: 'bg
 /** The icon of a status; a running one turns, a stopping one pulses (both stand still under prefers-reduced-motion). */
 export function StatusIcon({ status, size = 12 }: { status: StatusKey; size?: number }) {
   const Icon = defs[status].icon
-  return <Icon size={size} strokeWidth={status === 'ok' || status === 'failed' ? 2.75 : 2.25} aria-hidden className={cx('shrink-0', status === 'running' && 'motion-safe:animate-spin', status === 'stopping' && 'fill-current motion-safe:animate-pulse')} />
+  return <Icon size={size} strokeWidth={status === 'ok' || status === 'done' || status === 'failed' ? 2.75 : 2.25} aria-hidden className={cx('shrink-0', status === 'running' && 'motion-safe:animate-spin', status === 'stopping' && 'fill-current motion-safe:animate-pulse')} />
 }
 
 /**

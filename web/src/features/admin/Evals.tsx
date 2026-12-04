@@ -11,10 +11,12 @@ import { Select } from '@/ui/Select'
 import { enc } from './api'
 import { ComparePage, ProgressBar, RUNS, RunPage, SETS, useRuns } from './EvalRun'
 import { CheckPage } from './JudgeCheck'
+import { modelName } from './ImproveFields'
 import { SetEditor } from './SetEditor'
-import { type EvalRun, type EvalSet, isLive, plannedCalls, pct, statusTone } from './evals'
+import { StatusChip } from './status'
+import { type EvalRun, type EvalSet, isLive, plannedCalls, pct } from './evals'
 import { ago } from './lib'
-import { attempt, Badge, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { attempt, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 export function EvalsPage({ sub, item, item2 }: { sub?: string; item?: string; item2?: string }) {
   if (sub === 'run' && item) return <RunPage id={item} />
@@ -27,6 +29,7 @@ function EvalsHome() {
   const qc = useQueryClient()
   const nav = useNavigate()
   const runs = useRuns()
+  const models = useModels()
   const sets = useQuery({ queryKey: SETS, queryFn: () => api<EvalSet[]>('/api/v1/evals/sets') })
   const [dialog, setDialog] = useState<'run' | null>(null)
   // the set being written or fixed takes the page's place: '' = a new one
@@ -123,15 +126,13 @@ function EvalsHome() {
                         {r.set_name}
                       </Link>
                       <div className="text-xs text-muted">
-                        {r.repeats} run{r.repeats > 1 ? 's' : ''} per question{r.judge_model ? `, judged by ${r.judge_model}` : ''}
+                        {r.repeats} run{r.repeats > 1 ? 's' : ''} per question{r.judge_model ? `, judged by ${modelName(models.data, r.judge_model)}` : ''}
                         {r.source === 'import' && ' · imported'}
                       </div>
                     </td>
-                    <td className={tdCls}>{r.model_id}</td>
+                    <td className={cx(tdCls, 'whitespace-nowrap')} title={r.model_id}>{modelName(models.data, r.model_id)}</td>
                     <td className={tdCls}>
-                      <Badge tone={statusTone(r.status)} title={r.error}>
-                        {r.status}
-                      </Badge>
+                      <StatusChip status={r.status} title={r.error} />
                     </td>
                     <td className={tdCls}>
                       <ProgressBar done={r.done} total={r.total} />

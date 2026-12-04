@@ -4,16 +4,19 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { BarChart3, ChevronDown, ChevronRight, Download, MessagesSquare, Trash2 } from 'lucide-react'
 import { api, apiFetch } from '@/api/client'
+import { useModels } from '@/api/queries'
 import { cx } from '@/lib/format'
 import { Select } from '@/ui/Select'
 import { Markdown } from '@/features/chat/markdown/Markdown'
 import { TabBar, useTab } from '@/features/workspace/ui'
 import { enc } from './api'
 import {
-  type CaseAgg, type CaseDelta, type EvalGroup, type EvalRow, type EvalRun, type EvalSummary, FULL, groupCases, isLive, pct, progress, rateText, saveText, sortBy, statText, statusTone,
+  type CaseAgg, type CaseDelta, type EvalGroup, type EvalRow, type EvalRun, type EvalSummary, FULL, groupCases, isLive, pct, progress, rateText, saveText, sortBy, statText,
 } from './evals'
+import { modelName } from './ImproveFields'
 import { JudgeCheckLine } from './JudgeCheck'
 import { num } from './lib'
+import { StatusChip } from './status'
 import { attempt, Badge, Btn, Card, Check, Confirm, inputCls, Kpi, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 export const SETS = ['admin', 'evals', 'sets']
@@ -74,6 +77,7 @@ export function RunPage({ id }: { id: string }) {
   const nav = useNavigate()
   const { detail, results } = useRunDetail(id)
   const runs = useRuns()
+  const models = useModels()
   const [deleting, setDeleting] = useState(false)
   const [tab, setTab] = useTab(TABS, 'summary')
   const d = detail.data
@@ -93,7 +97,7 @@ export function RunPage({ id }: { id: string }) {
             ) : (
               <>
                 <Select aria-label="Compare with another run" data-testid="compare-with" className="w-56" value="" placeholder="Compare with…" onChange={(v) => nav(`/admin/evals/compare/${id}/${v}`)}
-                  options={others.map((r) => ({ value: r.id, label: `${r.set_name} · ${r.model_id} · ${new Date(r.created_at * 1000).toLocaleDateString()}` }))} />
+                  options={others.map((r) => ({ value: r.id, label: `${r.set_name} · ${modelName(models.data, r.model_id)} · ${new Date(r.created_at * 1000).toLocaleDateString()}` }))} />
                 <Btn onClick={() => void exportRun(id)} data-testid="export-run">
                   <Download size={15} /> Download raw JSON
                 </Btn>
@@ -113,12 +117,12 @@ export function RunPage({ id }: { id: string }) {
       {d && (
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted" data-testid="run-meta">
-            <Badge tone={statusTone(d.run.status)}>{d.run.status}</Badge>
-            <span>{d.run.model_id}</span>
+            <StatusChip status={d.run.status} />
+            <span title={d.run.model_id}>{modelName(models.data, d.run.model_id)}</span>
             <span>{d.run.repeats} run{d.run.repeats > 1 ? 's' : ''} per question</span>
-            {d.run.judge_model && <span>judge {d.run.judge_model}</span>}
-            {d.run.source === 'import' && <Badge>imported</Badge>}
-            {typeof d.run.meta?.code_rev === 'string' && <span>revision {d.run.meta.code_rev}</span>}
+            {d.run.judge_model && <span>Judge: {modelName(models.data, d.run.judge_model)}</span>}
+            {d.run.source === 'import' && <Badge>Imported</Badge>}
+            {typeof d.run.meta?.code_rev === 'string' && <span>Revision {d.run.meta.code_rev}</span>}
             {isLive(d.run.status) && <ProgressBar done={d.run.done} total={d.run.total} />}
           </div>
           {d.run.error && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{d.run.error}</p>}
@@ -490,7 +494,8 @@ export function ComparePage({ a, b }: { a: string; b: string }) {
   const [sort, setSort] = useState<{ key: 'delta' | 'i'; desc: boolean }>({ key: 'delta', desc: false })
   const d = q.data
   const cases = useMemo(() => (d ? sortBy(d.cases.map((c, i) => ({ ...c, i })), (c) => c[sort.key], sort.desc) : []), [d, sort])
-  const label = (r: EvalRun) => `${r.model_id} · ${new Date(r.created_at * 1000).toLocaleDateString()}`
+  const models = useModels()
+  const label = (r: EvalRun) => `${modelName(models.data, r.model_id)} · ${new Date(r.created_at * 1000).toLocaleDateString()}`
   return (
     <Page title="Compare runs">
       <Link to="/admin/evals" className="-mt-3 text-sm text-muted hover:text-fg">

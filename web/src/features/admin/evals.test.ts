@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, sortBy, statText, statusTone, type EvalRow } from './evals'
+import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, sortBy, statText, type EvalRow } from './evals'
 
 const row = (id: string, i: number, rep: number, facts: number, extra: Partial<EvalRow> = {}): EvalRow => ({
   i, id, answerable: true, rep, q: `question ${id}`, ref: 'ref', ans: 'a', facts, evidence: null, seconds: null, usage: {}, sources: 0, tools: [],
@@ -26,7 +26,6 @@ describe('evals formatting', () => {
     expect(progress(26, 78)).toBe(33)
     expect(progress(0, 0)).toBe(0)
     expect(progress(5, 4)).toBe(100)
-    expect(statusTone('done')).toBe('green')
     expect(isLive('queued') && isLive('running') && !isLive('done')).toBe(true)
   })
 })
