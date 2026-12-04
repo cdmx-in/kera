@@ -3,14 +3,11 @@ import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { Check, ChevronDown, FlaskConical, GraduationCap, Hand, Loader2, Lock, Scale, Sparkles, ThumbsUp, WandSparkles, X, type LucideIcon } from 'lucide-react'
 import { cx } from '@/lib/format'
-import {
-  asked, errorText, planned, roundText, roundTone, roundView, tally, tokensText,
-  type Mark, type Round, type Slot, type StageState, type TargetPage, type Version,
-} from './improvement'
+import { asked, canKeepAnyway, errorText, keptAgainstRule, planned, roundText, roundTone, roundView, tally, tokensText, type Mark, type Round, type Slot, type StageState, type TargetPage, type Version } from './improvement'
 import { JudgeCheckLine } from './JudgeCheck'
 import { ago } from './lib'
 import { Badge } from './ui'
-import { MeasureTiles, VerdictBanner } from './VersionCards'
+import { KeepAnyway, MeasureTiles, VerdictBanner } from './VersionCards'
 
 const STRIPES = 'bg-[linear-gradient(45deg,rgb(255_255_255/0.25)_25%,transparent_25%,transparent_50%,rgb(255_255_255/0.25)_50%,rgb(255_255_255/0.25)_75%,transparent_75%)] [background-size:1rem_1rem] motion-safe:animate-stripes'
 const SWEEP = 'h-1.5 rounded-full bg-accent-soft bg-[linear-gradient(90deg,transparent,var(--accent),transparent)] bg-no-repeat [background-size:40%_100%] motion-safe:animate-sweep'
@@ -70,10 +67,11 @@ export function RoundItem({ page, round, first }: { page: TargetPage; round: Rou
               <Slots slots={v.proposed} round={round} live={round.status === 'evaluating'} />
               <MeasureTiles v={v.proposal && v.proposal.status !== 'rejected' ? v.proposal : undefined} />
             </Stage>
-            <Stage n={5} icon={Scale} title="Keep or roll back" state={v.states[4]} note={v.proposal?.verdict ? (v.proposal.verdict.keep ? 'Kept' : 'Rolled back') : ''}>
+            <Stage n={5} icon={Scale} title="Keep or roll back" state={v.states[4]} note={v.proposal?.verdict ? (v.proposal.verdict.keep ? 'Kept' : keptAgainstRule(v.proposal) ? 'Kept anyway' : 'Rolled back') : ''}>
               {v.proposal?.verdict ? (
                 <>
                   <VerdictBanner v={v.proposal} limits={round.settings.measures} />
+                  {canKeepAnyway(page, v.proposal) && <KeepAnyway page={page} v={v.proposal} />}
                   <MeasureTiles v={v.proposal} limits={round.settings.measures} />
                 </>
               ) : (

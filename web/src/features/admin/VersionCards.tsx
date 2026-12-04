@@ -1,13 +1,15 @@
 // The versions of an improvement target as cards: what the rule said and why, the four measures, what changed.
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowDown, ArrowUp, CircleCheck, Undo2 } from 'lucide-react'
+import { api } from '@/api/client'
 import { cx } from '@/lib/format'
 import { MEASURE } from './ImproveFields'
-import { changeOf, MEASURE_LABEL, MEASURES, scoreText, verdictText, type Settings, type TargetPage, type Version } from './improvement'
+import { canKeepAnyway, changeOf, keptAgainstRule, MEASURE_LABEL, MEASURES, ruleSaid, scoreText, verdictText, type Settings, type TargetPage, type Version } from './improvement'
 import { ago } from './lib'
 import { DiffView } from './PipelineScript'
 import { collapseDiff, diffLines } from './pipelines'
-import { Badge } from './ui'
+import { attempt, Badge, Btn, Confirm } from './ui'
 import type { Tone } from './evals'
 
 const ORIGIN = { live: 'First version', outside: 'Changed by a person', improver: 'Proposed' } as const
@@ -34,14 +36,15 @@ export function VerdictBanner({ v, limits }: { v: Version; limits: Settings['mea
   const of = (tone: string) => verdict.measures.filter((c) => changeOf(c, limits[c.name])?.tone === tone)
   const broke = of('bad')
   const better = of('good')
-  const Icon = verdict.keep ? CircleCheck : Undo2
+  const against = keptAgainstRule(v)
+  const Icon = verdict.keep || against ? CircleCheck : Undo2
   return (
-    <div className={cx('flex gap-3 rounded-xl p-3.5', verdict.keep ? 'bg-ok-soft text-ok-ink' : 'bg-bad-soft text-bad-ink')} data-testid="verdict">
+    <div className={cx('flex gap-3 rounded-xl p-3.5', against ? 'bg-warn-soft text-warn-ink' : verdict.keep ? 'bg-ok-soft text-ok-ink' : 'bg-bad-soft text-bad-ink')} data-testid="verdict">
       <Icon size={20} aria-hidden className="mt-0.5 shrink-0" />
       <div className="space-y-0.5 text-sm">
         <p className="font-semibold">
           {v.origin === 'outside' && 'Advice only. '}
-          {verdictText(verdict)}
+          {against ? `${v.note.replace(/\.$/, '')}. The rule rolled it back: ${ruleSaid(verdict)}.` : verdictText(verdict)}
         </p>
         {broke.map((c) => (
           <p key={c.name}>
@@ -113,7 +116,7 @@ export function VersionList({ page }: { page: TargetPage }) {
 function VersionCard({ page, v }: { page: TargetPage; v: Version }) {
   const limits = page.rounds.find((r) => r.id === v.round_id)?.settings.measures ?? page.settings.measures
   const parent = page.versions.find((x) => x.id === v.parent_id)
-  const status = STATUS[v.status]
+  const status = keptAgainstRule(v) ? (['kept anyway', 'amber'] as [string, Tone]) : STATUS[v.status]
   const current = v.id === page.current_version_id
   return (
     <article className={cx('overflow-hidden rounded-2xl border bg-surface', current ? 'border-accent' : 'border-line')} data-testid="version-row">
@@ -126,6 +129,7 @@ function VersionCard({ page, v }: { page: TargetPage; v: Version }) {
       </header>
       <div className="space-y-4 p-4 sm:p-5">
         {v.verdict && <VerdictBanner v={v} limits={limits} />}
+        {canKeepAnyway(page, v) && <KeepAnyway page={page} v={v} />}
         <MeasureTiles v={v} limits={v.verdict ? limits : undefined} />
         {v.reason && (
           <section className="space-y-1">
@@ -133,7 +137,7 @@ function VersionCard({ page, v }: { page: TargetPage; v: Version }) {
             <p className="max-w-4xl text-sm leading-relaxed">{v.reason}</p>
           </section>
         )}
-        {v.note && <p className="text-sm text-muted">{v.note}</p>}
+        {v.note && !keptAgainstRule(v) && <p className="text-sm text-muted">{v.note}</p>}
         <div className="space-y-2">
           {parent && v.status !== 'refused' && parent.instructions !== v.instructions && (
             <More title="What changed in the instructions">
@@ -155,5 +159,42 @@ function More({ title, children }: { title: string; children: ReactNode }) {
       <summary className="cursor-pointer px-3 py-2.5 text-sm font-medium">{title}</summary>
       <div className="border-t border-line">{children}</div>
     </details>
+  )
+}
+
+/** Overrides the rule for a rolled-back proposal: nothing is measured again, and who did it is recorded. */
+export function KeepAnyway({ page, v }: { page: TargetPage; v: Version }) {
+  const qc = useQueryClient()
+  const [asking, setAsking] = useState(false)
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-line p-3.5" data-testid="keep-anyway">
+      <p className="min-w-0 flex-1 text-sm text-muted">Allow it anyway? Its scores are already measured, so nothing is asked again and no round is needed.</p>
+      <Btn onClick={() => setAsking(true)} data-testid="keep-anyway-open">
+        Keep anyway
+      </Btn>
+      <Confirm
+        open={asking}
+        title="Keep this version against the rule?"
+        confirmLabel="Keep anyway"
+        body={
+          <div className="space-y-2">
+            <p>The rule rolled it back: {v.verdict ? ruleSaid(v.verdict) : ''}. Keeping it overrides that, and the page will say so.</p>
+            <p>
+              {page.managed
+                ? 'A config file manages this assistant, so Kera does not write it: the version is marked kept and its instructions are shown to copy into the file.'
+                : 'Users get it right away. If someone edited the assistant meanwhile, nothing is written.'}
+            </p>
+            <p>Later rounds start from it.</p>
+          </div>
+        }
+        onClose={() => setAsking(false)}
+        onConfirm={async () => {
+          if (await attempt(async () => { await api(`/api/v1/improver/versions/${v.id}/keep`, { method: 'POST' }) }, 'Kept')) {
+            setAsking(false)
+            await Promise.all([qc.invalidateQueries({ queryKey: ['admin', 'improver'] }), qc.invalidateQueries({ queryKey: ['admin', 'evals'] })])
+          }
+        }}
+      />
+    </div>
   )
 }

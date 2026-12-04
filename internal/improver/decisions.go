@@ -5,6 +5,7 @@ package improver
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -128,5 +129,73 @@ func (s *Service) rejectRecipe(r *http.Request) (int, any, error) {
 		return 0, nil, errNotWaiting
 	}
 	s.resume(round.ID, auth.FromContext(ctx))
+	return http.StatusOK, done, nil
+}
+
+// keepAnyway is an admin's decision to keep a version the rule rolled back after measuring it (worse, no gain or an
+// objective missed; not a missing grade, which measured nothing). The rule's answer stays on the version: only its
+// status, note and decider change. It is written where users get it exactly as a kept version is, so it is refused
+// when that would undo something newer: a round is open, the assistant was edited, or the target has moved on.
+func (s *Service) keepAnyway(r *http.Request) (int, any, error) {
+	ctx, u := r.Context(), auth.FromContext(r.Context())
+	cand, err := s.version(ctx, r.PathValue("id"))
+	if err != nil {
+		return 0, nil, err
+	}
+	t, err := s.target(ctx, cand.TargetID)
+	if err != nil {
+		return 0, nil, err
+	}
+	switch {
+	case cand.Origin != "improver" || cand.Status != "rolled_back" || cand.Verdict == nil ||
+		!slices.Contains([]string{codeWorse, codeNoGain, codeObjective}, cand.Verdict.Code):
+		return 0, nil, api.Errf(http.StatusConflict, "not_keepable", "only a proposal that the rule rolled back after measuring it can be kept")
+	case cand.ParentID != t.CurrentID:
+		return 0, nil, api.Errf(http.StatusConflict, "superseded", "the target has moved on from the version this was proposed for")
+	}
+	applied := false
+	err = pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		var open bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM improver_round WHERE target_id = $1 AND `+openRound+`)`, t.ID).Scan(&open); err != nil {
+			return err
+		}
+		if open {
+			return api.Errf(http.StatusConflict, "round_open", "stop or finish the round first")
+		}
+		var from content // what users get now, as far as Kera knows
+		if err := tx.QueryRow(ctx, `SELECT instructions, model, effort FROM improver_version WHERE target_id = $1 AND applied`, t.ID).
+			Scan(&from.Instructions, &from.Model, &from.Effort); err != nil {
+			return err
+		}
+		same, written, err := s.apply(ctx, tx, t, from, cand.content())
+		if err != nil {
+			return err
+		}
+		if !same {
+			return api.Errf(http.StatusConflict, "target_changed", "the assistant was changed since: nothing was written")
+		}
+		applied = written
+		if applied {
+			if _, err := tx.Exec(ctx, `UPDATE improver_version SET applied = false WHERE target_id = $1`, t.ID); err != nil {
+				return err
+			}
+		}
+		tag, err := tx.Exec(ctx, `UPDATE improver_version SET status = 'kept', applied = $2, note = $3, decided_by = $4, decided_at = now()
+			WHERE id = $1 AND status = 'rolled_back'`, cand.ID, applied, "Kept by "+u.Name+" against the rule.", u.ID)
+		if err == nil && tag.RowsAffected() == 0 {
+			return errNotWaiting
+		}
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `UPDATE improver_target SET current_version_id = $2, updated_at = now() WHERE id = $1`, t.ID, cand.ID)
+		return err
+	})
+	if err != nil {
+		return 0, nil, err
+	}
+	if applied {
+		s.written(ctx, u, t, cand, true)
+	}
 	return http.StatusOK, done, nil
 }

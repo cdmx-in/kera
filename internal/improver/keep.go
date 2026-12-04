@@ -57,7 +57,7 @@ func (s *Service) judge(ctx context.Context, r *Round, u *auth.User, t Target, c
 		return err
 	})
 	if err == nil && applied {
-		s.written(ctx, u, t, cand)
+		s.written(ctx, u, t, cand, false)
 	}
 	return err
 }
@@ -104,8 +104,11 @@ func applyCowork(ctx context.Context, tx pgx.Tx, from, to content) (same, writte
 }
 
 // written makes a change to the live version take effect and records who stood behind it.
-func (s *Service) written(ctx context.Context, u *auth.User, t Target, v Version) {
+func (s *Service) written(ctx context.Context, u *auth.User, t Target, v Version, againstRule bool) {
 	e := audit.Event{Action: "model.update", TargetID: t.Ref, ActorID: u.ID, Meta: map[string]any{"improver_version": v.ID}}
+	if againstRule {
+		e.Meta["against_rule"] = true
+	}
 	if t.Kind == kindCowork {
 		e.Action, e.Meta["settings"] = "settings.update", []string{coworkKey}
 		if eng := s.engine(); eng != nil {

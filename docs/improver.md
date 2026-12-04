@@ -100,6 +100,12 @@ edited the assistant while the round ran, nothing is written and the version is 
 An assistant that a config file manages (`kera apply`) is never written. The version is marked kept, not live, and the page
 shows its instructions, base model and reasoning effort to copy into the file. Later rounds build on it.
 
+**Keep anyway.** A proposal the rule rolled back after measuring it (worse than a tolerance, no gain, or an objective
+missed; not a missing grade) can still be kept by an admin, without another round: its scores are already there. The rule's
+answer stays on the version, which is marked **kept anyway** with who decided; it is written exactly as a kept version is
+(audit event `model.update` with `against_rule`). It is refused while a round is open, when the assistant was edited since,
+or when the target has moved on from the version it was proposed for. Later rounds start from it.
+
 ## The rule
 
 Compared on the held-out questions only, as the mean of two runs: the judge's grade, required facts found, answers with
@@ -166,4 +172,5 @@ All routes are under `/api/v1/improver` and need an admin session or key.
 | `POST /targets/{id}/rounds` | start a round (409 `round_open`, `not_evaluable`) |
 | `POST /rounds/{id}/stop` | stop it |
 | `POST /versions/{id}/approve`, `.../reject` | decide on a proposal; reject takes `{reason}` (422 `quotes_held_out`) |
+| `POST /versions/{id}/keep` | keep a rolled-back proposal against the rule (409 `not_keepable`, `round_open`, `target_changed`, `superseded`) |
 | `POST /rounds/{id}/recipe/approve`, `.../reject` | decide on a proposed recipe; reject takes `{reason}` |

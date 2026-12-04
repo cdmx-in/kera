@@ -79,6 +79,7 @@ func (s *Service) routes(h interface {
 
 		"POST /api/v1/improver/versions/{id}/approve":      s.approveVersion,
 		"POST /api/v1/improver/versions/{id}/reject":       s.rejectVersion,
+		"POST /api/v1/improver/versions/{id}/keep":         s.keepAnyway,
 		"POST /api/v1/improver/rounds/{id}/recipe/approve": s.approveRecipe,
 		"POST /api/v1/improver/rounds/{id}/recipe/reject":  s.rejectRecipe,
 	} {

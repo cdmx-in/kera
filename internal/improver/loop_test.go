@@ -414,3 +414,88 @@ func TestOneWorkerAfterAProposal(t *testing.T) {
 		t.Fatalf("the goroutine went on: %d improver calls", n)
 	}
 }
+
+// rolledBack runs a round whose proposal the rule rolls back (every answer of it is graded 0) and stops the round.
+func rolledBack(t *testing.T, g *rig, id string) Version {
+	t.Helper()
+	round := g.wait(g.start(id).ID, "awaiting_version", "failed")
+	g.fake.mu.Lock()
+	g.fake.grade = func(string) string { return `{"score": 0, "invented": false, "note": "wrong"}` }
+	g.fake.mu.Unlock()
+	v, r := g.verdict(round.ID)
+	if v.Status != "rolled_back" || v.Verdict.Code != codeWorse {
+		t.Fatalf("%+v %+v", v, v.Verdict)
+	}
+	g.ok("POST", "/api/v1/improver/rounds/"+r.ID+"/stop", "", nil)
+	return v
+}
+
+func (g *rig) keepAnyway(v Version) (int, string) {
+	code, b := g.do("POST", "/api/v1/improver/versions/"+v.ID+"/keep", "")
+	return code, string(b)
+}
+
+func TestKeepAnywayOverridesTheRule(t *testing.T) {
+	t.Run("an open round blocks it, then it is written like a kept version, once", func(t *testing.T) {
+		g := newRig(t)
+		id := g.target("helper", nil)
+		round := g.wait(g.start(id).ID, "awaiting_version", "failed")
+		g.fake.mu.Lock()
+		g.fake.grade = func(string) string { return `{"score": 0, "invented": false, "note": "wrong"}` }
+		g.fake.mu.Unlock()
+		v, _ := g.verdict(round.ID)
+		if code, b := g.keepAnyway(v); code != http.StatusConflict || !strings.Contains(b, "round_open") {
+			t.Fatal(code, b)
+		}
+		g.ok("POST", "/api/v1/improver/rounds/"+round.ID+"/stop", "", nil)
+		if code, b := g.keepAnyway(v); code != http.StatusOK {
+			t.Fatal(code, b)
+		}
+		got, _ := g.s.version(context.Background(), v.ID)
+		if got.Status != "kept" || !got.Applied || got.Verdict.Keep || got.Verdict.Code != codeWorse || !strings.Contains(got.Note, "Kept by Ada") {
+			t.Fatalf("%+v %+v", got, got.Verdict)
+		}
+		if !strings.HasPrefix(g.liveRow(), v.Instructions+"|") {
+			t.Fatal(g.liveRow())
+		}
+		page, applied := g.page(id), 0
+		for _, x := range page.Versions {
+			if x.Applied {
+				applied++
+			}
+		}
+		if page.CurrentID != v.ID || applied != 1 {
+			t.Fatalf("%s %d", page.CurrentID, applied)
+		}
+		if code, b := g.keepAnyway(v); code != http.StatusConflict || !strings.Contains(b, "not_keepable") {
+			t.Fatal(code, b)
+		}
+	})
+	t.Run("an assistant a config file manages is not written", func(t *testing.T) {
+		g := newRig(t)
+		g.sql(`UPDATE model SET managed = true WHERE id = 'helper'`)
+		before := g.liveRow()
+		id := g.target("helper", nil)
+		v := rolledBack(t, g, id)
+		if code, b := g.keepAnyway(v); code != http.StatusOK {
+			t.Fatal(code, b)
+		}
+		got, _ := g.s.version(context.Background(), v.ID)
+		if got.Status != "kept" || got.Applied || g.liveRow() != before || g.page(id).CurrentID != v.ID {
+			t.Fatalf("%+v %s", got, g.liveRow())
+		}
+	})
+	t.Run("an edit made since is not overwritten", func(t *testing.T) {
+		g := newRig(t)
+		id := g.target("helper", nil)
+		v := rolledBack(t, g, id)
+		g.sql(`UPDATE model SET system_prompt = 'Edited by a person.' WHERE id = 'helper'`)
+		if code, b := g.keepAnyway(v); code != http.StatusConflict || !strings.Contains(b, "target_changed") {
+			t.Fatal(code, b)
+		}
+		got, _ := g.s.version(context.Background(), v.ID)
+		if got.Status != "rolled_back" || !strings.HasPrefix(g.liveRow(), "Edited by a person.|") || g.page(id).CurrentID == v.ID {
+			t.Fatalf("%+v %s", got, g.liveRow())
+		}
+	})
+}

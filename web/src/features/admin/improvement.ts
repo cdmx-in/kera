@@ -137,10 +137,20 @@ const VERDICTS: Record<string, string> = {
   target_changed: 'Roll back: the live version was changed during the round',
 }
 export const verdictText = (v: Verdict) => VERDICTS[v.code] ?? v.code
+/** What the rule said of a rolled-back version, to follow "which rolled it back:". */
+export const ruleSaid = (v: Verdict) => verdictText(v).replace('Roll back: ', '')
+
+/** Kept by an admin although the rule rolled it back. */
+export const keptAgainstRule = (v: Pick<Version, 'status' | 'verdict'>) => v.status === 'kept' && !!v.verdict && !v.verdict.keep
+
+/** A proposal the rule rolled back after measuring it, which an admin may still keep: made for the current version, no round open. */
+export const canKeepAnyway = (page: Pick<TargetPage, 'current_version_id' | 'open_round'>, v: Version) =>
+  v.origin === 'improver' && v.status === 'rolled_back' && !page.open_round && v.parent_id === page.current_version_id && ['worse', 'no_gain', 'objective'].includes(v.verdict?.code ?? '')
 
 /** What the Evals list gets with a run of a proposal. */
 export interface RunProposal {
   target_id: string
+  status: string
   verdict: Verdict | null
   limits: Settings['measures']
   round_status: string
@@ -153,6 +163,7 @@ export function outcome(p: RunProposal): { word: string; tone: Tone; why: string
   const v = p.verdict
   if (!v) return p.round_status === 'evaluating' ? { word: 'Being measured', tone: 'accent', why: '' } : { word: 'Not judged', tone: 'grey', why: 'The round ended before the two could be compared.' }
   if (v.keep) return { word: 'Kept', tone: 'green', why: 'Better by more than the noise, and nothing worse than allowed.' }
+  if (p.status === 'kept') return { word: 'Kept anyway', tone: 'amber', why: `An admin kept it against the rule, which said: ${ruleSaid(v)}.` }
   const broke = v.code === 'worse' ? v.measures.filter((c) => changeOf(c, p.limits[c.name])?.tone === 'bad') : []
   const why = broke.length ? `${broke.map((c) => MEASURE_LABEL[c.name]).join(' and ')} got worse by more than allowed.` : `${verdictText(v).replace('Roll back: ', '')}.`
   return { word: 'Rolled back', tone: 'red', why: why[0].toUpperCase() + why.slice(1) }

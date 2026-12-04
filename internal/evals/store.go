@@ -182,7 +182,7 @@ func (s *Store) listSets(ctx context.Context) ([]SetRow, error) {
 const runCols = `r.id, r.set_id, s.name, r.model_id, r.repeats, r.judge_model, r.source, r.status, r.done, r.total, r.error, r.meta, r.summary,
 	COALESCE(r.created_by, ''), r.split, COALESCE(r.version_id, ''),
 	COALESCE((SELECT v.parent_id FROM improver_version v WHERE v.id = r.version_id AND v.round_id = r.round_id AND v.origin = 'improver'), ''),
-	(SELECT jsonb_build_object('target_id', v.target_id, 'verdict', v.verdict, 'limits', o.settings->'measures', 'round_status', o.status,
+	(SELECT jsonb_build_object('target_id', v.target_id, 'status', v.status, 'verdict', v.verdict, 'limits', o.settings->'measures', 'round_status', o.status,
 		'started', extract(epoch FROM o.created_at)::bigint)
 		FROM improver_version v JOIN improver_round o ON o.id = v.round_id WHERE v.id = r.version_id AND v.round_id = r.round_id AND v.origin = 'improver'),
 	extract(epoch FROM r.created_at)::bigint, extract(epoch FROM r.started_at)::bigint, extract(epoch FROM r.finished_at)::bigint`

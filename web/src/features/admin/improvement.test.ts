@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version, localProblems, roundAnswers, tokensText, asked, planned, roundView, tally, changeOf, outcome, type RunProposal } from './improvement'
+import { errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version, localProblems, roundAnswers, tokensText, asked, planned, roundView, tally, changeOf, outcome, canKeepAnyway, keptAgainstRule, type RunProposal } from './improvement'
 
 const scores: Scores = { runs: 2, ungraded: 0, judge: 66.666, facts: 50, invented: 0, tokens: 12345.6 }
 
@@ -116,7 +116,7 @@ describe('what a measure did', () => {
 
 describe('what became of a proposal', () => {
   const limits = { judge: { noise: 8, tolerance: 8 }, facts: { noise: 8, tolerance: 8 }, invented: { noise: 8, tolerance: 8 }, tokens: { noise: 15, tolerance: 30 } }
-  const said = (verdict: RunProposal['verdict'], round_status = 'done') => outcome({ target_id: 't', verdict, limits, round_status, started: 1 })
+  const said = (verdict: RunProposal['verdict'], round_status = 'done', status = 'rolled_back') => outcome({ target_id: 't', status, verdict, limits, round_status, started: 1 })
   it('names the measures that rolled it back', () => {
     const measures = [{ name: 'judge' as const, cur: 64.6, cand: 75, delta: 10.4 }, { name: 'tokens' as const, cur: 100, cand: 131.1, delta: -31.1 }]
     expect(said({ keep: false, code: 'worse', measures })).toEqual({ word: 'Rolled back', tone: 'red', why: 'Tokens per answer got worse by more than allowed.' })
@@ -126,5 +126,27 @@ describe('what became of a proposal', () => {
     expect(said({ keep: false, code: 'no_gain', measures: [] }).why).toBe('No gain above the noise.')
     expect(said(null, 'evaluating').word).toBe('Being measured')
     expect(said(null, 'stopped').word).toBe('Not judged')
+  })
+})
+
+describe('keeping a rolled-back proposal anyway', () => {
+  const rolled = (over: Partial<Version> = {}) => ({ origin: 'improver', status: 'rolled_back', parent_id: 'cur', verdict: { keep: false, code: 'worse', measures: [] }, ...over }) as Version
+  const page = { current_version_id: 'cur', open_round: null } as unknown as Parameters<typeof canKeepAnyway>[0]
+  it('offers it for a measured proposal made for the current version, with no round open', () => {
+    expect(canKeepAnyway(page, rolled())).toBe(true)
+    expect(canKeepAnyway(page, rolled({ verdict: { keep: false, code: 'no_gain', measures: [] } }))).toBe(true)
+  })
+  it('does not when nothing was measured, the target moved on, a round is open, or it is not a proposal', () => {
+    expect(canKeepAnyway(page, rolled({ verdict: { keep: false, code: 'no_grade', measures: [] } }))).toBe(false)
+    expect(canKeepAnyway(page, rolled({ verdict: { keep: false, code: 'target_changed', measures: [] } }))).toBe(false)
+    expect(canKeepAnyway(page, rolled({ parent_id: 'older' }))).toBe(false)
+    expect(canKeepAnyway({ ...page, open_round: {} } as never, rolled())).toBe(false)
+    expect(canKeepAnyway(page, rolled({ origin: 'outside' }))).toBe(false)
+    expect(canKeepAnyway(page, rolled({ status: 'kept' }))).toBe(false)
+  })
+  it('says a kept version went against the rule, in the list too', () => {
+    expect(keptAgainstRule(rolled({ status: 'kept' }))).toBe(true)
+    expect(keptAgainstRule(rolled({ status: 'kept', verdict: { keep: true, code: 'better', measures: [] } }))).toBe(false)
+    expect(outcome({ target_id: 't', status: 'kept', verdict: { keep: false, code: 'worse', measures: [] }, limits: {} as never, round_status: 'done', started: 1 })).toMatchObject({ word: 'Kept anyway', tone: 'amber' })
   })
 })

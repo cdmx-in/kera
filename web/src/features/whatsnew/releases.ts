@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
+import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -55,6 +55,14 @@ export const RELEASES: Release[] = [
         text: 'Each round now shows its stages with live progress and a pass, partly or fail square for every question as it is graded. Versions are cards that say plainly why one was kept or rolled back.',
         for: 'admin',
         link: { to: '/admin/improvement', label: 'Open Improvement' },
+      },
+      {
+        icon: ShieldAlert,
+        title: 'Keep a rolled-back proposal anyway',
+        text: 'When the rule rolls a proposal back but you would accept the trade (for example more tokens for better answers), keep it yourself without another round. The page and the audit log say it went against the rule.',
+        for: 'admin',
+        link: { to: '/admin/improvement', label: 'Open Improvement' },
+        limits: ['Only a proposal that was measured, for the version that is current now, while no round is open.'],
       },
     ],
   },
