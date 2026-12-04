@@ -9,7 +9,7 @@ version only if a fixed rule says it is better on questions the proposal was not
 - An **eval set** ([evals.md](evals.md)) whose questions carry `"split": "dev"` or `"split": "test"` and required facts. The
   `test` questions are the held-out ones: they decide, and nothing about them but scores is used to change anything.
 - A judge and an improver model. Nothing needs setting up: the task model is used (Settings > Tasks), else the assistant's
-  own base model, so an install with one local model works.
+  own base model, so an install with one local model works. How far to trust the judge is [for you to check](#can-you-trust-the-judge).
 
 ## Adding a target
 
@@ -55,10 +55,13 @@ answered. A restart of Kera fails a round that was working; one that waits for y
 ## Can you trust the judge?
 
 Cohen's kappa measures how far a judge's grades agree with a person's beyond chance (0 is chance, 1 full agreement, 0.6
-or more a common bar). Kera does not measure it, so before relying on small gains read a sample of graded answers in
-Evals and compare them with your own judgement.
+or more a common bar). Kera measures it from your own grades: see [Checking the judge](evals.md#checking-the-judge). The
+target's page says where the judge of that set stands, and offers a check once it has graded 20 answers there. Do it
+before relying on small gains. It informs you only: the rule does not use it.
 
 ## What the improver can see
+
+It never gets a person's grades or notes from a [judge check](evals.md#checking-the-judge), and neither does any model.
 
 Of the held-out questions it gets the four scores, and the verdicts made of them. It never gets their questions, reference
 answers, answers, judge notes or tool results. A rejection reason that repeats six words in a row of a held-out question or
@@ -149,9 +152,9 @@ All routes are under `/api/v1/improver` and need an admin session or key.
 | Route | |
 |---|---|
 | `GET/POST /targets` | list; add `{"kind":"assistant","ref":<model id>,"set_id":<set>}` or `{"kind":"cowork","set_id":<set>,"run_model":<model id>}`, optionally with `settings` (the whole object, checked as `PUT` checks it; the defaults when absent) |
-| `GET /new?kind=&ref=` | what a new target starts from: default `settings`, the live `model` and `effort`, `managed`, `min_spend_limit` |
+| `GET /new?kind=&ref=` | what a new target starts from: default `settings`, the live `model` and `effort`, `managed`, `min_spend_limit`, and `default_judge`, the judge used when none is picked (`&run_model=` for the Cowork prompt) |
 | `GET /sets` | the eval sets with `dev`, `test`, `with_facts`, `in_use` and `problem` (`no_split`, `no_facts` or empty) |
-| `GET/PUT/DELETE /targets/{id}` | page data; save `{set_id, settings}`; remove |
+| `GET/PUT/DELETE /targets/{id}` | page data (`judge` = the judge model a round would use now); save `{set_id, settings}`; remove |
 | `POST /targets/{id}/rounds` | start a round (409 `round_open`, `not_evaluable`) |
 | `POST /rounds/{id}/stop` | stop it |
 | `POST /versions/{id}/approve`, `.../reject` | decide on a proposal; reject takes `{reason}` (422 `quotes_held_out`) |

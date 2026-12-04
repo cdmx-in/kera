@@ -15,6 +15,7 @@ import {
 } from './improvement'
 import { chatModels, type FieldErrors, ModelSettings, RuleSettings, RunModelField, SetChooser, SpendSettings, useSetChoices } from './ImproveFields'
 import { NewTargetPage } from './ImproveNew'
+import { JudgeCheckLine } from './JudgeCheck'
 import { ago } from './lib'
 import { attempt, Badge, Bar, Btn, Card, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
@@ -103,6 +104,7 @@ function TargetDetail({ id }: { id: string }) {
         {cowork && 'These instructions are part of every Cowork task of every user: a version that is kept changes all of them. '}
         {t.managed && `${cowork ? 'The prompt' : 'This assistant'} is managed by the config file, so Kera never writes it.`}
       </p>
+      <JudgeCheckLine setId={t.set_id} judge={t.settings.judge_model || t.judge} />
       <p className="text-sm text-muted" data-testid="data-warning">
         The questions are asked as your account: answers can use your knowledge access, connected apps and earlier chats. The judge model receives every answer, and the improver model the instructions and the dev answers. If those models are hosted, that text leaves your servers.
       </p>

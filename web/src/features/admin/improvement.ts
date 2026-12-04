@@ -98,6 +98,8 @@ export interface TargetPage {
   rounds: Round[]
   open_round: Round | null
   builtin_recipe: string
+  /** the judge model a round would use now */
+  judge: string
 }
 
 /** The version of a round that waits for a decision, and the one it was made from. */
@@ -190,6 +192,7 @@ export interface NewTarget {
   effort: string
   managed: boolean
   min_spend_limit: number
+  default_judge: string
 }
 
 type Measures = Settings['measures']

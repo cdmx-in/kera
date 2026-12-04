@@ -12,6 +12,7 @@ import { enc } from './api'
 import {
   type CaseAgg, type CaseDelta, type EvalGroup, type EvalRow, type EvalRun, type EvalSummary, FULL, groupCases, isLive, pct, progress, rateText, saveText, sortBy, statText, statusTone,
 } from './evals'
+import { JudgeCheckLine } from './JudgeCheck'
 import { num } from './lib'
 import { attempt, Badge, Btn, Card, Check, Confirm, inputCls, Kpi, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
@@ -137,6 +138,13 @@ export function RunPage({ id }: { id: string }) {
             {d.summary.answers > 0 ? (
               <>
                 <Headline s={d.summary} />
+                {d.run.judge_model && d.run.status === 'done' && (
+                  <Card title="Judge check" hint="Grade some of this judge's answers yourself, before reading them on the Answers tab.">
+                    <div className="p-5">
+                      <JudgeCheckLine setId={d.run.set_id} judge={d.run.judge_model} />
+                    </div>
+                  </Card>
+                )}
                 <Breakdown s={d.summary} />
               </>
             ) : (

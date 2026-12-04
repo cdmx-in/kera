@@ -11,6 +11,7 @@ import type { Model } from '@/api/types'
 import { cx } from '@/lib/format'
 import { Select } from '@/ui/Select'
 import { choiceCard } from '@/features/cowork/wizard/ui'
+import { JudgeCheckLine } from './JudgeCheck'
 import { lowerIsBetter, MEASURE_LABEL, MEASURES, optional, pointsText, presetOf, STRICT, type MeasureName, type Preset, type SetChoice, type Settings } from './improvement'
 import { SetEditor } from './SetEditor'
 import { setReasons } from './setdraft'
@@ -313,24 +314,19 @@ export function RunModelField({ value, onChange, models, error }: { value: strin
   )
 }
 
-/** Kera does not compute kappa: this only says what it is and what to do without it. */
-function JudgeKappa() {
+/** The judge check, boxed for the place it takes among the model settings. */
+export function JudgeCheckBox({ setId, judge }: { setId?: string; judge?: string }) {
   return (
-    <aside className="rounded-2xl border border-dashed border-warn bg-warn-soft p-4 text-sm" aria-label="Can you trust the judge?" data-testid="judge-kappa">
-      <h4 className="flex flex-wrap items-center gap-2 font-semibold">
-        <GraduationCap size={17} aria-hidden /> Can you trust the judge? <Chip tone="warn">Kera does not measure this yet</Chip>
+    <aside className="space-y-1.5 rounded-2xl border border-line bg-surface p-4" aria-label="Can you trust the judge?">
+      <h4 className="flex items-center gap-2 text-sm font-semibold">
+        <GraduationCap size={17} aria-hidden /> Can you trust the judge?
       </h4>
-      <p className="mt-1.5 leading-relaxed">
-        The usual check is <b>Cohen's kappa</b>: how far the judge's grades agree with a person's, beyond what chance alone would give. 0 is chance, 1 is full agreement, and 0.6 or more is a common bar.
-      </p>
-      <p className="mt-1.5 leading-relaxed">
-        Before you rely on small gains, open a run in Evals, read a sample of graded answers and compare each grade with your own judgement.
-      </p>
+      <JudgeCheckLine setId={setId} judge={judge} passive />
     </aside>
   )
 }
 
-export function ModelSettings({ value, onChange, models, cowork, errors }: { value: Settings; onChange: (s: Settings) => void; models: Model[]; cowork: boolean; errors: FieldErrors }) {
+export function ModelSettings({ value, onChange, models, cowork, errors, judgeCheck }: { value: Settings; onChange: (s: Settings) => void; models: Model[]; cowork: boolean; errors: FieldErrors; judgeCheck?: ReactNode }) {
   const base = models.filter((m) => !baseOf(m) || value.models_allowed.includes(m.id))
   const auto = [{ value: '', label: AUTO }, ...modelOptions(models)]
   const allow = (id: string, on: boolean) => onChange({ ...value, models_allowed: on ? [...value.models_allowed, id] : value.models_allowed.filter((x) => x !== id) })
@@ -340,7 +336,7 @@ export function ModelSettings({ value, onChange, models, cowork, errors }: { val
         <Param icon={Gavel} title="Judge model" about="Grades every answer against the reference, the held-out ones too. Prefer a different model from the one that answers. Changing it later starts the scores over." error={errors.judge_model}>
           <Select aria-label="Judge model" data-testid="judge-model" aria-invalid={!!errors.judge_model} value={value.judge_model} onChange={(v) => onChange({ ...value, judge_model: v })} options={auto} />
         </Param>
-        <JudgeKappa />
+        {judgeCheck}
         <Param icon={WandSparkles} tone="ok" title="Improver model" about="Reads the instructions and the dev answers and writes the proposals. A stronger model tends to write better ones; give it a long context." error={errors.improver_model}>
           <Select aria-label="Improver model" data-testid="improver-model" aria-invalid={!!errors.improver_model} value={value.improver_model} onChange={(v) => onChange({ ...value, improver_model: v })} options={auto} />
         </Param>

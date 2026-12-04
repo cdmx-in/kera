@@ -10,6 +10,7 @@ import { Dialog, DialogHeader, IconButton } from '@/ui/Dialog'
 import { Select } from '@/ui/Select'
 import { enc } from './api'
 import { ComparePage, ProgressBar, RUNS, RunPage, SETS, useRuns } from './EvalRun'
+import { CheckPage } from './JudgeCheck'
 import { SetEditor } from './SetEditor'
 import { type EvalRun, type EvalSet, isLive, plannedCalls, pct, statusTone } from './evals'
 import { ago } from './lib'
@@ -17,6 +18,7 @@ import { attempt, Badge, Btn, Card, Check, Confirm, Field, inputCls, Loading, Pa
 
 export function EvalsPage({ sub, item, item2 }: { sub?: string; item?: string; item2?: string }) {
   if (sub === 'run' && item) return <RunPage id={item} />
+  if (sub === 'check' && item) return <CheckPage key={item} id={item} />
   if (sub === 'compare' && item && item2) return <ComparePage a={item} b={item2} />
   return <EvalsHome />
 }

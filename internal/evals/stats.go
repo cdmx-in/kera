@@ -354,3 +354,73 @@ func cost(rows []Row) Cost {
 	}
 	return c
 }
+
+// graded is one answer both a person and the judge graded 0 to 2; weight is how many answers of the pool it stands for.
+type graded struct {
+	person, judge int
+	weight        float64
+}
+
+// kappa is Cohen's kappa of m[person][judge]: 1 is full agreement, 0 what the two sets of grades would give by chance.
+// linear counts a 1 against a 2 as half the miss of a 0 against a 2, as the mean of the grades does. nil when chance
+// leaves nothing to disagree about.
+func kappa(m [3][3]float64, linear bool) *float64 {
+	var rows, cols [3]float64
+	total := 0.0
+	for i := range m {
+		for j, v := range m[i] {
+			rows[i] += v
+			cols[j] += v
+			total += v
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	seen, chance := 0.0, 0.0
+	for i := range m {
+		for j, v := range m[i] {
+			w := 0.0
+			switch {
+			case linear:
+				w = math.Abs(float64(i-j)) / 2
+			case i != j:
+				w = 1
+			}
+			seen += w * v
+			chance += w * rows[i] * cols[j] / total
+		}
+	}
+	if chance == 0 {
+		return nil
+	}
+	k := 1 - seen/chance
+	return &k
+}
+
+const kappaResamples = 1000
+
+// kappaCI is the percentile interval of the linear kappa over resamples within each stratum (fixed seed). Resamples
+// without a kappa are dropped.
+func kappaCI(strata [][]graded) *[2]float64 {
+	rnd := rand.New(rand.NewPCG(20261204, 1))
+	var sims []float64
+	for range kappaResamples {
+		var m [3][3]float64
+		for _, g := range strata {
+			for range g {
+				x := g[rnd.IntN(len(g))]
+				m[x.person][x.judge] += x.weight
+			}
+		}
+		if k := kappa(m, true); k != nil {
+			sims = append(sims, *k)
+		}
+	}
+	if len(sims) == 0 {
+		return nil
+	}
+	sort.Float64s(sims)
+	n := float64(len(sims))
+	return &[2]float64{sims[int(n*0.025)], sims[min(len(sims)-1, int(n*0.975))]}
+}

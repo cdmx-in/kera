@@ -14,7 +14,7 @@ import { Stepper } from '@/features/cowork/wizard/Stepper'
 import { enc } from './api'
 import { MEASURE_LABEL, MEASURES, pointsText, presetOf, type NewTarget, type Settings, type TargetRow } from './improvement'
 import {
-  baseOf, chatModels, Chip, Choice, type FieldErrors, IconTile, modelName, modelOptions, ModelSettings, Param, Problem, RuleSettings, RunModelField, SetChooser, SpendSettings, SplitExplainer, useSetChoices,
+  baseOf, chatModels, Chip, Choice, type FieldErrors, IconTile, JudgeCheckBox, modelName, modelOptions, ModelSettings, Param, Problem, RuleSettings, RunModelField, SetChooser, SpendSettings, SplitExplainer, useSetChoices,
 } from './ImproveFields'
 import { Btn, Loading } from './ui'
 
@@ -60,8 +60,9 @@ export function NewTargetPage() {
   const runModel = pickedRun || assistants[0]?.id || chat[0]?.id || ''
 
   const start = useQuery({
-    queryKey: ['admin', 'improver', 'new', kind, cowork ? '' : ref],
-    queryFn: () => api<NewTarget>(`${BASE}/new?kind=${kind}&ref=${enc(cowork ? '' : ref)}`),
+    // the Cowork prompt's default judge follows what runs its tasks
+    queryKey: ['admin', 'improver', 'new', kind, cowork ? runModel : ref],
+    queryFn: () => api<NewTarget>(`${BASE}/new?kind=${kind}&ref=${enc(cowork ? '' : ref)}${cowork ? `&run_model=${enc(runModel)}` : ''}`),
     enabled: cowork || !!ref,
   })
   const defaults = start.data?.settings
@@ -233,7 +234,7 @@ export function NewTargetPage() {
             {step === 'models' && settings && (
               <>
                 <StepHeader title="Which models do the work?">Automatic uses the task model (Settings &gt; Tasks), else the base model of what is measured, so one model is enough. The judge receives every answer, and the improver the instructions and dev answers: if they are hosted, that text leaves your server.</StepHeader>
-                <ModelSettings value={settings} onChange={setSettings} models={chat} cowork={cowork} errors={errors} />
+                <ModelSettings value={settings} onChange={setSettings} models={chat} cowork={cowork} errors={errors} judgeCheck={<JudgeCheckBox setId={set?.id} judge={settings.judge_model || start.data?.default_judge} />} />
               </>
             )}
 

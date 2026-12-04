@@ -1,7 +1,11 @@
 package evals
 
 import (
+	"fmt"
+	"maps"
 	"math"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -199,5 +203,104 @@ func TestBootstrapIntervalOfConstantsIsThatConstant(t *testing.T) {
 	ci := bootstrapCI([]float64{0.25, 0.25, 0.25, 0.25})
 	if ci == nil || ci[0] != 0.25 || ci[1] != 0.25 {
 		t.Fatalf("%v", ci)
+	}
+}
+
+// The vectors are the ones the command-line analysis was checked against by hand.
+func TestKappaMatchesHandCalculation(t *testing.T) {
+	m := [3][3]float64{{5, 1, 0}, {1, 4, 1}, {0, 1, 7}}
+	near(t, "plain", *kappa(m, false), 0.6970)
+	near(t, "linear", *kappa(m, true), 0.7778)
+	near(t, "judge always right, person split", *kappa([3][3]float64{{10, 0, 0}, {5, 0, 0}}, false), 0)
+	if k := kappa([3][3]float64{{}, {}, {0, 0, 9}}, true); k != nil {
+		t.Errorf("one grade for everything: %v", *k)
+	}
+	if k := kappa([3][3]float64{}, true); k != nil {
+		t.Errorf("nothing graded: %v", *k)
+	}
+}
+
+// judged makes n items the judge graded j and the person p.
+func judged(n, p, j int) []judgedItem {
+	out := make([]judgedItem, n)
+	for i := range out {
+		score := p
+		out[i] = judgedItem{blindItem: blindItem{N: i, Score: &score}, Judge: judgeGrade{Score: j}}
+	}
+	return out
+}
+
+func TestKappaReweightsStrata(t *testing.T) {
+	// pool shares as sampled: the plain kappa of the sample
+	var items []judgedItem
+	for p, row := range [3][3]int{{5, 1, 0}, {1, 4, 1}, {0, 1, 7}} {
+		for j, n := range row {
+			items = append(items, judged(n, p, j)...)
+		}
+	}
+	res := agreement(items, map[string]int{"0": 6, "1": 6, "2": 8})
+	near(t, "linear", *res.Kappa, 0.7778)
+	near(t, "plain", *res.PlainKappa, 0.6970)
+	if res.N != 20 || res.Same != 16 || res.Lenient != 2 || res.Harsh != 2 || res.ByJudge[2].Agree != 7 || res.ByJudge[2].N != 8 {
+		t.Fatalf("%+v", res)
+	}
+
+	// 90 "2" and 10 "0" in the pool, 10 of each graded: a "2" counts 9 times, a "0" once.
+	// Matrix [person][judge]: [0][0]=8, [2][0]=2, [2][2]=72, [0][2]=18. Rows 26, 0, 74; columns 10, 0, 90.
+	// Plain: disagreement 20 of 100; chance (26*90 + 74*10)/100 = 30.8; kappa 1 - 20/30.8.
+	items = append(append(append(judged(8, 0, 0), judged(2, 2, 0)...), judged(8, 2, 2)...), judged(2, 0, 2)...)
+	res = agreement(items, map[string]int{"2": 90, "0": 10})
+	near(t, "reweighted", *res.PlainKappa, 1-20/30.8)
+	near(t, "linear equals plain with no 1s", *res.Kappa, 1-20/30.8)
+	if res.Pool != 100 || res.Same != 16 || len(res.Disagreements) != 4 {
+		t.Fatalf("%+v", res)
+	}
+	if k := agreement(judged(19, 1, 2), map[string]int{"2": 19}); k.Kappa != nil || k.CI != nil || k.N != 19 {
+		t.Fatalf("fewer than 20 graded: %+v", k)
+	}
+}
+
+func TestKappaCIIsSeeded(t *testing.T) {
+	items := append(append(judged(12, 2, 2), judged(6, 0, 0)...), judged(4, 1, 2)...)
+	pool := map[string]int{"2": 50, "0": 6}
+	a, b := agreement(items, pool), agreement(items, pool)
+	if a.CI == nil || *a.CI != *b.CI || a.CI[0] > *a.Kappa || a.CI[1] < *a.Kappa {
+		t.Fatalf("kappa %v, intervals %v and %v", *a.Kappa, a.CI, b.CI)
+	}
+}
+
+func TestDrawBalancesStrataAndSpreadsQuestions(t *testing.T) {
+	var pool []pooled
+	add := func(n, score int, invented bool, caseID func(int) string) {
+		for i := range n {
+			pool = append(pool, pooled{runID: fmt.Sprint(len(pool)), caseID: caseID(i), score: score, invented: invented})
+		}
+	}
+	own := func(p string) func(int) string { return func(i int) string { return fmt.Sprintf("%s%d", p, i) } }
+	add(180, 2, false, func(i int) string { return fmt.Sprint(i % 60) })
+	add(15, 1, false, own("one"))
+	add(5, 0, false, own("zero"))
+	add(3, 2, true, func(int) string { return "same" }) // one question, and still all three are drawn
+
+	rnd := func() *rand.Rand { return rand.New(rand.NewPCG(1, 2)) }
+	got := draw(pool, 40, rnd())
+	counts, asked := map[string]int{}, map[string]int{}
+	for _, p := range got {
+		counts[stratumOf(p.score, p.invented)]++
+		asked[p.caseID]++
+	}
+	if want := (map[string]int{"invented": 3, "0": 5, "1": 15, "2": 17}); !maps.Equal(counts, want) {
+		t.Fatalf("counts %v, want %v", counts, want)
+	}
+	for id, n := range asked {
+		if n > 1 && id != "same" {
+			t.Errorf("question %s drawn %d times", id, n)
+		}
+	}
+	if !slices.Equal(got, draw(pool, 40, rnd())) {
+		t.Fatal("the same seed drew differently")
+	}
+	if small := draw(pool[:25], 40, rnd()); len(small) != 25 {
+		t.Fatalf("a small pool is taken whole: %d", len(small))
 	}
 }

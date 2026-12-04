@@ -42,12 +42,24 @@ export const RELEASES: Release[] = [
     version: '1.10.0',
     items: [
       {
+        icon: ClipboardCheck,
+        title: 'Check the judge',
+        text: 'Grade about 40 answers yourself, without seeing the judge’s grades, and see how far you and the judge model agree, with the answers where you differ.',
+        for: 'admin',
+        link: { to: '/admin/evals', label: 'Open Evals' },
+        limits: [
+          'It informs you only: the rule that keeps or rolls back a version does not use it.',
+          'Your grades and notes are never sent to a model.',
+          'It cannot hide grades you already read on a run’s page.',
+        ],
+      },
+      {
         icon: Repeat,
         title: 'Adding an improvement target, step by step',
         text: 'Add target is now a page in five steps that explains each setting: what to improve, the questions, when a change is kept, the models and the spending limit. Adding a target starts nothing and spends nothing.',
         for: 'admin',
         link: { to: '/admin/improvement/new', label: 'Add a target' },
-        limits: ['Kera does not measure how well the judge agrees with a person: read a sample of graded answers before relying on small gains.'],
+        limits: ['Check how far you agree with the judge before relying on small gains (see Check the judge).'],
       },
       {
         icon: ListChecks,

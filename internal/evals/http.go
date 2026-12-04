@@ -161,6 +161,12 @@ func (s *Service) routes(h interface {
 	h.Handle("GET /api/v1/evals/runs/{id}/results", admin(s.results))
 	h.Handle("GET /api/v1/evals/runs/{id}/export", admin(s.export))
 	h.Handle("GET /api/v1/evals/compare", admin(s.compare))
+	h.Handle("GET /api/v1/evals/checks", admin(s.listChecks))
+	h.Handle("POST /api/v1/evals/checks", admin(s.startCheck))
+	h.Handle("GET /api/v1/evals/checks/{id}", admin(s.getCheck))
+	h.Handle("DELETE /api/v1/evals/checks/{id}", admin(s.deleteCheck))
+	h.Handle("PUT /api/v1/evals/checks/{id}/items/{n}", admin(s.gradeItem))
+	h.Handle("POST /api/v1/evals/checks/{id}/finish", admin(s.finishCheck))
 }
 
 func body(w http.ResponseWriter, r *http.Request) ([]byte, error) {

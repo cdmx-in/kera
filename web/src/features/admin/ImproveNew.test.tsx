@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { ModelSettings, RuleSettings, SetChooser, SpendSettings } from './ImproveFields'
+import { JudgeCheckBox, ModelSettings, RuleSettings, SetChooser, SpendSettings } from './ImproveFields'
 import { NewTargetPage, STEP_OF_FIELD } from './ImproveNew'
 import type { SetChoice, Settings } from './improvement'
 import type { Model } from '@/api/types'
@@ -74,12 +74,13 @@ describe('adding a target', () => {
     expect(spend(3_000_000)).not.toContain('type="number"')
     expect(spend(2_000_000)).toContain('type="number"')
   })
-  it('says what kappa is and that Kera does not measure it, and shows a server error by its field', () => {
-    const h = render(<ModelSettings value={settings} onChange={() => {}} models={models} cowork={false} errors={{ judge_model: 'judge: pick a local model' }} />)
+  it('puts the judge check by the judge model, and shows a server error by its field', () => {
+    const box = <JudgeCheckBox setId="s" judge="base" />
+    const h = render(<ModelSettings value={settings} onChange={() => {}} models={models} cowork={false} errors={{ judge_model: 'judge: pick a local model' }} judgeCheck={box} />)
     const t = text(h)
-    expect(h.match(/data-testid="judge-kappa"/g)).toHaveLength(1)
-    expect(t).toContain("Cohen's kappa")
-    expect(t).toContain('Kera does not measure this yet')
+    expect(h.match(/data-testid="judge-check"/g)).toHaveLength(1)
+    expect(t).toContain('Can you trust the judge?')
+    expect(t).toContain('does not use it')
     expect(t).toContain('pick a local model')
     expect(t).toContain('Models a proposal may use')
     expect(STEP_OF_FIELD.judge_model).toBe('models')

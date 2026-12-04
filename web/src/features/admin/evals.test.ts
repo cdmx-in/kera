@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { groupCases, isLive, pct, plannedCalls, progress, rateText, sortBy, statText, statusTone, type EvalRow } from './evals'
+import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, sortBy, statText, statusTone, type EvalRow } from './evals'
 
 const row = (id: string, i: number, rep: number, facts: number, extra: Partial<EvalRow> = {}): EvalRow => ({
   i, id, answerable: true, rep, q: `question ${id}`, ref: 'ref', ans: 'a', facts, evidence: null, seconds: null, usage: {}, sources: 0, tools: [],
@@ -60,5 +60,18 @@ describe('groupCases', () => {
     expect(a.seconds).toBeCloseTo(3)
     expect(b.judge).toBe(0)
     expect(b.evidence).toBeNull()
+  })
+})
+
+describe('agreement in words', () => {
+  it('names each band from its lower edge', () => {
+    const at = [-0.01, 0, 0.19, 0.2, 0.4, 0.6, 0.79, 0.8, 1].map(agreementWord)
+    expect(at).toEqual(['worse than chance', 'hardly beyond chance', 'hardly beyond chance', 'weak', 'moderate', 'good', 'good', 'very good', 'very good'])
+  })
+  it('says how far the sample leaves it open, and why there is no number', () => {
+    expect(agreementText({ kappa: 0.72, ci: [0.45, 0.85], graded: 38 })).toBe('Agreement is good (κ 0.72; could be anywhere from moderate to very good)')
+    expect(agreementText({ kappa: 0.72, ci: [0.65, 0.75], graded: 38 })).toBe('Agreement is good (κ 0.72)')
+    expect(agreementText({ kappa: null, ci: null, graded: 12 })).toContain('Too few')
+    expect(agreementText({ kappa: null, ci: null, graded: 30 })).toContain('same grade')
   })
 })

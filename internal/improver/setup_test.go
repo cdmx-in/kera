@@ -102,3 +102,28 @@ func TestSetChoicesSayWhatARoundWouldRefuse(t *testing.T) {
 		t.Fatalf("a set a target measures against is in use: %+v", sets)
 	}
 }
+
+// The page matches judge checks to the judge a round would use, also when none is picked.
+func TestPagesNameTheJudgeARoundWouldUse(t *testing.T) {
+	g := newRig(t)
+	var start struct {
+		DefaultJudge string `json:"default_judge"`
+	}
+	g.ok("GET", "/api/v1/improver/new?kind=assistant&ref=helper", "", &start)
+	var cowork struct {
+		DefaultJudge string `json:"default_judge"`
+	}
+	g.ok("GET", "/api/v1/improver/new?kind=cowork&run_model=helper", "", &cowork)
+	var out struct{ ID string }
+	g.ok("POST", "/api/v1/improver/targets", `{"kind":"assistant","ref":"helper","set_id":"set1"}`, &out)
+	p := g.page(out.ID)
+	r := g.wait(g.start(out.ID).ID, "awaiting_version", "failed", "stopped")
+	if j := r.Settings.JudgeModel; j == "" || p.Judge != j || start.DefaultJudge != j || cowork.DefaultJudge != j {
+		t.Fatalf("round %q, page %q, new %q, cowork %q", j, p.Judge, start.DefaultJudge, cowork.DefaultJudge)
+	}
+	g.ok("POST", "/api/v1/improver/rounds/"+r.ID+"/stop", "", nil)
+	g.settings(out.ID, func(st *Settings) { st.JudgeModel = "improver" })
+	if j := g.page(out.ID).Judge; j != "improver" {
+		t.Fatalf("a picked judge: %q", j)
+	}
+}

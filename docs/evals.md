@@ -77,6 +77,33 @@ A run page has two tabs. **Summary** holds the headline numbers and where answer
 with search, a filter and sorting; open one to read the reference answer and each answer, formatted. Pictures an answer
 points to elsewhere are shown as links and are not loaded.
 
+## Checking the judge
+
+Before you rely on a judge's scores, see how far it agrees with you. On the **Summary** tab of a finished judged run
+(or on an improvement target's page), **Check the judge** gives you answers to grade yourself and then compares.
+
+- **What you get:** up to 40 answers, drawn from *every* finished run on that set graded by that judge model, since the set
+  was last edited: live, improver and imported runs. Mixing runs hides which model or version wrote an answer; with only
+  one run on record you can guess it. Failed, empty and ungraded answers are left out. A check needs 20 answers to start.
+- **The draw:** the judge's grades 0, 1 and 2, and the answers it flagged as inventing a detail, take turns, so rare grades
+  are all in rather than lost among the common one. Within a turn a question not drawn yet goes first.
+- **Blind until you finish:** you see the question, the reference answer and the answer, which is what the judge saw. The
+  server sends nothing of the judge's (grade, note, flag, model, run) for an unfinished check, to anyone. It cannot make you
+  forget a run's **Answers** tab or another finished check you already read, so grade first.
+- **Finishing** needs 20 grades. You can change grades until then; afterwards they are frozen and the judge's grades are
+  shown, with the answers where you differ. To check again, start a new check: it does not give you an answer you were
+  given before. Deleting a check forgets that, so a later one may show you answers you already saw graded.
+- **The number** is Cohen's kappa: agreement beyond what chance would give (0 is chance, 1 full agreement). The headline is
+  linear-weighted, as the judge score averages 0, 1 and 2: a 1 against a 2 counts as half the miss of a 0 against a 2.
+  Plain kappa, with every miss counted the same, is shown beside it. Each graded answer is weighted back to its grade's
+  share of the answers the sample was drawn from, and the 95% interval resamples the answers within each grade. With 40
+  answers the interval is wide. Invented-detail flags are only counted: there are too few of them for a kappa.
+- **One check per person.** Each grader gets their own sample and their own kappa. Any admin can delete a check.
+- A check whose set was edited since is marked: it is about the questions as they were. Deleting runs, or removing an
+  improvement target (which deletes its runs), removes their answers from checks; below 20 no kappa is shown.
+- **It only informs.** The rule that keeps or rolls back improvement versions does not use it, a check calls no model, and
+  your grades and notes are never sent to one. The audit log records that a grade was saved, not what it was.
+
 ## Importing a run from the command line
 
 **Import run** takes the raw results file of a command-line harness: `{"meta": {...}, "kb": [rows], "bare": [rows]}`. A row has
@@ -100,6 +127,12 @@ All routes are under `/api/v1/evals` and need an admin session or key.
 | `GET /runs/{id}/export` | `{meta, kb, bare}` as a download |
 | `POST /runs/import` | store a raw results file as a finished run |
 | `GET /compare?a=&b=` | headline numbers of both runs and the per-question change |
+| `GET /checks?set_id=&judge_model=` | `{pool, checks}`: answers a new check could draw from, and the checks so far (kappa on finished ones) |
+| `POST /checks` | `{set_id, judge_model}`: a new check (201), or your open one (200); 400 `too_few` |
+| `GET /checks/{id}` | `{check, items}` for its grader while open, `{check}` for others; `{check, result}` once finished |
+| `PUT /checks/{id}/items/{n}` | `{score, invented, note}`; the grader, while open |
+| `POST /checks/{id}/finish` | the grader, with 20 or more graded (409 `too_few_graded`) |
+| `DELETE /checks/{id}` | delete a check |
 
 ## Cautions
 
@@ -108,5 +141,5 @@ All routes are under `/api/v1/evals` and need an admin session or key.
 - Deleting a set that has runs is refused; delete the runs first.
 - A set that [Improvement](improver.md) measures against cannot be edited or deleted: make a new set and switch the target to it.
   Its scoring runs cannot be deleted either; they go when the target is removed.
-- Scores are only as good as the patterns: read the answers behind a low score before trusting it, and check the judge against your own grades
-  on a sample before using its scores to decide anything.
+- Scores are only as good as the patterns: read the answers behind a low score before trusting it, and
+  [check the judge](#checking-the-judge) before using its scores to decide anything.

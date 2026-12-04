@@ -128,8 +128,14 @@ func (s *Service) newTarget(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	return http.StatusOK, map[string]any{"settings": settingsFor(kind, live.Model), "model": live.Model, "effort": live.Effort,
-		"managed": managed, "min_spend_limit": minSpendLimit}, nil
+	st := settingsFor(kind, live.Model)
+	// the judge a round would use when none is picked; run_model matters for the Cowork prompt only. An error leaves
+	// it empty: starting a round says what is wrong.
+	probe := Target{Kind: kind, Ref: r.URL.Query().Get("ref"), Settings: st}
+	probe.Settings.RunModel = r.URL.Query().Get("run_model")
+	resolved, _ := s.resolve(r.Context(), auth.FromContext(r.Context()), probe)
+	return http.StatusOK, map[string]any{"settings": st, "model": live.Model, "effort": live.Effort,
+		"managed": managed, "min_spend_limit": minSpendLimit, "default_judge": resolved.JudgeModel}, nil
 }
 
 // settingsFor is the settings a new target starts with.
@@ -280,6 +286,7 @@ type TargetPage struct {
 	Versions []Version `json:"versions"`
 	Rounds   []Round   `json:"rounds"`
 	Open     *Round    `json:"open_round"`
+	Judge    string    `json:"judge"` // the judge model a round would use now
 
 	BuiltinRecipe string `json:"builtin_recipe"`
 }
@@ -310,6 +317,7 @@ func (s *Service) getTarget(r *http.Request) (int, any, error) {
 	if err != nil && out.Problem == "" {
 		out.Problem = err.Error()
 	}
+	out.Judge = resolved.JudgeModel
 	if out.Versions, err = s.versionsWhere(ctx, `target_id = $1`, t.ID); err != nil {
 		return 0, nil, err
 	}

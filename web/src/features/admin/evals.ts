@@ -221,3 +221,71 @@ export function saveText(name: string, text: string, type = 'application/json') 
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
+
+// Check the judge: a person grades answers without seeing the judge's grades. An open check carries nothing of the judge's.
+export interface CheckBrief {
+  id: string
+  set_id: string
+  set_name: string
+  /** finished checks only */
+  judge_model?: string
+  grader: string
+  mine: boolean
+  total: number
+  graded: number
+  finished: boolean
+  stale: boolean
+  created_at: number
+  finished_at: number | null
+  kappa: number | null
+  ci: [number, number] | null
+}
+export interface CheckList {
+  pool: number
+  checks: CheckBrief[]
+}
+export interface CheckItem {
+  n: number
+  q: string
+  ref: string
+  answer: string
+  answerable: boolean
+  score: number | null
+  invented: boolean
+  note: string
+}
+export type JudgedItem = CheckItem & { score: number; judge: { score: number; invented: boolean; note: string } }
+export interface CheckResult {
+  n: number
+  same: number
+  lenient: number
+  harsh: number
+  kappa: number | null
+  ci: [number, number] | null
+  plain_kappa: number | null
+  by_judge: { agree: number; n: number }[]
+  invented: { both: number; judge_only: number; person_only: number; neither: number }
+  pool: number
+  disagreements: JudgedItem[]
+}
+export interface CheckView {
+  check: CheckBrief
+  items?: CheckItem[]
+  result?: CheckResult
+}
+
+/** Fewer graded answers than this cannot start or finish a check, or show a kappa (the server's checkMin). */
+export const CHECK_MIN = 20
+
+export function agreementWord(k: number): string {
+  return k < 0 ? 'worse than chance' : k < 0.2 ? 'hardly beyond chance' : k < 0.4 ? 'weak' : k < 0.6 ? 'moderate' : k < 0.8 ? 'good' : 'very good'
+}
+
+/** A finished check's kappa in words, with how far the sample leaves it open. */
+export function agreementText(c: { kappa: number | null; ci: [number, number] | null; graded: number }): string {
+  if (c.kappa == null)
+    return c.graded < CHECK_MIN ? 'Too few graded answers are left to say anything' : 'Kappa cannot be worked out: every answer got the same grade from both'
+  const [lo, hi] = (c.ci ?? [c.kappa, c.kappa]).map(agreementWord)
+  const range = lo === hi ? '' : `; could be anywhere from ${lo} to ${hi}`
+  return `Agreement is ${agreementWord(c.kappa)} (κ ${c.kappa.toFixed(2)}${range})`
+}
