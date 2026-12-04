@@ -149,3 +149,26 @@ func TestPagesSayWhatARoundNeeds(t *testing.T) {
 		t.Fatalf("a round from nothing asks %d answers", got)
 	}
 }
+
+// The page draws a round's stages from its runs: which run is whose, and how each answer did, with no text.
+func TestPageListsTheRunsOfARound(t *testing.T) {
+	g := newRig(t)
+	id := g.target("helper", nil)
+	r := g.wait(g.start(id).ID, "awaiting_version", "failed", "stopped")
+	p := g.page(id)
+	splits := []string{}
+	for _, run := range p.Runs {
+		splits = append(splits, run.Split)
+		if run.RoundID != r.ID || run.VersionID != p.CurrentID || run.SetID != "set1" || run.Judge != "judge" ||
+			run.Total != 4 || len(run.Marks) != 4 || run.Marks[0].Case == "" || run.Marks[0].Score == nil {
+			t.Fatalf("%+v", run)
+		}
+	}
+	if strings.Join(splits, ",") != "dev,test,test" {
+		t.Fatal(splits)
+	}
+	_, b := g.do("GET", "/api/v1/improver/targets/"+id, "")
+	if strings.Contains(string(b), "Please tell me about") {
+		t.Fatalf("the runs carry question text: %s", b)
+	}
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaText, errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version, localProblems, roundAnswers, tokensText } from './improvement'
+import { errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version, localProblems, roundAnswers, tokensText, asked, planned, roundView, tally, changeOf } from './improvement'
 
 const scores: Scores = { runs: 2, ungraded: 0, judge: 66.666, facts: 50, invented: 0, tokens: 12345.6 }
 
@@ -10,11 +10,6 @@ describe('improvement helpers', () => {
     expect(scoreText(scores, 'invented')).toBe('0')
     expect(scoreText({ ...scores, ungraded: 2 }, 'judge')).toBe('–')
     expect(scoreText({ ...scores, facts: null }, 'facts')).toBe('–')
-  })
-  it('signs a change so that plus is better', () => {
-    expect(deltaText({ name: 'judge', cur: 50, cand: 58.3, delta: 8.3 })).toBe('+8.3')
-    expect(deltaText({ name: 'tokens', cur: 100, cand: 120, delta: -20 })).toBe('-20%')
-    expect(deltaText({ name: 'facts', cur: null, cand: 1, delta: null })).toBe('not compared')
   })
   it('names verdicts, errors and states', () => {
     expect(verdictText({ keep: false, code: 'worse', measures: [] })).toContain('Roll back')
@@ -75,5 +70,46 @@ describe('model choices and cost', () => {
   it('counts and words a round', () => {
     expect(roundAnswers({ dev: 24, test: 12 })).toBe(96)
     expect(tokensText(6_480_000)).toBe('6.5 million')
+  })
+})
+
+describe('a round, stage by stage', () => {
+  const mark = (score: number | null) => ({ case: 'q', score, invented: false, facts: 1, failed: false })
+  const run = (id: string, round_id: string, version_id: string, split: string, status: string, n: number, created_at = 1) =>
+    ({ id, round_id, version_id, split, status, set_id: 's', judge_model: 'j', total: n, created_at, marks: Array.from({ length: n }, () => mark(2)) })
+  const round = (o: object) => ({ id: 'r2', status: 'measuring', finished_at: null, settings: { set_id: 's', judge_model: 'j' }, ...o }) as never
+  const page = (o: object) => ({ set: { dev: 4, test: 2 }, current_version_id: 'v1', versions: [], runs: [], ...o }) as never
+
+  it('counts an earlier round’s finished runs, and the run at work', () => {
+    const v = roundView(page({ runs: [run('a', 'r1', 'v1', 'dev', 'done', 4), run('b', 'r1', 'v1', 'test', 'cancelled', 1), run('c', 'r2', 'v1', 'test', 'done', 2), run('d', 'r2', 'v1', 'test', 'running', 1)] }), round({}))
+    expect(v.states).toEqual(['active', 'pending', 'pending', 'pending', 'pending', 'pending'])
+    expect(v.current.map((s) => s.run?.id)).toEqual(['a', 'c', 'd'])
+    expect([asked(v.current), planned(v.current), asked(v.proposed), planned(v.proposed)]).toEqual([7, 8, 0, 8])
+  })
+  it('marks where a stopped round stopped', () => {
+    const stopped = (o: object) => roundView(page(o), round({ status: 'stopped', finished_at: 9 })).states
+    expect(stopped({ runs: [run('a', 'r2', 'v1', 'dev', 'done', 4), run('b', 'r2', 'v1', 'test', 'cancelled', 1)] })[0]).toBe('stopped')
+    const proposal = { id: 'v2', round_id: 'r2', parent_id: 'v1', origin: 'improver', status: 'rolled_back', verdict: null }
+    expect(stopped({ versions: [proposal], runs: [run('c', 'r2', 'v2', 'dev', 'cancelled', 1)] })).toEqual(['done', 'done', 'done', 'stopped', 'pending', 'pending'])
+  })
+  it('waits for a decision, and finishes', () => {
+    const proposal = { id: 'v2', round_id: 'r2', parent_id: 'v1', origin: 'improver', status: 'proposed' }
+    expect(roundView(page({ versions: [proposal] }), round({ status: 'awaiting_version' })).states[2]).toBe('waiting')
+    expect(roundView(page({}), round({ status: 'done', finished_at: 9 })).states.every((s) => s === 'done')).toBe(true)
+  })
+  it('tallies pass, partly and fail', () => {
+    expect(tally([mark(2), mark(1), mark(0), mark(null)])).toEqual({ right: 1, partly: 1, wrong: 1, none: 1, invented: 0 })
+  })
+})
+
+describe('what a measure did', () => {
+  const of = (name: string, delta: number | null) => changeOf({ name, delta, cur: 1, cand: 1 } as never, { noise: name === 'tokens' ? 15 : 8, tolerance: name === 'tokens' ? 30 : 8 })
+  it('words it the way the number moved, and judges it by the round’s limits', () => {
+    expect(of('judge', 10.4)).toMatchObject({ text: '10.4 higher', up: true, tone: 'good' })
+    expect(of('invented', 8.3)).toMatchObject({ text: '8.3 fewer', up: false, tone: 'good' })
+    expect(of('tokens', -31.1)).toMatchObject({ text: '31.1% more', up: true, tone: 'bad', word: 'over the 30% limit' })
+    expect(of('tokens', -30)).toMatchObject({ tone: 'poor', word: 'allowed' })
+    expect(of('facts', 8)).toMatchObject({ tone: 'flat', word: 'within noise' })
+    expect(of('facts', null)).toBeUndefined()
   })
 })

@@ -211,7 +211,7 @@ export function RuleFlow() {
   )
 }
 
-const MEASURE: Record<MeasureName, { icon: LucideIcon; tone: Tone; about: string }> = {
+export const MEASURE: Record<MeasureName, { icon: LucideIcon; tone: Tone; about: string }> = {
   judge: { icon: Gavel, tone: 'accent', about: 'A second model grades each answer against your reference answer: wrong, partly right or right.' },
   facts: { icon: ListChecks, tone: 'ok', about: 'How many of the required facts you wrote appear in the answers. Counted by matching text, not by a model.' },
   invented: { icon: Ghost, tone: 'bad', about: 'Answers the judge flags for stating a name, number or code that contradicts the reference.' },

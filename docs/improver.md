@@ -25,7 +25,7 @@ version only if a fixed rule says it is better on questions the proposal was not
 4. **Models:** judge, improver and, for an assistant, the models a proposal may use.
 5. **Spend and review:** the spending limit per round (1, 3 or 10 million tokens, or your own), then add the target.
 
-The target's page has the same settings, on its **Settings** tab; **Runs** shows the round at work and what waits for you,
+The target's page has the same settings, on its **Settings** tab; **Runs** shows each round stage by stage (live progress, a square per graded answer, the verdict) and what waits for you,
 **Versions** the scores. A local model anywhere (what is measured, or one a proposal may use) needs a local judge and
 improver, "Automatic" included: other choices are refused when saved.
 

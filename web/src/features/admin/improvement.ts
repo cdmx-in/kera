@@ -21,6 +21,8 @@ export interface Settings {
   judge_model: string
   /** the Cowork prompt only: the assistant or model its tasks are run with */
   run_model?: string
+  /** on a round's copy only: the set it measures on */
+  set_id?: string
 }
 export interface Scores {
   runs: number
@@ -100,6 +102,8 @@ export interface TargetPage {
   builtin_recipe: string
   /** the judge model a round would use now */
   judge: string
+  /** the eval runs of the versions, oldest first */
+  runs: RunProgress[]
   /** about what the next round needs to reach a verdict, in tokens; 0 = nothing to go by */
   round_tokens: number
 }
@@ -122,12 +126,6 @@ const num = (v: number | null, digits = 1) => (v == null ? '–' : v.toLocaleStr
 /** One measure of a version's scores: points, or tokens. */
 export function scoreText(s: Scores, m: MeasureName): string {
   return s.runs - s.ungraded > 0 ? num(s[m], m === 'tokens' ? 0 : 1) : '–'
-}
-
-/** "+8.3" is better, "-8.3" worse, whichever way the measure counts; tokens in percent. */
-export function deltaText(c: Compared): string {
-  if (c.delta == null) return 'not compared'
-  return `${c.delta > 0 ? '+' : ''}${num(c.delta)}${c.name === 'tokens' ? '%' : ''}`
 }
 
 const VERDICTS: Record<string, string> = {
@@ -244,4 +242,102 @@ export function localProblems(s: Settings, targetLocal: boolean, auto: string, m
     if (hosted(id)) out[field] = `${s[field] ? `${name(id)} is` : `Automatic picks ${name(id)}, which is`} hosted, and answers of a local model would go to it. ${fix}`
   }
   return out
+}
+
+// ---- a round, stage by stage ------------------------------------------------------------------------------------
+
+export interface Mark {
+  case: string
+  /** the judge's grade: 0 wrong, 1 partly, 2 right */
+  score: number | null
+  invented: boolean
+  facts: number
+  failed: boolean
+}
+export interface RunProgress {
+  id: string
+  round_id: string
+  version_id: string
+  set_id: string
+  judge_model: string
+  split: string
+  status: string
+  total: number
+  created_at: number
+  marks: Mark[]
+}
+/** One run a version needs: the dev questions once, the held-out ones twice. run is absent until it starts. */
+export interface Slot {
+  label: string
+  size: number
+  run?: RunProgress
+}
+export type StageState = 'done' | 'active' | 'waiting' | 'stopped' | 'pending'
+
+/** Which stage (measure, propose, decide, evaluate, verdict, recipe) a round in this status is at. */
+const AT: Record<string, number> = { measuring: 0, proposing: 1, awaiting_version: 2, evaluating: 3, proposing_recipe: 5, awaiting_recipe: 5, done: 6 }
+
+export function roundView(page: Pick<TargetPage, 'versions' | 'runs' | 'set' | 'current_version_id'>, round: Round) {
+  const mine = page.versions.filter((v) => v.round_id === round.id && v.origin === 'improver') // newest first
+  const proposal = mine.find((v) => v.status !== 'refused')
+  const base = proposal?.parent_id || page.runs.find((r) => r.round_id === round.id)?.version_id || page.current_version_id
+  const end = round.finished_at ?? Infinity
+  // what counts for this round: its own runs, and finished ones of earlier rounds it did not have to repeat
+  const slots = (version: string | undefined): Slot[] => {
+    const runs = page.runs.filter((r) => r.version_id === version && r.set_id === round.settings.set_id && r.judge_model === round.settings.judge_model && r.created_at <= end && (r.round_id === round.id || r.status === 'done'))
+    const pick = (split: string, n: number) => {
+      const done = runs.filter((r) => r.split === split && r.status === 'done').slice(-n)
+      const rest = runs.filter((r) => r.split === split && r.status !== 'done').reverse()
+      return Array.from({ length: n }, (_, i) => done[i] ?? rest[i - done.length])
+    }
+    const [first, second] = pick('test', 2)
+    return [
+      { label: 'Dev', size: page.set.dev, run: pick('dev', 1)[0] },
+      { label: 'Held-out, pass 1', size: page.set.test, run: first },
+      { label: 'Held-out, pass 2', size: page.set.test, run: second },
+    ]
+  }
+  const current = slots(base)
+  const proposed = slots(proposal && proposal.status !== 'rejected' ? proposal.id : undefined)
+  const stopped = round.status === 'stopped' || round.status === 'failed'
+  let at = AT[round.status] ?? 0
+  if (stopped) {
+    // the status no longer says how far it got: what it left behind does
+    if (proposal?.verdict) at = 5
+    else if (proposal && (proposal.status === 'rolled_back' || proposed.some((s) => s.run))) at = 3
+    else if (proposal) at = 2
+    else at = current.every((s) => s.run?.status === 'done') ? 1 : 0
+  }
+  const state = (i: number): StageState => (i < at ? 'done' : i > at ? 'pending' : stopped ? 'stopped' : round.status.startsWith('awaiting') ? 'waiting' : 'active')
+  return {
+    states: [0, 1, 2, 3, 4, 5].map(state),
+    base: page.versions.find((v) => v.id === base),
+    proposal,
+    refused: mine.filter((v) => v.status === 'refused').length,
+    current,
+    proposed,
+  }
+}
+
+export const asked = (slots: Slot[]) => slots.reduce((n, s) => n + Math.min(s.run?.marks.length ?? 0, s.size), 0)
+export const planned = (slots: Slot[]) => slots.reduce((n, s) => n + s.size, 0)
+
+export function tally(marks: Mark[]) {
+  const graded = (g: number) => marks.filter((m) => m.score === g).length
+  return { right: graded(2), partly: graded(1), wrong: graded(0), none: marks.filter((m) => m.score == null).length, invented: marks.filter((m) => m.invented).length }
+}
+
+/**
+ * What a compared measure did, in words. c.delta is positive when better, whichever way the measure counts. limits are
+ * the round's: only more than the noise is a gain, and only more than the tolerance rolls a version back.
+ */
+export function changeOf(c: Compared, limits?: Measure) {
+  const d = c.delta
+  if (d == null) return undefined
+  const up = lowerIsBetter(c.name) ? d < 0 : d > 0 // the number itself went up
+  const unit = c.name === 'tokens' ? '%' : ''
+  const way = c.name === 'tokens' || c.name === 'invented' ? (up ? 'more' : 'fewer') : up ? 'higher' : 'lower'
+  const tone: 'good' | 'flat' | 'poor' | 'bad' = d === 0 ? 'flat' : !limits ? (d > 0 ? 'good' : 'poor') : d > limits.noise ? 'good' : d < -limits.tolerance ? 'bad' : d > 0 ? 'flat' : 'poor'
+  const word = d === 0 || !limits ? '' : { good: 'better', flat: 'within noise', poor: 'allowed', bad: `over the ${limits.tolerance}${unit} limit` }[tone]
+  return { tone, up, word, text: d === 0 ? 'unchanged' : `${num(Math.abs(d))}${unit} ${way}` }
 }

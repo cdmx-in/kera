@@ -309,6 +309,8 @@ type TargetPage struct {
 	Rounds   []Round   `json:"rounds"`
 	Open     *Round    `json:"open_round"`
 	Judge    string    `json:"judge"` // the judge model a round would use now
+	// the eval runs of the versions, with how each answer did: what a round's stages are drawn from
+	Runs []evals.RunProgress `json:"runs"`
 	// about what the next round needs to reach a verdict, in tokens; 0 when there is nothing to go by
 	RoundTokens int64 `json:"round_tokens"`
 
@@ -353,6 +355,13 @@ func (s *Service) getTarget(r *http.Request) (int, any, error) {
 		if v.Test, err = s.scores(ctx, v.ID, "test", t.SetID, t.modelID(), resolved.JudgeModel); err != nil {
 			return 0, nil, err
 		}
+	}
+	versionIDs := make([]string, len(out.Versions))
+	for i, v := range out.Versions {
+		versionIDs[i] = v.ID
+	}
+	if out.Runs, err = s.evals.VersionRuns(ctx, versionIDs); err != nil {
+		return 0, nil, err
 	}
 	per, err := s.perAnswer(ctx, t.SetID, t.modelID())
 	if err != nil {

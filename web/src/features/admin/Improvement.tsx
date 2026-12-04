@@ -2,23 +2,23 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
-import { History, Play, SlidersHorizontal, Square, Trash2 } from 'lucide-react'
+import { GraduationCap, History, Play, SlidersHorizontal, Square, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { useModels } from '@/api/queries'
 import { TabBar, useTab } from '@/features/workspace/ui'
-import { cx } from '@/lib/format'
 import { enc } from './api'
 import { DiffView } from './PipelineScript'
 import { collapseDiff, diffLines } from './pipelines'
 import {
-  deltaText, errorText, fromTo, keptNotLive, localProblems, MEASURE_LABEL, MEASURES, proposalOf, questionWorth, roundAnswers, roundText, roundTone, scoreText, tokensText, verdictText,
-  type NewTarget, type Round, type Settings, type TargetPage, type TargetRow, type Version,
+  fromTo, keptNotLive, localProblems, proposalOf, questionWorth, roundAnswers, roundText, roundTone, tokensText,
+  type NewTarget, type Settings, type TargetPage, type TargetRow,
 } from './improvement'
 import { chatModels, type FieldErrors, ModelSettings, RuleSettings, RunModelField, SetChooser, SpendSettings, useSetChoices } from './ImproveFields'
 import { NewTargetPage } from './ImproveNew'
 import { JudgeCheckLine } from './JudgeCheck'
-import { ago } from './lib'
-import { attempt, Badge, Bar, Btn, Card, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { RoundItem } from './RoundView'
+import { VersionList } from './VersionCards'
+import { attempt, Badge, Btn, Card, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 const TARGETS = ['admin', 'improver', 'targets']
 const BASE = '/api/v1/improver'
@@ -135,7 +135,6 @@ function TargetDetail({ id }: { id: string }) {
       </div>
       {/* all stay mounted: unsaved settings and a half-written reason survive a look at another tab */}
       <div role="tabpanel" aria-label="Runs" hidden={tab !== 'runs'} className="space-y-5">
-        {open && <OpenRound round={open} />}
         {waiting && (
           <Decision
             key={waiting.proposal.id}
@@ -177,22 +176,19 @@ function TargetDetail({ id }: { id: string }) {
             </div>
           </Card>
         )}
-        <Card title="Rounds">
-          {!t.rounds.length && <p className="p-5 text-sm text-muted">No rounds yet.</p>}
-          <ul className="divide-y divide-line text-sm" data-testid="rounds">
-            {t.rounds.map((r) => (
-              <li key={r.id} className="flex flex-wrap items-center gap-2 px-5 py-2">
-                <Badge tone={roundTone(r.status)}>{roundText(r.status)}</Badge>
-                <span className="text-muted">{ago(r.created_at)} · {r.spent.toLocaleString()} tokens</span>
-                {r.error && <span className="text-muted">{errorText(r.error)}</span>}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <div className="space-y-3" data-testid="rounds">
+          {!t.rounds.length && <p className="rounded-2xl border border-line bg-surface p-5 text-sm text-muted">No rounds yet.</p>}
+          {t.rounds.map((r, i) => <RoundItem key={r.id} page={t} round={r} first={i === 0} />)}
+        </div>
       </div>
       <div role="tabpanel" aria-label="Versions" hidden={tab !== 'versions'} className="space-y-5">
-        <JudgeCheckLine setId={t.set_id} judge={t.settings.judge_model || t.judge} />
-        <Versions page={t} />
+        <section className="rounded-2xl border border-line bg-surface p-4" aria-label="Can you trust the judge?">
+          <h3 className="mb-2 flex items-center gap-2 text-sm font-semibold">
+            <GraduationCap size={17} aria-hidden className="text-accent" /> Can you trust the judge?
+          </h3>
+          <JudgeCheckLine setId={t.set_id} judge={t.settings.judge_model || t.judge} />
+        </section>
+        <VersionList page={t} />
       </div>
       <div role="tabpanel" aria-label="Settings" hidden={tab !== 'settings'} className="space-y-5">
         <SettingsForm page={t} onSaved={refresh} />
@@ -212,17 +208,6 @@ function TargetDetail({ id }: { id: string }) {
         onClose={() => setDeleting(false)}
       />
     </Page>
-  )
-}
-
-function OpenRound({ round }: { round: Round }) {
-  return (
-    <Card title={roundText(round.status)} hint={`${round.spent.toLocaleString()} of ${round.settings.spend_limit.toLocaleString()} tokens spent`}>
-      <div className="space-y-1 px-5 py-3" data-testid="open-round">
-        <Bar value={Math.min(round.spent, round.settings.spend_limit)} max={round.settings.spend_limit} />
-        <p className="text-xs text-muted">Judge: {round.settings.judge_model}. Improver: {round.settings.improver_model}. Runs also show in Evals.</p>
-      </div>
-    </Card>
   )
 }
 
@@ -260,60 +245,6 @@ function Decision(p: {
         </div>
       </div>
     </Card>
-  )
-}
-
-const ORIGIN = { live: 'First version', outside: 'Changed by a person', improver: 'Proposed' } as const
-
-function Versions({ page }: { page: TargetPage }) {
-  return (
-    <Card title="Versions" hint="Scores are means in points from 0 to 100; tokens are per answer.">
-      <div className={scrollCls}>
-        <table className="w-full text-sm" data-testid="versions">
-          <thead className={theadCls}>
-            <tr>
-              <th className={thCls}>Version</th>
-              {MEASURES.map((m) => <th key={m} className={cx(thCls, 'text-right')}>{MEASURE_LABEL[m]}<br />dev / held-out</th>)}
-              <th className={thCls}>Verdict</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-line tabular-nums">
-            {page.versions.map((v) => <VersionRow key={v.id} v={v} current={v.id === page.current_version_id} />)}
-          </tbody>
-        </table>
-      </div>
-    </Card>
-  )
-}
-
-function VersionRow({ v, current }: { v: Version; current: boolean }) {
-  return (
-    <tr data-testid="version-row">
-      <td className={tdCls}>
-        <details>
-          <summary className="cursor-pointer font-medium">{ORIGIN[v.origin]}</summary>
-          <pre className="mt-1 max-h-60 max-w-md overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-2 text-xs">{v.instructions || '(none of its own)'}</pre>
-        </details>
-        <div className="flex flex-wrap items-center gap-1 text-xs text-muted">
-          {current && <Badge tone="accent">current</Badge>}
-          {v.applied && <Badge tone="green">live</Badge>}
-          <span>{[ago(v.created_at), v.model, v.effort].filter(Boolean).join(' · ')}</span>
-        </div>
-        {v.reason && <div className="max-w-md text-xs text-muted">{v.reason}</div>}
-        {v.note && <div className="max-w-md text-xs text-muted">{v.note}</div>}
-      </td>
-      {MEASURES.map((m) => <td key={m} className={cx(tdCls, 'whitespace-nowrap text-right')}>{scoreText(v.dev, m)} / {scoreText(v.test, m)}</td>)}
-      <td className={cx(tdCls, 'text-xs')}>
-        {v.verdict ? (
-          <>
-            <div>{v.origin === 'outside' ? 'Advice only: ' : ''}{verdictText(v.verdict)}</div>
-            <div className="text-muted">{v.verdict.measures.map((c) => `${MEASURE_LABEL[c.name]} ${deltaText(c)}`).join(' · ')}</div>
-          </>
-        ) : (
-          <span className="text-muted">{v.status.replace('_', ' ')}</span>
-        )}
-      </td>
-    </tr>
   )
 }
 

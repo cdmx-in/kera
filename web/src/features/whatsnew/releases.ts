@@ -49,6 +49,13 @@ export const RELEASES: Release[] = [
         link: { to: '/admin/improvement', label: 'Open Improvement' },
         limits: ['The estimate needs one finished run of the questions, and is only a guide.'],
       },
+      {
+        icon: ListChecks,
+        title: 'Watch a round, stage by stage',
+        text: 'Each round now shows its stages with live progress and a pass, partly or fail square for every question as it is graded. Versions are cards that say plainly why one was kept or rolled back.',
+        for: 'admin',
+        link: { to: '/admin/improvement', label: 'Open Improvement' },
+      },
     ],
   },
   {
