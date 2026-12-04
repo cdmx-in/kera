@@ -44,12 +44,13 @@ export function lastDays(n: number, now = new Date()): [string, string] {
   return [isoDay(new Date(end.getTime() - (n - 1) * 86400_000)), isoDay(end)]
 }
 
-/** "today", "3 d ago" for an epoch-seconds timestamp ("–" when unset). */
+/** "5 min ago", "1 h 12 min ago", "3 d ago" for an epoch-seconds timestamp ("–" when unset). */
 export function ago(ts: number | null | undefined, nowMs = Date.now()): string {
   if (!ts) return '–'
   const s = Math.max(0, nowMs / 1000 - ts)
   if (s < 3600) return `${Math.max(1, Math.floor(s / 60))} min ago`
-  if (s < 86400) return `${Math.floor(s / 3600)} h ago`
+  const m = Math.floor((s % 3600) / 60)
+  if (s < 86400) return `${Math.floor(s / 3600)} h${m ? ` ${m} min` : ''} ago`
   return `${Math.floor(s / 86400)} d ago`
 }
 

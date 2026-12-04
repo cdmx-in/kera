@@ -28,6 +28,8 @@ describe('admin lib', () => {
     const now = 1_000_000_000_000
     expect(ago(0, now)).toBe('–')
     expect(ago(now / 1000 - 90, now)).toBe('1 min ago')
+    expect(ago(now / 1000 - 3720, now)).toBe('1 h 2 min ago')
+    expect(ago(now / 1000 - 7200, now)).toBe('2 h ago')
     expect(ago(now / 1000 - 3 * 86400, now)).toBe('3 d ago')
     expect(compact(950)).toBe('950')
     expect(compact(1234)).toBe('1.2k')

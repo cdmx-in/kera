@@ -138,7 +138,10 @@ function EvalsHome() {
                       <ProgressBar done={r.done} total={r.total} />
                     </td>
                     <td className={tdCls}>{pct(r.summary?.groups?.[0]?.facts?.mean)}</td>
-                    <td className={cx(tdCls, 'whitespace-nowrap')}>{ago(r.started_at ?? r.created_at)}</td>
+                    <td className={cx(tdCls, 'whitespace-nowrap')}>
+                      {ago(r.started_at ?? r.created_at)}
+                      <div className="text-xs text-muted">{new Date((r.started_at ?? r.created_at) * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</div>
+                    </td>
                     <td className={cx(tdCls, 'text-right')}>
                       {isLive(r.status) ? (
                         <Btn onClick={() => attempt(async () => { await api(`/api/v1/evals/runs/${r.id}/cancel`, { method: 'POST' }); await refresh() })}>Stop</Btn>
