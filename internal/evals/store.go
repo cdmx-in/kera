@@ -54,6 +54,7 @@ type RunRow struct {
 	CreatedBy  string          `json:"created_by"`
 	Split      string          `json:"split"`      // dev or test when only that part of the set was asked
 	VersionID  string          `json:"version_id"` // set on the improver's runs
+	RoundID    string          `json:"round_id"`   // of the round that asked for it
 	Against    string          `json:"against"`    // a run of a round's proposal: the version it is compared with
 	Proposal   json.RawMessage `json:"proposal"`   // of such a run too: what the rule said of the proposal, else null
 	Current    bool            `json:"current"`    // it measured the version that is the target's current one now
@@ -181,7 +182,7 @@ func (s *Store) listSets(ctx context.Context) ([]SetRow, error) {
 }
 
 const runCols = `r.id, r.set_id, s.name, r.model_id, r.repeats, r.judge_model, r.source, r.status, r.done, r.total, r.error, r.meta, r.summary,
-	COALESCE(r.created_by, ''), r.split, COALESCE(r.version_id, ''),
+	COALESCE(r.created_by, ''), r.split, COALESCE(r.version_id, ''), COALESCE(r.round_id, ''),
 	COALESCE((SELECT v.parent_id FROM improver_version v WHERE v.id = r.version_id AND v.round_id = r.round_id AND v.origin = 'improver'), ''),
 	(SELECT jsonb_build_object('target_id', v.target_id, 'status', v.status, 'verdict', v.verdict, 'limits', o.settings->'measures', 'round_status', o.status,
 		'started', extract(epoch FROM o.created_at)::bigint)
@@ -192,7 +193,7 @@ const runCols = `r.id, r.set_id, s.name, r.model_id, r.repeats, r.judge_model, r
 func scanRun(row pgx.Row) (RunRow, error) {
 	var r RunRow
 	err := row.Scan(&r.ID, &r.SetID, &r.SetName, &r.ModelID, &r.Repeats, &r.JudgeModel, &r.Source, &r.Status, &r.Done, &r.Total, &r.Error,
-		&r.Meta, &r.Summary, &r.CreatedBy, &r.Split, &r.VersionID, &r.Against, &r.Proposal, &r.Current, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
+		&r.Meta, &r.Summary, &r.CreatedBy, &r.Split, &r.VersionID, &r.RoundID, &r.Against, &r.Proposal, &r.Current, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
 	return r, err
 }
 

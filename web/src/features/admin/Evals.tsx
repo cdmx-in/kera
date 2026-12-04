@@ -16,7 +16,7 @@ import { changeOf, MEASURE_LABEL, outcome, type RunProposal, valueText } from '.
 import { SetEditor } from './SetEditor'
 import { StatusChip } from './status'
 import { CHANGE } from './VersionCards'
-import { type EvalRun, type EvalSet, isLive, plannedCalls, pct, vsCurrent } from './evals'
+import { type EvalRun, type EvalSet, isLive, passOf, plannedCalls, pct, vsCurrent } from './evals'
 import { ago } from './lib'
 import { attempt, Badge, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
@@ -132,6 +132,14 @@ function EvalsHome() {
                         </Link>
                         <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
                           <RunTags run={r} />
+                        {(() => {
+                          const pass = passOf(r, runs.data)
+                          return pass && (
+                            <span className="font-medium text-fg/80" title="The same questions asked again, to average out chance. The rule uses the average of the passes, not the newest one.">
+                              Pass {pass.n} of {pass.of}
+                            </span>
+                          )
+                        })()}
                           <span>
                             {r.repeats} run{r.repeats > 1 ? 's' : ''} per question{r.judge_model ? `, judged by ${modelName(models.data, r.judge_model)}` : ''}
                             {r.source === 'import' && ' · imported'}

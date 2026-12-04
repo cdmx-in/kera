@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, runTags, sortBy, statText, vsCurrent, type EvalRow, type EvalRun } from './evals'
+import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, runTags, sortBy, statText, vsCurrent, passOf, type EvalRow, type EvalRun } from './evals'
 
 const row = (id: string, i: number, rep: number, facts: number, extra: Partial<EvalRow> = {}): EvalRow => ({
   i, id, answerable: true, rep, q: `question ${id}`, ref: 'ref', ans: 'a', facts, evidence: null, seconds: null, usage: {}, sources: 0, tools: [],
@@ -104,5 +104,18 @@ describe('vsCurrent', () => {
   it('says nothing for a current run or without anything to compare with', () => {
     expect(vsCurrent(run(2, 'old', 0.6), [mine], 'facts')).toBeNull()
     expect(vsCurrent(mine, [mine], 'facts')).toBeNull()
+  })
+})
+
+describe('passOf', () => {
+  const run = (id: string, created_at: number, over: Partial<EvalRun> = {}) => ({ id, created_at, version_id: 'v', round_id: 'r', split: 'test', set_id: 's', ...over }) as EvalRun
+  it('numbers the repeats of one version in one round, oldest first', () => {
+    const runs = [run('b', 2), run('a', 1), run('d', 3, { split: 'dev' }), run('x', 9, { round_id: 'later' })]
+    expect(passOf(runs[0], runs)).toEqual({ n: 2, of: 2 })
+    expect(passOf(runs[1], runs)).toEqual({ n: 1, of: 2 })
+  })
+  it('says nothing for a lone run or one outside a round', () => {
+    expect(passOf(run('d', 3, { split: 'dev' }), [run('d', 3, { split: 'dev' })])).toBeNull()
+    expect(passOf(run('p', 1, { version_id: '', round_id: '' }), [run('p', 1, { version_id: '', round_id: '' })])).toBeNull()
   })
 })

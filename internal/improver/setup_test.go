@@ -177,7 +177,7 @@ func TestPageListsTheRunsOfARound(t *testing.T) {
 		if run.VersionID != p.CurrentID {
 			against = p.CurrentID
 		}
-		if err != nil || row.Split != run.Split || row.Against != against || row.Current != (run.VersionID == cur) {
+		if err != nil || row.Split != run.Split || row.Against != against || row.Current != (run.VersionID == cur) || row.RoundID != r.ID {
 			t.Fatalf("%v %+v", err, row)
 		}
 		var said struct {

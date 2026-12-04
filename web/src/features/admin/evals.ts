@@ -83,6 +83,7 @@ export interface EvalRun {
   finished_at: number | null
   split?: '' | 'dev' | 'test' // set when only that part of the set was asked
   version_id?: string // set on the runs of Improvement rounds
+  round_id?: string
   against?: string // a run of a round's proposal: the version it is compared with
   proposal?: RunProposal | null // of such a run too: what the rule said of the proposal
   current?: boolean // it measured the version that is the target's current one now
@@ -172,6 +173,14 @@ export function runTags(r: Pick<EvalRun, 'split' | 'version_id' | 'against' | 'p
     )
   }
   return out
+}
+
+/** An Improvement round asks the held-out questions more than once, to average out chance. Which pass a run was, when
+ *  there were several of the same version in the same round ("2 of 2"). The rule uses the average, not the newest. */
+export function passOf(run: EvalRun, runs: EvalRun[]): { n: number; of: number } | null {
+  if (!run.version_id || !run.round_id) return null
+  const same = runs.filter((r) => r.version_id === run.version_id && r.round_id === run.round_id && r.split === run.split && r.set_id === run.set_id).sort((a, b) => a.created_at - b.created_at || a.id.localeCompare(b.id))
+  return same.length > 1 ? { n: same.findIndex((r) => r.id === run.id) + 1, of: same.length } : null
 }
 
 /** For a finished run of a proposal: what was current scored on the same questions (the newest runs before it that a
