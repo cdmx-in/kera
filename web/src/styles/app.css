@@ -561,3 +561,72 @@ code {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Distillation flow (features/admin/distill/Flow.tsx). Dots run from the questions to the teacher while answers are being
+   written, one dot per answer in hand, and one hops on to the dataset each time an answer arrives. The ring around the
+   teacher breathes while it works. Nothing moves for people who asked for less motion: the numbers say the same. */
+.distill-fly {
+  animation: distill-fly 1.6s linear infinite;
+  animation-delay: calc(var(--i, 0) * -0.4s);
+}
+.distill-hop {
+  animation: distill-hop 0.9s ease-in both;
+}
+.distill-hop.distill-loop {
+  animation-iteration-count: infinite;
+}
+.distill-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: distill-ring 1.8s ease-out infinite;
+}
+.distill-bar {
+  transition:
+    opacity 0.4s,
+    fill 0.4s;
+}
+@keyframes distill-fly {
+  0% {
+    transform: translateX(0);
+    opacity: 0;
+  }
+  15%,
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateX(var(--d, 150px));
+    opacity: 0;
+  }
+}
+@keyframes distill-hop {
+  from {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(var(--d, 146px));
+    opacity: 0;
+  }
+}
+@keyframes distill-ring {
+  from {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .distill-fly,
+  .distill-hop,
+  .distill-ring {
+    animation: none;
+    display: none;
+  }
+  .distill-bar {
+    transition: none;
+  }
+}

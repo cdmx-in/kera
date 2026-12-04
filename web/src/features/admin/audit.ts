@@ -164,6 +164,17 @@ export const catalogue: Record<string, Entry> = {
   'pipeline.notebook_close': { say: 'close a notebook on the pipeline {t}' },
   'pipeline.notebook_run': { say: 'run a notebook cell of the pipeline {t}' },
   'pipeline.notebook_stop': { say: 'stop a notebook cell of the pipeline {t}' },
+  // distillation
+  'distill.create': {
+    say: 'create the distillation job {t}',
+    extra: (m) => (typeof m.examples === 'number' ? ` (${plural(m.examples, 'question')}${typeof m.removed === 'number' && m.removed > 0 ? `, ${m.removed} held-out removed` : ''})` : ''),
+  },
+  'distill.delete': { say: 'delete the distillation job {t}' },
+  'distill.start': { say: 'start the distillation job {t}' },
+  'distill.cancel': { say: 'cancel the distillation job {t}' },
+  'distill.finish': { say: 'finish the review of the distillation job {t}', extra: (m) => (typeof m.kept === 'number' ? ` (${m.kept} kept)` : '') },
+  'distill.review': { say: 'review an example of a distillation job' },
+  'distill.export': { say: 'export the distillation job {t}', extra: (m) => (typeof m.examples === 'number' ? ` (${plural(m.examples, 'example')})` : '') },
   // data
   'knowledge.delete': { say: 'delete the knowledge collection {t}' },
   'knowledge.file_remove': { say: 'remove a file from the knowledge collection {t}' },

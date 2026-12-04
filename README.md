@@ -101,6 +101,7 @@ How it differs from Open WebUI, LibreChat, AnythingLLM and Onyx, row by row and 
 - ♻️ **Durable runs.** Replies and tasks go on after a restart or a crash ([docs/durable-runs.md](docs/durable-runs.md)).
 - 📈 **Evals.** Score a model or assistant on your own questions and compare runs ([docs/evals.md](docs/evals.md)).
 - 🔁 **Improvement.** A proposed prompt change is kept only if it measures better on held-out questions, after you approve it ([docs/improver.md](docs/improver.md)).
+- 🧪 **Distillation.** A teacher model answers your questions, you review the answers, and the kept ones export as a chat training set; held-out eval questions are kept out and private questions go only to local models ([docs/distillation.md](docs/distillation.md)).
 - 🧠 **Memory.** Automatic memory capture, which users manage in Settings.
 - 🛡️ **Guardrails.** Personal-data, prompt-injection, blocklist and moderation checks on model calls; local models are exempt by default ([see below](#guardrails)).
 - 🔍 **Source check (off by default).** Notes cited numbers and codes that are not in the cited passage ([see below](#source-check)).

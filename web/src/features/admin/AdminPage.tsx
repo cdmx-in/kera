@@ -4,6 +4,7 @@ import { useMe } from '@/api/queries'
 import { AdminFrame, pillCls } from './Frame'
 import { AnalyticsPage } from './Analytics'
 import { AuditPage } from './Audit'
+import { DistillationPage } from './distill/Distill'
 import { EvalsPage } from './Evals'
 import { GroupsPage } from './Groups'
 import { HelpPage } from './help/Help'
@@ -54,6 +55,7 @@ function sections(): [string, string][] {
     ['traces', 'Traces'],
     ['evals', 'Evals'],
     ['improvement', 'Improvement'],
+    ['distillation', 'Distillation'],
     ['settings', 'Settings'],
     ['help', 'Help'],
   ]
@@ -76,6 +78,7 @@ export default function AdminPage() {
   else if (section === 'help') body = <HelpPage />
   else if (section === 'evals') body = <EvalsPage sub={sub} item={item} item2={item2} />
   else if (section === 'improvement') body = <ImprovementPage id={sub} />
+  else if (section === 'distillation') body = <DistillationPage sub={sub} />
   else if (section === 'settings') {
     const tab = settingsTabs.find(([k]) => k === sub)
     if (!tab) return <Navigate to="/admin/settings/connections" replace />

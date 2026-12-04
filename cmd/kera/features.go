@@ -8,6 +8,7 @@ import (
 	_ "github.com/cdmx-in/kera/internal/chats"
 	_ "github.com/cdmx-in/kera/internal/cowork"
 	_ "github.com/cdmx-in/kera/internal/desktop"
+	_ "github.com/cdmx-in/kera/internal/distill"
 	_ "github.com/cdmx-in/kera/internal/engine"
 	_ "github.com/cdmx-in/kera/internal/evals"
 	_ "github.com/cdmx-in/kera/internal/files"

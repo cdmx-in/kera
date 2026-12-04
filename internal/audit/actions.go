@@ -10,7 +10,7 @@ package audit
 // auth.login_link, apikey.create, apikey.revoke, user.create, user.role_change, user.rename, user.disable,
 // user.enable, user.delete, model.create, model.update, model.toggle, model.delete, knowledge.delete,
 // knowledge.file_remove, chat.share, chat.unshare, memory.clear, config.apply, config.export, audit.export,
-// guardrails.update.
+// guardrails.update, distill.export.
 var actions = map[string]string{
 	// users, groups, access
 	"POST /api/v1/auths/add":                   "user.create",
@@ -64,6 +64,14 @@ var actions = map[string]string{
 	"DELETE /api/v1/admin/pipelines/{name}/env/{var}": "pipeline.env_delete",
 	"POST /api/v1/admin/pipelines/{name}/check":       "pipeline.check",
 	"POST /api/v1/admin/pipelines/{name}/run":         "pipeline.run",
+
+	// distillation
+	"POST /api/v1/distill/jobs":             "distill.create",
+	"DELETE /api/v1/distill/jobs/{id}":      "distill.delete",
+	"POST /api/v1/distill/jobs/{id}/start":  "distill.start",
+	"POST /api/v1/distill/jobs/{id}/cancel": "distill.cancel",
+	"POST /api/v1/distill/jobs/{id}/finish": "distill.finish",
+	"PATCH /api/v1/distill/examples/{id}":   "distill.review",
 
 	"POST /api/v1/admin/pipelines/{name}/runs/{run}/cancel":                    "pipeline.run_cancel",
 	"POST /api/v1/admin/pipelines/{name}/runs/{run}/close":                     "pipeline.run_close",

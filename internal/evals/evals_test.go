@@ -1,6 +1,7 @@
 package evals
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"math"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/cdmx-in/kera/internal/auth"
 )
 
 func near(t *testing.T, name string, got, want float64) {
@@ -302,5 +305,21 @@ func TestDrawBalancesStrataAndSpreadsQuestions(t *testing.T) {
 	}
 	if small := draw(pool[:25], 40, rnd()); len(small) != 25 {
 		t.Fatalf("a small pool is taken whole: %d", len(small))
+	}
+}
+
+// Judge is the prompt and the reading of an eval run's judge, for one answer.
+func TestJudgeWrapper(t *testing.T) {
+	fm := &fakeModels{}
+	j, tokens, err := Judge(context.Background(), fm, &auth.User{}, "j1", "alpha question", "ALPHA", "The answer is ALPHA.")
+	if err != nil || j.Score == nil || *j.Score != 2 || tokens != 4 {
+		t.Fatalf("%+v %d %v", j, tokens, err)
+	}
+	if len(fm.judged) != 1 || fm.judged[0] != "j1||"+judgePrompt("alpha question", "ALPHA", "The answer is ALPHA.", true) {
+		t.Fatalf("judge call %q", fm.judged)
+	}
+	j, _, err = Judge(context.Background(), fm, &auth.User{}, "j1", "q", "r", "I made something up")
+	if err != nil || j.Score == nil || *j.Score != 0 || j.Invented == nil || !*j.Invented {
+		t.Fatalf("%+v %v", j, err)
 	}
 }

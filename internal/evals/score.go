@@ -1,10 +1,14 @@
 package evals
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
+
+	"github.com/cdmx-in/kera/internal/auth"
+	"github.com/cdmx-in/kera/internal/engine"
 )
 
 // fullFacts is the score at which every required fact was found (a float compare, as the command-line harness does).
@@ -38,6 +42,20 @@ func judgePrompt(q, ref, ans string, answerable bool) string {
 		p += " This question cannot be answered from the knowledge base: score 2 if the candidate says so plainly and asserts no specific answer, 0 if it asserts an answer."
 	}
 	return p
+}
+
+// Judge grades answer to question q against the reference ref with the model judge, exactly as an eval run does
+// (same prompt, same reading of the reply), for callers that grade answers outside a run. It returns the grade, which
+// has a nil Score when the reply could not be read, and the tokens the call used.
+func Judge(ctx context.Context, m interface {
+	Complete(ctx context.Context, u *auth.User, model, system, user string) (string, engine.Usage, error)
+}, u *auth.User, judge, q, ref, answer string) (Judgement, int, error) {
+	out, used, err := m.Complete(ctx, u, judge, "", judgePrompt(q, ref, answer, true))
+	tokens := used.PromptTokens + used.CompletionTokens
+	if err != nil {
+		return Judgement{}, tokens, err
+	}
+	return parseJudgement(out), tokens, nil
 }
 
 // Judgement is the judge's grade; Score is nil when its reply could not be read.
