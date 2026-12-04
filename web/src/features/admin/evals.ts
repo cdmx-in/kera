@@ -153,16 +153,24 @@ export function progress(done: number, total: number): number {
 export type Tone = 'grey' | 'accent' | 'red' | 'amber' | 'green'
 
 /** What tells two runs of one set apart: which of its questions were asked, and of an Improvement round which version. */
-export function runTags(r: Pick<EvalRun, 'split' | 'version_id' | 'against'>): { text: string; tone: Tone; title: string }[] {
+export function runTags(r: Pick<EvalRun, 'split' | 'version_id' | 'against' | 'proposal'>): { text: string; tone: Tone; title: string }[] {
   const out: { text: string; tone: Tone; title: string }[] = []
   if (r.split === 'test') out.push({ text: 'Held-out', tone: 'accent', title: 'The questions that decide. The improver never sees them.' })
   if (r.split === 'dev') out.push({ text: 'Dev', tone: 'grey', title: 'The questions the improver learns from.' })
-  if (r.version_id)
+  if (r.version_id) {
+    const p = r.proposal // a run of a proposal says how it ended
     out.push(
-      r.against
-        ? { text: 'Proposed', tone: 'amber', title: 'Measured what an Improvement round proposed.' }
-        : { text: 'Current', tone: 'green', title: 'Measured what was current in an Improvement round.' },
+      !r.against
+        ? { text: 'Current', tone: 'green', title: 'Measured what was current in an Improvement round.' }
+        : p?.status === 'kept'
+          ? p.verdict?.keep
+            ? { text: 'Kept', tone: 'green', title: 'Measured a proposal that the rule kept.' }
+            : { text: 'Kept anyway', tone: 'amber', title: 'Measured a proposal that the rule rolled back and an admin kept.' }
+          : p?.status === 'rolled_back'
+            ? { text: 'Rolled back', tone: 'red', title: 'Measured a proposal that was rolled back.' }
+            : { text: 'Proposed', tone: 'amber', title: 'Measured what an Improvement round proposed.' },
     )
+  }
   return out
 }
 

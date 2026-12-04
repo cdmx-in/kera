@@ -82,6 +82,13 @@ describe('runTags', () => {
     expect(words({ split: 'dev', version_id: 'v', against: '' })).toEqual(['Dev', 'Current'])
     expect(words({ split: '', version_id: '' })).toEqual([])
   })
+  it('says how a proposal ended, on each of its runs', () => {
+    const ended = (status: string, keep: boolean) => words({ split: 'test', version_id: 'v', against: 'old', proposal: { status, verdict: { keep, code: keep ? 'better' : 'worse', measures: [] } } as never })
+    expect(ended('kept', true)).toEqual(['Held-out', 'Kept'])
+    expect(ended('kept', false)).toEqual(['Held-out', 'Kept anyway'])
+    expect(ended('rolled_back', false)).toEqual(['Held-out', 'Rolled back'])
+    expect(ended('approved', false)).toEqual(['Held-out', 'Proposed'])
+  })
 })
 
 describe('vsCurrent', () => {
