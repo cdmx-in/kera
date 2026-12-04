@@ -184,7 +184,7 @@ When it misbehaves:
 - Settings > Guardrails > Recent events lists what the guard saw, by rule name and count. The matched text is never stored.
 - A blocked call fails with the code guardrail_blocked.
 
-Read: [Guardrails](../README.md#guardrails)
+Read: [Guardrails](guardrails.md)
 
 ### 7. Call the model
 
@@ -283,7 +283,7 @@ When it misbehaves:
 
 - Settings > Guardrails > Recent events, rules marked (reply).
 
-Read: [Guardrails](../README.md#guardrails)
+Read: [Guardrails](guardrails.md)
 
 ### 12. Saved and traced
 
@@ -737,4 +737,4 @@ This repository has no built-in evaluation screen. The way to measure a retrieva
 - [Context management inside a run](context-management.md): Window tracking, spilling, clearing, mid-run summaries, retries, the round cap and the repeat guard.
 - [Run trace and prompt layout](run-trace.md): What each step of a trace records, and where retrieved passages go in the prompt.
 - [Audit log](audit.md): What the audit log records and leaves out, retention and export.
-- [Guardrails](../README.md#guardrails): The checks on every model call, with their modes.
+- [Guardrails](guardrails.md): The checks on every model call, with their modes.

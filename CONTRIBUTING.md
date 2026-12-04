@@ -43,6 +43,30 @@ The version is the git tag: `make`, `deploy.sh` and the release workflow stamp `
    docker buildx imagetools create -t docker.io/cdmx1/kera:v1.4.0 -t docker.io/cdmx1/kera:latest ghcr.io/cdmx-in/kera:v1.4.0
    ```
 
+## Build and run from source
+
+You need Go 1.26, Node 24 and pnpm.
+
+```sh
+make testdb                       # Postgres 18 + pgvector on 127.0.0.1:55432
+export KERA_DATABASE_URL=postgres://kera:kera-test@127.0.0.1:55432/kera?sslmode=disable
+export KERA_SECRET_KEY=$(openssl rand -hex 32)
+make build && ./kera serve        # http://localhost:8080
+```
+
+Run the tests with `make test`. The database tests use the `testdb` container.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `cmd/kera` | the binary: `serve`, `db`, `apply`, `export`, `user`, `pipeline`, `health`, ... |
+| `internal/` | server packages, one per feature |
+| `web/` | React + Vite app, embedded into the binary |
+| `sidecars/` | helper services: document extraction and the pipeline runner (both in the Compose stack), reranking, Cowork desktop, source check |
+| `deploy/` | Docker Compose example, with opt-in Ollama and LiteLLM profiles |
+| `docs/` | documentation |
+
 ## Where to start
 
 - Look for issues labelled [`good first issue`](https://github.com/cdmx-in/kera/labels/good%20first%20issue) or [`help wanted`](https://github.com/cdmx-in/kera/labels/help%20wanted).

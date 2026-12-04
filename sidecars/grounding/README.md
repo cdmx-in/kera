@@ -4,7 +4,7 @@ Optional sidecar that checks a reply against what the model read to write it: th
 results of that run. It is a Kera [outlet hook](../../docs/how-it-answers.md), plain Python with no dependencies.
 
 Kera has a smaller built-in source check that needs nothing (switched on per assistant, numbers and codes only; see
-[Source check](../../README.md#source-check)). This sidecar adds the **support check** with a model, which is what it is
+[Source check](../../docs/source-check.md)). This sidecar adds the **support check** with a model, which is what it is
 for now. An assistant this sidecar's hook applies to is checked by the sidecar only, so a reply has one note at most, and
 no note when the sidecar is down.
 

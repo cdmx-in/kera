@@ -99,10 +99,12 @@ If a restart or a takeover ends the HTTP response while the run goes on, `stream
 
 A request that is not interactive (no `stream_format: "events"`) is never offered `ask_user`, so it cannot park on a question. A client of the native `events` dialect can: the stream then ends after the `ask_user` event without `done`; reopen it with `GET .../messages/{mid}/stream?after=<seq>`.
 
-When the process dies without warning the connection just drops, and the run still resumes. A client that sends a `chat_id` should send its own `id` (the assistant message id) too, and after a dropped connection read the chat before it sends anything again. While the run is live, a request with the same `id` gets `409 busy`; after the run has ended, the same request writes the answer again and runs its tools again. A request without a `chat_id` is not durable: it ends with the process, as before.
+When the process dies without warning the connection just drops, and the run still resumes. A client that sends a `chat_id` should send its own `id` (the assistant message id) too, and after a dropped connection read the chat before it sends anything again. While the run is live, a request with the same `id` gets `409 busy`; after the run has ended, the same request writes the answer again and runs its tools again. A request without a `chat_id` is not durable: it ends with the process, as before. One without a `chat_id` (other than `stream_format: "events"`) also stops when its caller disconnects, since nothing could read the answer.
 
 ## Limits
 
+- A tool call that was in flight and may have changed something is not repeated; the assistant is told to check first. Kera does not know whether it took effect, and does not stop the assistant from calling the tool again.
+- A question waits 30 minutes in a chat and 12 hours in a task. It does not wait for days, and there is no setting for it. A question in a temporary chat, or a confirmation a tool server asks for in the middle of a call, does not survive a restart.
 - The web app reopens a dropped stream for about a minute (ten tries in a row that bring nothing). After a longer outage it shows "Connection lost" although the run goes on: reload the page.
 - The trace (Admin > Traces) of an attempt that crashed is lost, and so are the tokens of its model calls that no checkpoint had recorded (usage and spend undercount them). A model call that a restart interrupts is paid for twice.
 - Outlet hooks can run twice if the process dies between them and the last save.

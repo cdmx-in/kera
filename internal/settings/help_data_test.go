@@ -165,10 +165,14 @@ func TestHelpDiagramFiles(t *testing.T) {
 func TestHelpDiagramsAreShown(t *testing.T) {
 	ref := regexp.MustCompile(`(?:srcset|src)="((?:docs/)?images/how-it-answers-[a-z]+-(?:light|dark)\.svg)"`)
 	for path, dir := range map[string]string{"../../README.md": "../../docs/", "../../docs/how-it-answers.md": "../../docs/"} {
+		want := 6 // the doc shows all three diagrams, the README the flow only
+		if path == "../../README.md" {
+			want = 2
+		}
 		md := readFile(t, path)
 		found := ref.FindAllStringSubmatch(md, -1)
-		if len(found) < 4 {
-			t.Errorf("%s shows %d diagram files, want at least 4", path, len(found))
+		if len(found) < want {
+			t.Errorf("%s shows %d diagram files, want at least %d", path, len(found), want)
 		}
 		for _, m := range found {
 			name := strings.TrimPrefix(m[1], "docs/")

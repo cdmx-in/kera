@@ -3,12 +3,15 @@
 | Page | Read it to |
 |---|---|
 | [deploy.md](deploy.md) | Run Kera with Docker Compose: first start, signing in, models, config as code, HTTPS, backups, troubleshooting |
+| [screenshots.md](screenshots.md) | See more screens: knowledge, assistants, Cowork tasks, scheduled tasks, pipelines |
 | [litellm.md](litellm.md) | Put LiteLLM in front of your models and get per-user spend in Admin > Spend |
 | [cowork.md](cowork.md) | Start a Cowork task with the New task wizard, schedule it, and try it first with a read-only test run |
 | [evals.md](evals.md) | Score a model or assistant on your own questions (Admin > Evals), and compare two runs |
 | [improver.md](improver.md) | Measure an assistant or the Cowork prompt and keep a proposed change only by a fixed rule on held-out questions (Admin > Improvement) |
 | [pipelines.md](pipelines.md) | Keep a knowledge collection in sync with a folder, on a schedule, with a flow view of each run |
 | [how-it-answers.md](how-it-answers.md) | See how a question is answered, from guardrails to retrieval to the tool loop, as diagrams with the settings that steer each step and where to look when one misbehaves (also in Admin > Help) |
+| [guardrails.md](guardrails.md) | Set what is checked on every model call: personal data, prompt injection, blocklist, moderation |
+| [source-check.md](source-check.md) | Switch on the note about cited statements to verify (off by default), and read what it measured and misses |
 | [run-trace.md](run-trace.md) | See what each model round and tool call of a run cost (Admin > Traces), and choose where retrieved passages go in the prompt |
 | [context-management.md](context-management.md) | Understand how a run stays inside the model's window, and how it recovers from failed calls, repeated calls and the round cap |
 | [lessons-stuck-loop.md](lessons-stuck-loop.md) | Read what a local model stuck on one tool call taught us: what we measured, what changed in v1.4.0, and what is still open |

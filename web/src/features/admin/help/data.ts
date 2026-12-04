@@ -97,7 +97,7 @@ export const DOCS: Record<DocId, { title: string; path: string; blurb: string }>
   context: { title: 'Context management inside a run', path: 'docs/context-management.md', blurb: 'Window tracking, spilling, clearing, mid-run summaries, retries, the round cap and the repeat guard.' },
   trace: { title: 'Run trace and prompt layout', path: 'docs/run-trace.md', blurb: 'What each step of a trace records, and where retrieved passages go in the prompt.' },
   audit: { title: 'Audit log', path: 'docs/audit.md', blurb: 'What the audit log records and leaves out, retention and export.' },
-  guardrails: { title: 'Guardrails', path: 'README.md#guardrails', blurb: 'The checks on every model call, with their modes.' },
+  guardrails: { title: 'Guardrails', path: 'docs/guardrails.md', blurb: 'The checks on every model call, with their modes.' },
 }
 export const docUrl = (id: DocId) => REPO + DOCS[id].path
 

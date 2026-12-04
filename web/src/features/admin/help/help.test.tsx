@@ -191,9 +191,9 @@ describe('the SVG diagrams', () => {
       expect(stack, name).toEqual([])
     }
   })
-  it('are shown by the README and the doc, as light and dark pairs of files that exist', () => {
+  it('are shown by the doc (the README shows the flow), as light and dark pairs of files that exist', () => {
     const refs = (md: string) => [...md.matchAll(/(?:srcset|src)="(?:docs\/)?images\/how-it-answers-(flow|retrieval|loop)-(light|dark)\.svg"/g)].map((m) => `${m[1]}-${m[2]}`)
-    expect(refs(readme).sort()).toEqual(['flow-dark', 'flow-light', 'loop-dark', 'loop-light', 'retrieval-dark', 'retrieval-light'])
+    expect(refs(readme).sort()).toEqual(['flow-dark', 'flow-light'])
     expect(refs(answers).sort()).toEqual(['flow-dark', 'flow-light', 'loop-dark', 'loop-light', 'retrieval-dark', 'retrieval-light'])
     for (const md of [readme, answers]) {
       for (const r of refs(md)) expect(svg[r.split('-')[0] as Diagram][r.split('-')[1] as 'light' | 'dark'], r).not.toBe('')
