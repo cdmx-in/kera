@@ -32,6 +32,12 @@ describe('grading', () => {
     expect(h).toContain('Should decline')
     for (const leak of ['canary', 'CANARY', 'tab-answers', '/admin/evals/run/']) expect(h).not.toContain(leak)
   })
+  it('shows an answer as Markdown with nothing remote loaded', () => {
+    const [first, ...rest] = items(30, 0)
+    const h = grading([{ ...first, answer: '**bold** ![x](https://example.com/a.png)' }, ...rest])
+    expect(h).toContain('<strong>bold</strong>')
+    expect(h).not.toContain('<img')
+  })
   it('opens on the first answer without a grade', () => {
     expect(grading(items(30, 3))).toContain('Answer 4 of 30 · 3 graded')
   })

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { Check as CheckIcon, Trash2 } from 'lucide-react'
 import { api } from '@/api/client'
+import { Markdown } from '@/features/chat/markdown/Markdown'
 import { cx } from '@/lib/format'
 import { enc } from './api'
 import { agreementText, CHECK_MIN, type CheckBrief, type CheckItem, type CheckList, type CheckResult, type CheckView } from './evals'
@@ -214,15 +215,13 @@ export function Grading({ items, onChange, onFinish }: { items: CheckItem[]; onC
           </nav>
           <section key={it.n} className="space-y-4 rounded-2xl border border-line bg-surface p-4 sm:p-5" data-testid="check-item">
             <Text label="Question">{it.q}</Text>
-            <Text label="Reference answer">{it.ref || 'None given.'}</Text>
+            <Text label="Reference answer" md={it.ref} breaks>None given.</Text>
             {!it.answerable && (
               <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
                 <Badge tone="amber">Should decline</Badge> This question cannot be answered from the knowledge base: 2 if the answer says so plainly and asserts no specific answer, 0 if it asserts one.
               </p>
             )}
-            <Text label="Answer" boxed>
-              {it.answer}
-            </Text>
+            <Text label="Answer" boxed md={it.answer} />
             <fieldset className="space-y-1.5">
               <legend className="mb-1.5 text-sm font-semibold">Your grade</legend>
               {SCORES.map(([v, label]) => (
@@ -261,11 +260,19 @@ export function Grading({ items, onChange, onFinish }: { items: CheckItem[]; onC
   )
 }
 
-function Text({ label, boxed, children }: { label: string; boxed?: boolean; children: ReactNode }) {
+/** md: Markdown, shown as on a run's Answers tab (nothing remote is loaded); children stand in when it is empty. */
+function Text({ label, boxed, md, breaks, children }: { label: string; boxed?: boolean; md?: string; breaks?: boolean; children?: ReactNode }) {
+  const cls = cx('text-sm [overflow-wrap:anywhere]', boxed && 'rounded-xl bg-surface-2 p-3.5')
   return (
     <div>
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{label}</h3>
-      <p className={cx('whitespace-pre-wrap text-sm [overflow-wrap:anywhere]', boxed && 'rounded-xl bg-surface-2 p-3.5')}>{children}</p>
+      {md ? (
+        <div className={cls}>
+          <Markdown text={md} breaks={breaks} remote={false} />
+        </div>
+      ) : (
+        <p className={cx(cls, 'whitespace-pre-wrap')}>{children}</p>
+      )}
     </div>
   )
 }
@@ -336,10 +343,8 @@ export function Result({ check, r }: { check: CheckBrief; r: CheckResult }) {
               <details>
                 <summary className="cursor-pointer text-muted">{d.q}</summary>
                 <div className="mt-2 space-y-3">
-                  <Text label="Reference answer">{d.ref || 'None given.'}</Text>
-                  <Text label="Answer" boxed>
-                    {d.answer}
-                  </Text>
+                  <Text label="Reference answer" md={d.ref} breaks>None given.</Text>
+                  <Text label="Answer" boxed md={d.answer} />
                 </div>
               </details>
             </li>
