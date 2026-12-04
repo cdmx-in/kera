@@ -12,7 +12,7 @@ import { cx } from '@/lib/format'
 import { Select } from '@/ui/Select'
 import { choiceCard } from '@/features/cowork/wizard/ui'
 import { JudgeCheckLine } from './JudgeCheck'
-import { lowerIsBetter, MEASURE_LABEL, MEASURES, optional, pointsText, presetOf, STRICT, type MeasureName, type Preset, type SetChoice, type Settings } from './improvement'
+import { lowerIsBetter, MEASURE_LABEL, MEASURES, optional, pointsText, presetOf, STRICT, tokensText, type MeasureName, type Preset, type SetChoice, type Settings } from './improvement'
 import { SetEditor } from './SetEditor'
 import { setReasons } from './setdraft'
 import { Btn, inputCls, Loading } from './ui'
@@ -370,11 +370,24 @@ const LIMITS: [number, string, string][] = [
   [10_000_000, '10 million', 'Room for large sets or long answers.'],
 ]
 
-export function SpendSettings({ value, onChange, min, error }: { value: number; onChange: (v: number) => void; min: number; error?: string }) {
+/** need: what the next round is expected to cost; answers: how many a first round asks, for when there is no cost yet. */
+export function SpendSettings({ value, onChange, min, error, need = 0, answers = 0 }: { value: number; onChange: (v: number) => void; min: number; error?: string; need?: number; answers?: number }) {
   const [picked, setPicked] = useState(false)
   const custom = picked || !LIMITS.some(([n]) => n === value)
   return (
     <Param icon={Wallet} tone="warn" title="Spending limit per round" about="A round that reaches this many tokens stops. Answers, grades and proposals all count, and it can overshoot by what was already being answered. Higher: a round can finish on bigger sets. Lower: less can be spent without you." error={error}>
+      {need > 0 ? (
+        <p className={cx('text-xs leading-relaxed', value < need ? 'rounded-lg bg-warn-soft p-3 text-warn-ink' : 'text-muted')} data-testid="spend-need">
+          Going by what one answer has cost so far, the next round needs about {tokensText(need)} tokens.
+          {value < need && ' At this limit it is likely to stop before it can keep or roll back anything.'}
+        </p>
+      ) : (
+        answers > 0 && (
+          <p className="text-xs leading-relaxed text-muted" data-testid="spend-need">
+            A round asks about {answers} answers, so this limit leaves about {tokensText(value / answers)} tokens for each, grading included. An assistant that searches or uses tools can need much more.
+          </p>
+        )
+      )}
       <fieldset className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <legend className="sr-only">Spending limit per round, in tokens</legend>
         {LIMITS.map(([n, title, about]) => (

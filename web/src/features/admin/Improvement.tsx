@@ -2,15 +2,16 @@
 import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
-import { Play, Square, Trash2 } from 'lucide-react'
+import { History, Play, SlidersHorizontal, Square, Trash2 } from 'lucide-react'
 import { api, ApiError } from '@/api/client'
 import { useModels } from '@/api/queries'
+import { TabBar, useTab } from '@/features/workspace/ui'
 import { cx } from '@/lib/format'
 import { enc } from './api'
 import { DiffView } from './PipelineScript'
 import { collapseDiff, diffLines } from './pipelines'
 import {
-  deltaText, errorText, fromTo, keptNotLive, MEASURE_LABEL, MEASURES, proposalOf, questionWorth, roundText, roundTone, scoreText, verdictText,
+  deltaText, errorText, fromTo, keptNotLive, localProblems, MEASURE_LABEL, MEASURES, proposalOf, questionWorth, roundAnswers, roundText, roundTone, scoreText, tokensText, verdictText,
   type NewTarget, type Round, type Settings, type TargetPage, type TargetRow, type Version,
 } from './improvement'
 import { chatModels, type FieldErrors, ModelSettings, RuleSettings, RunModelField, SetChooser, SpendSettings, useSetChoices } from './ImproveFields'
@@ -21,6 +22,7 @@ import { attempt, Badge, Bar, Btn, Card, Confirm, Field, inputCls, Loading, Page
 
 const TARGETS = ['admin', 'improver', 'targets']
 const BASE = '/api/v1/improver'
+const TABS = ['runs', 'versions', 'settings'] as const
 
 export function ImprovementPage({ id }: { id?: string }) {
   if (id === 'new') return <NewTargetPage />
@@ -74,6 +76,7 @@ function TargetDetail({ id }: { id: string }) {
   const key = [...TARGETS, id]
   const q = useQuery({ queryKey: key, queryFn: () => api<TargetPage>(`${BASE}/targets/${enc(id)}`), refetchInterval: (s) => (s.state.data?.open_round ? 3000 : false) })
   const [deleting, setDeleting] = useState(false)
+  const [tab, setTab] = useTab(TABS, 'runs')
   const refresh = () => qc.invalidateQueries({ queryKey: TARGETS })
   const act = (path: string, json?: unknown) => attempt(async () => { await api(`${BASE}${path}`, { method: 'POST', json }) }).then(refresh)
   const t = q.data
@@ -93,7 +96,7 @@ function TargetDetail({ id }: { id: string }) {
           ) : (
             <>
               <Btn onClick={() => setDeleting(true)}><Trash2 size={15} /> Remove</Btn>
-              <Btn variant="primary" disabled={!!t.problem} onClick={() => void act(`/targets/${t.id}/rounds`)} data-testid="start-round"><Play size={15} /> Start round</Btn>
+              <Btn variant="primary" disabled={!!t.problem} onClick={() => void act(`/targets/${t.id}/rounds`).then(() => setTab('runs'))} data-testid="start-round"><Play size={15} /> Start round</Btn>
             </>
           )}
         </>
@@ -104,70 +107,99 @@ function TargetDetail({ id }: { id: string }) {
         {cowork && 'These instructions are part of every Cowork task of every user: a version that is kept changes all of them. '}
         {t.managed && `${cowork ? 'The prompt' : 'This assistant'} is managed by the config file, so Kera never writes it.`}
       </p>
-      <JudgeCheckLine setId={t.set_id} judge={t.settings.judge_model || t.judge} />
-      <p className="text-sm text-muted" data-testid="data-warning">
-        The questions are asked as your account: answers can use your knowledge access, connected apps and earlier chats. The judge model receives every answer, and the improver model the instructions and the dev answers. If those models are hosted, that text leaves your servers.
-      </p>
+      {!open && (
+        <p className="text-sm text-muted" data-testid="data-warning">
+          The questions are asked as your account: answers can use your knowledge access, connected apps and earlier chats. The judge model receives every answer, and the improver model the instructions and the dev answers. If those models are hosted, that text leaves your servers.
+        </p>
+      )}
       {t.problem && <p role="alert" className="rounded-lg bg-surface-2 p-3 text-sm">{t.problem}</p>}
-      {open && <OpenRound round={open} />}
-      {waiting && (
-        <Decision
-          key={waiting.proposal.id}
-          title="Proposed version"
-          hint="Approving measures it. It is only used if the rule keeps it."
-          reason={waiting.proposal.reason}
-          before={waiting.from?.instructions ?? ''}
-          after={waiting.proposal.instructions}
-          approve={() => act(`/versions/${waiting.proposal.id}/approve`)}
-          reject={(reason) => act(`/versions/${waiting.proposal.id}/reject`, { reason })}
-        >
-          {cowork ? 'If it is kept, every Cowork task of every user gets these instructions.' : `Base model: ${fromTo(waiting.from?.model ?? '', waiting.proposal.model)}. Reasoning effort: ${fromTo(waiting.from?.effort ?? '', waiting.proposal.effort)}.`}
-        </Decision>
+      {!open && t.round_tokens > t.settings.spend_limit && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg bg-warn-soft p-3 text-sm text-warn-ink" data-testid="budget-warning">
+          <p className="min-w-60 flex-1">
+            Going by what one answer has cost so far, the next round needs about {tokensText(t.round_tokens)} tokens and the limit is {tokensText(t.settings.spend_limit)}: it is likely to stop before it can keep or roll back anything.
+          </p>
+          <Btn onClick={() => setTab('settings')}>Change the limit</Btn>
+        </div>
       )}
-      {open?.status === 'awaiting_recipe' && (
-        <Decision
-          key={open.recipe_proposal}
-          title="Proposed recipe"
-          hint="The recipe is how the improver writes proposals. The next rounds of this target use it."
-          reason={open.recipe_reason}
-          before={open.recipe || t.builtin_recipe}
-          after={open.recipe_proposal}
-          approve={() => act(`/rounds/${open.id}/recipe/approve`)}
-          reject={(reason) => act(`/rounds/${open.id}/recipe/reject`, { reason })}
+      <div className="border-b border-line">
+        <TabBar
+          label="Target"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { key: 'runs', label: 'Runs', icon: Play, badge: open?.status.startsWith('awaiting') ? <Badge tone="amber">needs you</Badge> : undefined },
+            { key: 'versions', label: 'Versions', icon: History, badge: <Badge>{t.versions.length}</Badge> },
+            { key: 'settings', label: 'Settings', icon: SlidersHorizontal },
+          ]}
         />
-      )}
-      {pending && (
-        <Card title="Kept, not live: copy into your config" hint={`The config file manages ${cowork ? 'the Cowork prompt' : 'this assistant'}, so Kera does not write it. The next rounds build on this version.`}>
-          <div className="space-y-2 p-5 text-sm" data-testid="kept-not-live">
-            {cowork ? (
-              <p>The text for <code>cowork.prompt</code> (or the file that <code>cowork.prompt_file</code> names):</p>
-            ) : (
-              <>
-                <p>Base model (<code>base_model_id</code>): <code>{pending.model}</code></p>
-                <p>Reasoning effort (<code>params.reasoning_effort</code>): <code>{pending.effort || '(not set)'}</code></p>
-              </>
-            )}
-            <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-xs">{pending.instructions}</pre>
-          </div>
+      </div>
+      {/* all stay mounted: unsaved settings and a half-written reason survive a look at another tab */}
+      <div role="tabpanel" aria-label="Runs" hidden={tab !== 'runs'} className="space-y-5">
+        {open && <OpenRound round={open} />}
+        {waiting && (
+          <Decision
+            key={waiting.proposal.id}
+            title="Proposed version"
+            hint="Approving measures it. It is only used if the rule keeps it."
+            reason={waiting.proposal.reason}
+            before={waiting.from?.instructions ?? ''}
+            after={waiting.proposal.instructions}
+            approve={() => act(`/versions/${waiting.proposal.id}/approve`)}
+            reject={(reason) => act(`/versions/${waiting.proposal.id}/reject`, { reason })}
+          >
+            {cowork ? 'If it is kept, every Cowork task of every user gets these instructions.' : `Base model: ${fromTo(waiting.from?.model ?? '', waiting.proposal.model)}. Reasoning effort: ${fromTo(waiting.from?.effort ?? '', waiting.proposal.effort)}.`}
+          </Decision>
+        )}
+        {open?.status === 'awaiting_recipe' && (
+          <Decision
+            key={open.recipe_proposal}
+            title="Proposed recipe"
+            hint="The recipe is how the improver writes proposals. The next rounds of this target use it."
+            reason={open.recipe_reason}
+            before={open.recipe || t.builtin_recipe}
+            after={open.recipe_proposal}
+            approve={() => act(`/rounds/${open.id}/recipe/approve`)}
+            reject={(reason) => act(`/rounds/${open.id}/recipe/reject`, { reason })}
+          />
+        )}
+        {pending && (
+          <Card title="Kept, not live: copy into your config" hint={`The config file manages ${cowork ? 'the Cowork prompt' : 'this assistant'}, so Kera does not write it. The next rounds build on this version.`}>
+            <div className="space-y-2 p-5 text-sm" data-testid="kept-not-live">
+              {cowork ? (
+                <p>The text for <code>cowork.prompt</code> (or the file that <code>cowork.prompt_file</code> names):</p>
+              ) : (
+                <>
+                  <p>Base model (<code>base_model_id</code>): <code>{pending.model}</code></p>
+                  <p>Reasoning effort (<code>params.reasoning_effort</code>): <code>{pending.effort || '(not set)'}</code></p>
+                </>
+              )}
+              <pre className="max-h-96 overflow-auto whitespace-pre-wrap rounded-lg bg-surface-2 p-3 text-xs">{pending.instructions}</pre>
+            </div>
+          </Card>
+        )}
+        <Card title="Rounds">
+          {!t.rounds.length && <p className="p-5 text-sm text-muted">No rounds yet.</p>}
+          <ul className="divide-y divide-line text-sm" data-testid="rounds">
+            {t.rounds.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-2 px-5 py-2">
+                <Badge tone={roundTone(r.status)}>{roundText(r.status)}</Badge>
+                <span className="text-muted">{ago(r.created_at)} · {r.spent.toLocaleString()} tokens</span>
+                {r.error && <span className="text-muted">{errorText(r.error)}</span>}
+              </li>
+            ))}
+          </ul>
         </Card>
-      )}
-      <Versions page={t} />
-      <Card title="Rounds">
-        {!t.rounds.length && <p className="p-5 text-sm text-muted">No rounds yet.</p>}
-        <ul className="divide-y divide-line text-sm" data-testid="rounds">
-          {t.rounds.map((r) => (
-            <li key={r.id} className="flex flex-wrap items-center gap-2 px-5 py-2">
-              <Badge tone={roundTone(r.status)}>{roundText(r.status)}</Badge>
-              <span className="text-muted">{ago(r.created_at)} · {r.spent.toLocaleString()} tokens</span>
-              {r.error && <span className="text-muted">{errorText(r.error)}</span>}
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card title="The rule" hint={questionWorth(t.set.test)}>
-        <pre className="whitespace-pre-wrap p-5 text-xs leading-relaxed" data-testid="rule">{t.rule}</pre>
-      </Card>
-      <SettingsForm page={t} onSaved={refresh} />
+      </div>
+      <div role="tabpanel" aria-label="Versions" hidden={tab !== 'versions'} className="space-y-5">
+        <JudgeCheckLine setId={t.set_id} judge={t.settings.judge_model || t.judge} />
+        <Versions page={t} />
+      </div>
+      <div role="tabpanel" aria-label="Settings" hidden={tab !== 'settings'} className="space-y-5">
+        <SettingsForm page={t} onSaved={refresh} />
+        <Card title="The rule" hint={questionWorth(t.set.test)}>
+          <pre className="whitespace-pre-wrap p-5 text-xs leading-relaxed" data-testid="rule">{t.rule}</pre>
+        </Card>
+      </div>
       <Confirm
         open={deleting}
         title="Remove this target?"
@@ -288,15 +320,19 @@ function VersionRow({ v, current }: { v: Version; current: boolean }) {
 function SettingsForm({ page, onSaved }: { page: TargetPage; onSaved: () => Promise<unknown> }) {
   const models = useModels()
   const sets = useSetChoices()
-  const defaults = useQuery({
-    queryKey: ['admin', 'improver', 'new', page.kind, page.ref],
-    queryFn: () => api<NewTarget>(`${BASE}/new?kind=${page.kind}&ref=${enc(page.ref)}`),
-  })
   const [setId, setSetId] = useState(page.set_id)
   const [s, setS] = useState<Settings>(page.settings)
+  const run = s.run_model ?? ''
+  const defaults = useQuery({
+    queryKey: ['admin', 'improver', 'new', page.kind, page.ref, run],
+    queryFn: () => api<NewTarget>(`${BASE}/new?kind=${page.kind}&ref=${enc(page.ref)}&run_model=${enc(run)}`),
+    placeholderData: (old) => old,
+  })
   const [errors, setErrors] = useState<FieldErrors>({})
   const [editing, setEditing] = useState(false)
   const chat = chatModels(models.data)
+  const measured = page.kind === 'cowork' ? run : page.ref
+  const clash = defaults.data ? localProblems(s, !!chat.find((m) => m.id === measured)?.local, defaults.data.default_judge, chat) : {}
   const change = (next: Settings) => (setS(next), setErrors({}))
   const save = () => attempt(async () => {
     setErrors({})
@@ -323,14 +359,14 @@ function SettingsForm({ page, onSaved }: { page: TargetPage; onSaved: () => Prom
         </Section>
         <Section title="Models">
           {page.kind === 'cowork' && <RunModelField value={s.run_model ?? ''} onChange={(run_model) => change({ ...s, run_model })} models={chat} error={errors.run_model} />}
-          <ModelSettings value={s} onChange={change} models={chat} cowork={page.kind === 'cowork'} errors={errors} />
+          <ModelSettings value={s} onChange={change} models={chat} cowork={page.kind === 'cowork'} errors={{ ...clash, ...errors }} />
         </Section>
         <Section title="Spending">
-          <SpendSettings value={s.spend_limit} onChange={(spend_limit) => change({ ...s, spend_limit })} min={defaults.data?.min_spend_limit ?? 10000} error={errors.spend_limit} />
+          <SpendSettings value={s.spend_limit} onChange={(spend_limit) => change({ ...s, spend_limit })} min={defaults.data?.min_spend_limit ?? 10000} error={errors.spend_limit} need={setId === page.set_id ? page.round_tokens : 0} answers={roundAnswers(page.set)} />
         </Section>
         {!editing && (
           <div className="flex justify-end">
-            <Btn variant="primary" onClick={() => void save()} data-testid="save-settings">Save settings</Btn>
+            <Btn variant="primary" disabled={!!Object.keys(clash).length} onClick={() => void save()} data-testid="save-settings">Save settings</Btn>
           </div>
         )}
       </div>

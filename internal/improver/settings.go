@@ -92,7 +92,12 @@ func (s *Service) check(ctx context.Context, u *auth.User, t Target, st Settings
 			return bad("models_allowed", id+" is an assistant; allow base models")
 		}
 	}
-	return s.checkLocal(ctx, u, t, st)
+	// also what "Automatic" picks: settings a round would refuse are not saved
+	filled, err := s.fill(ctx, u, t, st)
+	if err != nil {
+		return err
+	}
+	return s.checkLocal(ctx, u, t, filled)
 }
 
 // checkLocal keeps what a local model read on local models: a local assistant's answers can quote local-only data, and
@@ -124,50 +129,65 @@ func (s *Service) checkLocal(ctx context.Context, u *auth.User, t Target, st Set
 		}
 		local = local || m.Local
 	}
-	for field, id := range map[string]string{"improver_model": st.ImproverModel, "judge_model": st.JudgeModel} {
-		if id == "" {
-			continue
-		}
-		m, err := s.chatModel(ctx, u, field, id)
+	// st has its judge and improver filled in; t.Settings still says which of them were left to "Automatic"
+	for _, c := range []struct{ field, id, picked string }{
+		{"judge_model", st.JudgeModel, t.Settings.JudgeModel},
+		{"improver_model", st.ImproverModel, t.Settings.ImproverModel},
+	} {
+		m, err := s.chatModel(ctx, u, c.field, c.id)
 		if err != nil {
 			return err
 		}
 		if local && !m.Local {
-			return bad(field, id+": pick a local model, because answers of a local model go to it")
+			who := c.id + ": "
+			if c.picked == "" {
+				who = "Automatic picks " + c.id + ", which is hosted: "
+			}
+			return bad(c.field, who+"pick a local model, because answers of a local model go to it")
 		}
 	}
 	return nil
+}
+
+// fill puts the default judge and improver where the settings leave them to "Automatic".
+func (s *Service) fill(ctx context.Context, u *auth.User, t Target, st Settings) (Settings, error) {
+	if st.ImproverModel != "" && st.JudgeModel != "" {
+		return st, nil
+	}
+	m, err := s.chatModel(ctx, u, "ref", t.modelID())
+	if err != nil {
+		return st, err
+	}
+	eng, err := s.chat()
+	if err != nil {
+		return st, err
+	}
+	def, err := eng.TaskModelID(ctx, u, m.ID)
+	if err != nil {
+		return st, err
+	}
+	if def == "" {
+		def = m.BaseModelID
+	}
+	if def == "" {
+		def = m.ID
+	}
+	if st.ImproverModel == "" {
+		st.ImproverModel = def
+	}
+	if st.JudgeModel == "" {
+		st.JudgeModel = def
+	}
+	return st, nil
 }
 
 // resolve is the settings a round runs with: empty model choices filled in and checked again.
 func (s *Service) resolve(ctx context.Context, u *auth.User, t Target) (Settings, error) {
 	st := t.Settings
 	st.SetID = t.SetID
-	if st.ImproverModel == "" || st.JudgeModel == "" {
-		eng, err := s.chat()
-		if err != nil {
-			return st, err
-		}
-		def, err := eng.TaskModelID(ctx, u, t.modelID())
-		if err != nil {
-			return st, err
-		}
-		if def == "" {
-			m, err := s.chatModel(ctx, u, "ref", t.modelID())
-			if err != nil {
-				return st, err
-			}
-			def = m.BaseModelID
-			if def == "" {
-				def = m.ID
-			}
-		}
-		if st.ImproverModel == "" {
-			st.ImproverModel = def
-		}
-		if st.JudgeModel == "" {
-			st.JudgeModel = def
-		}
+	st, err := s.fill(ctx, u, t, st)
+	if err != nil {
+		return st, err
 	}
 	return st, s.checkLocal(ctx, u, t, st)
 }

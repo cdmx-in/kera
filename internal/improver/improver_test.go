@@ -388,6 +388,13 @@ func TestLocalTargetStaysLocal(t *testing.T) {
 			t.Errorf("accepted %s: %d %s", b, code, body)
 		}
 	}
+	// settings whose "Automatic" picks a hosted judge for a local model are refused when saved, not only at Start
+	st := g.page(hosted).Settings
+	st.ModelsAllowed, st.JudgeModel, st.ImproverModel = []string{"base", "local-base"}, "", ""
+	b, _ := json.Marshal(map[string]any{"set_id": "set1", "settings": st})
+	if code, body := g.do("PUT", "/api/v1/improver/targets/"+hosted, string(b)); code != http.StatusBadRequest || !strings.Contains(string(body), "Automatic picks") {
+		t.Errorf("accepted %s: %d %s", b, code, body)
+	}
 	// a task model on a hosted server cannot sneak in as the default for a hosted target that allows a local model
 	g.sql(`UPDATE improver_target SET settings = jsonb_set(jsonb_set(settings, '{models_allowed}', '["base","local-base"]'), '{judge_model}', '""') WHERE id = $1`, hosted)
 	g.sql(`INSERT INTO config (key, value) VALUES ('tasks.model_external', '"judge"')`)

@@ -39,6 +39,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.10.1',
+    items: [
+      {
+        icon: Gauge,
+        title: 'Know what an improvement round needs before you start it',
+        text: 'A target now warns when its spending limit is likely too low to finish a round, and model choices that could never run are refused while you make them. Its page is split into Runs, Versions and Settings.',
+        for: 'admin',
+        link: { to: '/admin/improvement', label: 'Open Improvement' },
+        limits: ['The estimate needs one finished run of the questions, and is only a guide.'],
+      },
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-04',
     items: [

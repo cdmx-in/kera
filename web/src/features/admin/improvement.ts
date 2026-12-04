@@ -100,6 +100,8 @@ export interface TargetPage {
   builtin_recipe: string
   /** the judge model a round would use now */
   judge: string
+  /** about what the next round needs to reach a verdict, in tokens; 0 = nothing to go by */
+  round_tokens: number
 }
 
 /** The version of a round that waits for a decision, and the one it was made from. */
@@ -152,7 +154,7 @@ const ROUND_STATUS: Record<string, string> = {
 export const roundText = (s: string) => ROUND_STATUS[s] ?? s
 
 const ROUND_ERRORS: Record<string, string> = {
-  spending_limit: 'The spending limit was reached.',
+  spending_limit: 'The spending limit was reached before the round could finish. Finished measurements of the current version are kept and not asked again; a run cut off part-way is lost. Raise the limit under Settings, then start a round.',
   judge_did_not_grade: 'Too many answers failed or were not graded, twice. Look at the runs in Evals, or pick another judge model.',
   run_cancelled: 'A run of the round was stopped in Evals.',
   no_valid_proposal: 'Three proposals in a row could not be used. Pick another improver model.',
@@ -193,6 +195,8 @@ export interface NewTarget {
   managed: boolean
   min_spend_limit: number
   default_judge: string
+  /** with set_id: what one answer has cost in the last run of that set, grade included; 0 = no such run */
+  tokens_per_answer: number
 }
 
 type Measures = Settings['measures']
@@ -213,4 +217,31 @@ export function pointsText(points: number, test: number): string {
   if (!points) return 'any difference at all'
   const n = (points * test) / 100
   return n < 0.75 ? `less than 1 of your ${test} held-out questions` : `about ${num(Math.round(n * 2) / 2)} of your ${test} held-out questions`
+}
+
+/** "6.5 million", "31 thousand": token counts as people say them. */
+export const tokensText = (n: number) => new Intl.NumberFormat('en-US', { notation: 'compact', compactDisplay: 'long', maximumSignificantDigits: 2 }).format(n)
+
+/** Answers a first round asks: dev once and held-out twice, for the current version and for a proposed one. */
+export const roundAnswers = (set: { dev: number; test: number }) => 2 * (set.dev + 2 * set.test)
+
+/**
+ * Model choices the server would refuse, by field: once a local model is involved (what is measured, or one a proposal
+ * may use), the judge and the improver must be local, whatever "Automatic" picks included. A model that is not in the
+ * list is left to the server.
+ */
+export function localProblems(s: Settings, targetLocal: boolean, auto: string, models: { id: string; name?: string; local?: boolean }[]) {
+  const find = (id: string) => models.find((m) => m.id === id)
+  const name = (id: string) => find(id)?.name || id
+  const hosted = (id: string) => find(id)?.local === false
+  const out: Partial<Record<'models_allowed' | 'judge_model' | 'improver_model', string>> = {}
+  const moved = targetLocal ? s.models_allowed.find(hosted) : undefined
+  if (moved) out.models_allowed = `${name(moved)} is hosted: a local assistant can only move to local models. Untick it.`
+  if (!targetLocal && !s.models_allowed.some((id) => find(id)?.local)) return out
+  const fix = targetLocal ? 'Pick a local model.' : 'Pick a local model, or untick the local one under "Models a proposal may use".'
+  for (const field of ['judge_model', 'improver_model'] as const) {
+    const id = s[field] || auto
+    if (hosted(id)) out[field] = `${s[field] ? `${name(id)} is` : `Automatic picks ${name(id)}, which is`} hosted, and answers of a local model would go to it. ${fix}`
+  }
+  return out
 }

@@ -134,8 +134,30 @@ func (s *Service) newTarget(r *http.Request) (int, any, error) {
 	probe := Target{Kind: kind, Ref: r.URL.Query().Get("ref"), Settings: st}
 	probe.Settings.RunModel = r.URL.Query().Get("run_model")
 	resolved, _ := s.resolve(r.Context(), auth.FromContext(r.Context()), probe)
+	per, err := s.perAnswer(r.Context(), r.URL.Query().Get("set_id"), probe.modelID())
+	if err != nil {
+		return 0, nil, err
+	}
 	return http.StatusOK, map[string]any{"settings": st, "model": live.Model, "effort": live.Effort,
-		"managed": managed, "min_spend_limit": minSpendLimit, "default_judge": resolved.JudgeModel}, nil
+		"managed": managed, "min_spend_limit": minSpendLimit, "default_judge": resolved.JudgeModel, "tokens_per_answer": per}, nil
+}
+
+// perAnswer is about what one answer costs in tokens, its grade included: that of the last run of these questions to
+// this model that finished here. 0 when there is none to go by; imported runs may lack usage, so they do not count.
+func (s *Service) perAnswer(ctx context.Context, setID, model string) (int64, error) {
+	var id string
+	var answers int64
+	err := s.db.QueryRow(ctx, `SELECT id, COALESCE((summary->>'answers')::bigint, 0) FROM eval_run
+		WHERE set_id = $1 AND model_id = $2 AND status = 'done' AND source = 'live' ORDER BY created_at DESC LIMIT 1`,
+		setID, model).Scan(&id, &answers)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && answers == 0) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	total, err := s.evals.Tokens(ctx, id)
+	return total / answers, err
 }
 
 // settingsFor is the settings a new target starts with.
@@ -287,6 +309,8 @@ type TargetPage struct {
 	Rounds   []Round   `json:"rounds"`
 	Open     *Round    `json:"open_round"`
 	Judge    string    `json:"judge"` // the judge model a round would use now
+	// about what the next round needs to reach a verdict, in tokens; 0 when there is nothing to go by
+	RoundTokens int64 `json:"round_tokens"`
 
 	BuiltinRecipe string `json:"builtin_recipe"`
 }
@@ -328,6 +352,15 @@ func (s *Service) getTarget(r *http.Request) (int, any, error) {
 		}
 		if v.Test, err = s.scores(ctx, v.ID, "test", t.SetID, t.modelID(), resolved.JudgeModel); err != nil {
 			return 0, nil, err
+		}
+	}
+	per, err := s.perAnswer(ctx, t.SetID, t.modelID())
+	if err != nil {
+		return 0, nil, err
+	}
+	for _, v := range out.Versions {
+		if v.ID == t.CurrentID {
+			out.RoundTokens = per * int64(roundAnswers(out.Set, v))
 		}
 	}
 	if out.Rounds, err = s.roundsWhere(ctx, `target_id = $1`, t.ID); err != nil {

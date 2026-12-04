@@ -25,7 +25,9 @@ version only if a fixed rule says it is better on questions the proposal was not
 4. **Models:** judge, improver and, for an assistant, the models a proposal may use.
 5. **Spend and review:** the spending limit per round (1, 3 or 10 million tokens, or your own), then add the target.
 
-The target's page has the same settings.
+The target's page has the same settings, on its **Settings** tab; **Runs** shows the round at work and what waits for you,
+**Versions** the scores. A local model anywhere (what is measured, or one a proposal may use) needs a local judge and
+improver, "Automatic" included: other choices are refused when saved.
 
 ## A round
 
@@ -47,6 +49,12 @@ Then the round goes on:
    the improver says about its own proposal changes nothing. Users keep the old version until it is kept.
 4. The improver proposes a better recipe from what the round showed. Approve it (the next rounds of this target use it),
    reject it with a reason, or stop the round.
+
+**What a round costs.** From nothing it asks twice (dev + 2 x held-out) questions: 96 answers for 24 dev and 12 held-out.
+An assistant that searches a lot can use tens of thousands of tokens an answer, so the default limit may be far too low.
+Once a run of the set has finished, the pages estimate what the next round needs and warn when the limit is below it. A
+round that stops at its limit keeps the finished runs of the current version; a run cut off part-way, and a proposed
+version not yet judged, are lost.
 
 One round is open at a time for the whole install, also while it waits for you. It stops when it reaches its **spending
 limit** (tokens, 3,000,000 by default; answers, grades and proposals count), overshooting by what was already being

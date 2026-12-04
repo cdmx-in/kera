@@ -127,3 +127,25 @@ func TestPagesNameTheJudgeARoundWouldUse(t *testing.T) {
 		t.Fatalf("a picked judge: %q", j)
 	}
 }
+
+// A round that cannot reach a verdict within its limit is a waste: the pages say what it needs.
+func TestPagesSayWhatARoundNeeds(t *testing.T) {
+	g := newRig(t)
+	id := g.target("helper", nil)
+	if p := g.page(id); p.RoundTokens != 0 {
+		t.Fatalf("nothing to go by yet: %d", p.RoundTokens)
+	}
+	r := g.wait(g.start(id).ID, "awaiting_version", "failed", "stopped")
+	g.ok("POST", "/api/v1/improver/rounds/"+r.ID+"/stop", "", nil)
+	var start struct {
+		Per int64 `json:"tokens_per_answer"`
+	}
+	g.ok("GET", "/api/v1/improver/new?kind=assistant&ref=helper&set_id=set1", "", &start)
+	// the current version is measured, so only a proposal's 4 dev and 2 x 4 held-out answers are left
+	if p := g.page(id); start.Per <= 0 || p.RoundTokens != 12*start.Per {
+		t.Fatalf("per answer %d, round %d", start.Per, p.RoundTokens)
+	}
+	if got := roundAnswers(SetInfo{Dev: 24, Test: 12}, Version{}); got != 96 {
+		t.Fatalf("a round from nothing asks %d answers", got)
+	}
+}

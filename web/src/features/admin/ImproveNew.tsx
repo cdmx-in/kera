@@ -12,7 +12,7 @@ import { Select } from '@/ui/Select'
 import { StepHeader } from '@/features/cowork/wizard/ui'
 import { Stepper } from '@/features/cowork/wizard/Stepper'
 import { enc } from './api'
-import { MEASURE_LABEL, MEASURES, pointsText, presetOf, type NewTarget, type Settings, type TargetRow } from './improvement'
+import { localProblems, MEASURE_LABEL, MEASURES, pointsText, presetOf, roundAnswers, type NewTarget, type Settings, type TargetRow } from './improvement'
 import {
   baseOf, chatModels, Chip, Choice, type FieldErrors, IconTile, JudgeCheckBox, modelName, modelOptions, ModelSettings, Param, Problem, RuleSettings, RunModelField, SetChooser, SpendSettings, SplitExplainer, useSetChoices,
 } from './ImproveFields'
@@ -80,6 +80,15 @@ export function NewTargetPage() {
 
   const chosen = cowork ? runModel : ref
   const model = models.data?.find((m) => m.id === chosen)
+  // what the server would refuse is said on the Models step, and no later step opens until it fits
+  const clash = settings ? localProblems(settings, !!model?.local, start.data!.default_judge, chat) : {}
+  // its own query: the settings above must not reload when another set is picked
+  const cost = useQuery({
+    queryKey: ['admin', 'improver', 'cost', kind, chosen, set?.id],
+    queryFn: () => api<NewTarget>(`${BASE}/new?kind=${kind}&ref=${enc(cowork ? '' : ref)}${cowork ? `&run_model=${enc(runModel)}` : ''}&set_id=${enc(set!.id)}`),
+    enabled: !!set && !!chosen,
+  })
+  const answers = set ? roundAnswers(set) : 0
   const whatMissing = cowork
     ? coworkTaken ? 'There is already a target for the Cowork prompt.' : !runModel ? 'Choose what runs the tasks.' : ''
     : !ref ? 'Choose an assistant.' : taken.has(ref) ? 'This assistant is already a target.' : ''
@@ -87,7 +96,7 @@ export function NewTargetPage() {
     what: whatMissing || (!settings ? 'Loading…' : ''),
     questions: editingSet ? 'Save or cancel the questions first.' : !set ? 'Choose an eval set that can be used.' : '',
     rule: '',
-    models: !cowork && settings && !settings.models_allowed.length ? 'Allow at least one model.' : '',
+    models: !cowork && settings && !settings.models_allowed.length ? 'Allow at least one model.' : Object.keys(clash).length ? 'These model choices would not run: see the note in red.' : '',
     review: settings && start.data && settings.spend_limit < start.data.min_spend_limit ? `The spending limit is at least ${start.data.min_spend_limit.toLocaleString('en-US')} tokens.` : '',
   }
   const reachable = (s: Step) => STEPS.slice(0, STEPS.indexOf(s)).every((x) => !missing[x])
@@ -234,14 +243,14 @@ export function NewTargetPage() {
             {step === 'models' && settings && (
               <>
                 <StepHeader title="Which models do the work?">Automatic uses the task model (Settings &gt; Tasks), else the base model of what is measured, so one model is enough. The judge receives every answer, and the improver the instructions and dev answers: if they are hosted, that text leaves your server.</StepHeader>
-                <ModelSettings value={settings} onChange={setSettings} models={chat} cowork={cowork} errors={errors} judgeCheck={<JudgeCheckBox setId={set?.id} judge={settings.judge_model || start.data?.default_judge} />} />
+                <ModelSettings value={settings} onChange={setSettings} models={chat} cowork={cowork} errors={{ ...clash, ...errors }} judgeCheck={<JudgeCheckBox setId={set?.id} judge={settings.judge_model || start.data?.default_judge} />} />
               </>
             )}
 
             {step === 'review' && settings && defaults && set && (
               <>
                 <StepHeader title="Set a limit, then review">Adding the target starts no round and spends nothing. You start rounds on the target's page.</StepHeader>
-                <SpendSettings value={settings.spend_limit} onChange={(spend_limit) => setSettings({ ...settings, spend_limit })} min={start.data!.min_spend_limit} error={errors.spend_limit} />
+                <SpendSettings value={settings.spend_limit} onChange={(spend_limit) => setSettings({ ...settings, spend_limit })} min={start.data!.min_spend_limit} error={errors.spend_limit} answers={answers} need={answers * (cost.data?.tokens_per_answer ?? 0)} />
                 <div className="grid gap-3 md:grid-cols-2" data-testid="review">
                   <Review step="what" go={go}>
                     <b>{cowork ? 'The Cowork prompt' : modelName(models.data, ref)}</b>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaText, errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version } from './improvement'
+import { deltaText, errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version, localProblems, roundAnswers, tokensText } from './improvement'
 
 const scores: Scores = { runs: 2, ungraded: 0, judge: 66.666, facts: 50, invented: 0, tokens: 12345.6 }
 
@@ -56,5 +56,24 @@ describe('the rule as the wizard explains it', () => {
     expect(pointsText(8, 4)).toBe('less than 1 of your 4 held-out questions')
     expect(pointsText(0, 12)).toBe('any difference at all')
     expect(pointsText(8, 0)).toBe('')
+  })
+})
+
+describe('model choices and cost', () => {
+  const models = [{ id: 'gpt', local: false }, { id: 'qwen', name: 'Qwen', local: true }]
+  const st = (o: object) => ({ models_allowed: ['gpt'], judge_model: '', improver_model: '', ...o }) as never
+  it('says which choices a round would refuse', () => {
+    expect(localProblems(st({}), false, 'gpt', models)).toEqual({})
+    const mixed = localProblems(st({ models_allowed: ['gpt', 'qwen'] }), false, 'gpt', models)
+    expect(Object.keys(mixed)).toEqual(['judge_model', 'improver_model'])
+    expect(mixed.judge_model).toContain('Automatic picks gpt')
+    expect(localProblems(st({ models_allowed: ['gpt', 'qwen'], judge_model: 'qwen', improver_model: 'qwen' }), false, 'gpt', models)).toEqual({})
+    expect(Object.keys(localProblems(st({}), true, 'qwen', models))).toEqual(['models_allowed'])
+    // a model the list does not have is left to the server
+    expect(localProblems(st({ models_allowed: ['qwen'] }), true, 'other', models)).toEqual({})
+  })
+  it('counts and words a round', () => {
+    expect(roundAnswers({ dev: 24, test: 12 })).toBe(96)
+    expect(tokensText(6_480_000)).toBe('6.5 million')
   })
 })

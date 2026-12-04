@@ -251,6 +251,16 @@ func (s *Service) measure(ctx context.Context, r *Round, u *auth.User) error {
 	return s.advance(ctx, r.ID, "measuring", "proposing")
 }
 
+// roundAnswers is how many answers a round asks from here to its verdict: what the current version still lacks, and a
+// proposed version in full.
+func roundAnswers(set SetInfo, cur Version) int {
+	n := set.Dev + heldOutRuns*set.Test + max(0, heldOutRuns-cur.Test.graded())*set.Test
+	if cur.Dev.graded() < 1 {
+		n += set.Dev
+	}
+	return n
+}
+
 // advance is move for the round's own goroutine: someone else having moved the round ends its work.
 func (s *Service) advance(ctx context.Context, roundID, from, to string) error {
 	ok, err := s.move(ctx, roundID, from, to)
