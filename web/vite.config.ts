@@ -38,7 +38,11 @@ export default defineConfig({
   plugins: [react(), tailwindcss(), ...(process.env.VITE_MOCK === '1' ? [mockAssets()] : [])],
   resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
   // The entry chunk is ~720 kB raw / ~225 kB gzip (budget: 600 kB gzip), so the raw-size warning is raised.
-  build: { outDir: 'dist', emptyOutDir: false, assetsDir: 'assets', sourcemap: false, target: 'es2022', chunkSizeWarningLimit: 900 },
+  build: {
+    outDir: 'dist', emptyOutDir: false, assetsDir: 'assets', sourcemap: false, target: 'es2022', chunkSizeWarningLimit: 900,
+    // diagram-frame.html: the page mermaid draws in, under its own strict Content-Security-Policy
+    rolldownOptions: { input: ['index.html', 'diagram-frame.html'].map((f) => fileURLToPath(new URL(f, import.meta.url))) },
+  },
   server: {
     proxy: {
       '/api': { target: api, changeOrigin: true },

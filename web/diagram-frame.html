@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <!-- Mermaid draws in here (Mermaid.tsx). It fetches what a diagram's text names, so nothing but the app's
+         own scripts and data: bytes may load. Do not loosen this; img-src 'self' would reopen the favicon route. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'" />
+    <title>Diagram drawing</title>
+  </head>
+  <body>
+    <script type="module" src="/src/features/chat/markdown/diagramFrame.ts"></script>
+  </body>
+</html>

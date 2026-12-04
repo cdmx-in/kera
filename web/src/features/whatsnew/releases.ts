@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, HelpCircle, KeyRound, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
+import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -41,6 +41,12 @@ export const RELEASES: Release[] = [
   {
     version: '1.10.0',
     items: [
+      {
+        icon: ImageOff,
+        title: 'Pictures from other sites wait for your click',
+        text: 'A picture from another website in a chat now shows as a link with the site’s name, and is fetched only if you click it. Pictures stored in Kera show as before.',
+        limits: ['A diagram that needs an outside picture shows its text instead.', 'Item cards from a connected tool still show their pictures.'],
+      },
       {
         icon: ClipboardCheck,
         title: 'Check the judge',

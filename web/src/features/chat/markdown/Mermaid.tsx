@@ -3,12 +3,38 @@ import { Check, Code2, Copy, Download, Network, ZoomIn, ZoomOut } from 'lucide-r
 import { Dialog, DialogHeader, IconButton } from '@/ui/Dialog'
 import { CodeBlock } from './CodeBlock'
 import { copyText } from '@/lib/format'
+import type { Draw } from './diagramFrame'
 
 let seq = 0
+let frame: Promise<Draw> | undefined
+
+// One hidden iframe draws every diagram, under a policy that loads nothing (diagram-frame.html). It is as wide as
+// the window because mermaid sizes some diagrams (gantt) to their container. No frame, no diagram: never draw here.
+function drawer(): Promise<Draw> {
+  return (frame ??= new Promise((resolve, reject) => {
+    const f = document.createElement('iframe')
+    f.src = '/diagram-frame.html'
+    f.title = 'Diagram drawing'
+    f.tabIndex = -1
+    f.setAttribute('aria-hidden', 'true')
+    f.style.cssText = 'position:fixed;top:0;left:-200vw;width:100vw;height:100vh;border:0;visibility:hidden'
+    f.onload = () => {
+      const draw = f.contentWindow?.keraDraw
+      if (draw) return resolve(draw)
+      f.remove()
+      frame = undefined
+      reject(new Error('the drawing frame did not load'))
+    }
+    document.body.append(f)
+  }))
+}
 
 // Renders a ```mermaid fence. The SVG is shown through <img>, so nothing in a
 // diagram (model output can quote KB or ticket text) can run script, on top of
-// mermaid's strict sanitising. A parse error falls back to the code block.
+// mermaid's strict sanitising; drawing happens in a frame that can load nothing.
+// A parse error, or a diagram that needs an outside image, falls back to the code block.
+// ponytail: the SVG still names what its labels named. Nothing loads it inside <img>, but the downloaded file, or
+// "open image in new tab", is a document of its own and may; strip those references from the SVG if that matters.
 // ponytail: theme is read at render time; a theme toggle applies on next mount.
 export function Mermaid({ code }: { code: string }) {
   const [url, setUrl] = useState<string | null>(null)
@@ -25,15 +51,9 @@ export function Mermaid({ code }: { code: string }) {
     let live = true
     let made = ''
     setFailed(false)
-    import('mermaid')
-      .then(async ({ default: mermaid }) => {
-        mermaid.initialize({
-          startOnLoad: false,
-          securityLevel: 'strict',
-          theme: document.documentElement.classList.contains('dark') ? 'dark' : 'default',
-          suppressErrorRendering: true,
-        })
-        const html = (await mermaid.render(`kera-mermaid-${++seq}`, code)).svg
+    drawer()
+      .then(async (draw) => {
+        const html = await draw(`kera-mermaid-${++seq}`, code, document.documentElement.classList.contains('dark'))
         if (!live) return
         // HTML labels contain void tags like <br>; an <img> or .svg file parses
         // the SVG as XML, so re-serialise it into well-formed XML first.

@@ -268,7 +268,7 @@ function Text({ label, boxed, md, breaks, children }: { label: string; boxed?: b
       <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">{label}</h3>
       {md ? (
         <div className={cls}>
-          <Markdown text={md} breaks={breaks} remote={false} />
+          <Markdown text={md} breaks={breaks} />
         </div>
       ) : (
         <p className={cx(cls, 'whitespace-pre-wrap')}>{children}</p>

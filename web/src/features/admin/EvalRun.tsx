@@ -431,7 +431,7 @@ function CaseRows({ c, open, toggle }: { c: CaseAgg; open: boolean; toggle: () =
               <div className="max-w-4xl space-y-4">
                 <section className="rounded-xl bg-surface-2 p-3.5">
                   <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Reference answer</h4>
-                  {c.ref ? <Markdown text={c.ref} breaks remote={false} /> : <p className="text-sm text-muted">None given.</p>}
+                  {c.ref ? <Markdown text={c.ref} breaks /> : <p className="text-sm text-muted">None given.</p>}
                 </section>
                 {c.rows.map((r) => (
                   <section key={r.rep} className="overflow-hidden rounded-xl border border-line" data-testid="answer">
@@ -445,7 +445,7 @@ function CaseRows({ c, open, toggle }: { c: CaseAgg; open: boolean; toggle: () =
                       {r.error && <Badge tone="red">{r.error}</Badge>}
                     </header>
                     <div className="space-y-2 p-3.5">
-                      {r.ans ? <Markdown text={r.ans} remote={false} /> : <p className="text-sm text-muted">(no answer)</p>}
+                      {r.ans ? <Markdown text={r.ans} /> : <p className="text-sm text-muted">(no answer)</p>}
                       {r.judge.note && <p className="rounded-lg border-l-2 border-accent bg-accent-soft px-3 py-1.5 text-xs">Judge: {r.judge.note}</p>}
                       {!!r.tools.length && (
                         <details className="text-xs">

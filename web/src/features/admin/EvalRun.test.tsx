@@ -1,9 +1,8 @@
-// The run page's two tabs, and that showing an answer fetches nothing. Static markup only.
+// The run page's two tabs. Static markup only.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { Markdown } from '@/features/chat/markdown/Markdown'
 import { RunPage } from './EvalRun'
 
 vi.mock('@/ui/Select', () => import('@/ui/selectMock'))
@@ -37,19 +36,5 @@ describe('a run page', () => {
     expect(h).toMatch(/role="tabpanel" aria-label="Summary" hidden=""/)
     expect(h).toContain('How long?')
     expect(h).toContain('1 of 1 questions')
-  })
-})
-
-describe('Markdown with nothing remote', () => {
-  const text = '![chart](https://example.com/p.png?q=secret) and [a link](javascript:alert(1))\n\n```mermaid\ngraph TD; A-->B\n```'
-  it('turns an image into a link, draws no diagram and drops script links', () => {
-    const h = renderToStaticMarkup(<Markdown text={text} remote={false} />)
-    expect(h).not.toContain('<img')
-    expect(h).toContain('[image: chart]')
-    expect(h).toContain('graph TD')
-    expect(h).not.toContain('javascript:')
-  })
-  it('leaves chat messages as they were', () => {
-    expect(renderToStaticMarkup(<Markdown text="![c](https://example.com/p.png)" />)).toContain('<img')
   })
 })
