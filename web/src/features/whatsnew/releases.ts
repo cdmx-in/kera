@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
+import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -39,8 +39,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
-    version: '1.10.1',
+    version: '1.11.0',
+    date: '2026-12-05',
     items: [
+      {
+        icon: GraduationCap,
+        title: 'Collect a strong model\'s answers as a dataset',
+        text: 'Distillation walks you through choosing questions and a teacher model, shows the answers arriving live, lets you keep, drop or fix each one, and exports the kept ones as a file a smaller model can later learn from. Questions that match a test question are removed, and a job marked private only uses local models as teacher and judge.',
+        for: 'admin',
+        link: { to: '/admin/distillation', label: 'Open Distillation' },
+        limits: ['It makes the dataset only: training a smaller model is a separate step.', 'One job can be open at a time.', 'An assistant chosen as teacher may still use its own tools, such as search, on a private question, so pick a plain local model for private data.'],
+      },
       {
         icon: Gauge,
         title: 'Know what an improvement round needs before you start it',
