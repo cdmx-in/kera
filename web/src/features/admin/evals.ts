@@ -85,6 +85,7 @@ export interface EvalRun {
   version_id?: string // set on the runs of Improvement rounds
   against?: string // a run of a round's proposal: the version it is compared with
   proposal?: RunProposal | null // of such a run too: what the rule said of the proposal
+  current?: boolean // it measured the version that is the target's current one now
 }
 export interface EvalTool {
   name: string
@@ -153,22 +154,21 @@ export function progress(done: number, total: number): number {
 export type Tone = 'grey' | 'accent' | 'red' | 'amber' | 'green'
 
 /** What tells two runs of one set apart: which of its questions were asked, and of an Improvement round which version. */
-export function runTags(r: Pick<EvalRun, 'split' | 'version_id' | 'against' | 'proposal'>): { text: string; tone: Tone; title: string }[] {
+export function runTags(r: Pick<EvalRun, 'split' | 'version_id' | 'against' | 'proposal' | 'current'>): { text: string; tone: Tone; title: string }[] {
   const out: { text: string; tone: Tone; title: string }[] = []
   if (r.split === 'test') out.push({ text: 'Held-out', tone: 'accent', title: 'The questions that decide. The improver never sees them.' })
   if (r.split === 'dev') out.push({ text: 'Dev', tone: 'grey', title: 'The questions the improver learns from.' })
   if (r.version_id) {
-    const p = r.proposal // a run of a proposal says how it ended
+    // one word for the version a run measured, as it stands now; how it was decided is said once, above its runs
+    const p = r.proposal
     out.push(
-      !r.against
-        ? { text: 'Current', tone: 'green', title: 'Measured what was current in an Improvement round.' }
-        : p?.status === 'kept'
-          ? p.verdict?.keep
-            ? { text: 'Kept', tone: 'green', title: 'Measured a proposal that the rule kept.' }
-            : { text: 'Kept anyway', tone: 'amber', title: 'Measured a proposal that the rule rolled back and an admin kept.' }
-          : p?.status === 'rolled_back'
-            ? { text: 'Rolled back', tone: 'red', title: 'Measured a proposal that was rolled back.' }
-            : { text: 'Proposed', tone: 'amber', title: 'Measured what an Improvement round proposed.' },
+      r.current
+        ? { text: 'Current', tone: 'green', title: 'Measured the version that is current now.' }
+        : p?.status === 'rolled_back'
+          ? { text: 'Rolled back', tone: 'red', title: 'Measured a proposal that was rolled back.' }
+          : p?.status === 'kept' || !r.against
+            ? { text: 'Previous', tone: 'grey', title: 'Measured a version that a later one has replaced.' }
+            : { text: 'Proposed', tone: 'amber', title: 'Measured a proposal that is not decided yet.' },
     )
   }
   return out

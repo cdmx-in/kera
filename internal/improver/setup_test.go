@@ -170,13 +170,14 @@ func TestPageListsTheRunsOfARound(t *testing.T) {
 	}
 	// the Evals list tells a run of the proposal from a run of what was current
 	g.verdict(r.ID)
+	cur := g.page(id).CurrentID // the proposal may have been kept
 	for _, run := range g.page(id).Runs {
 		row, err := g.s.evals.Run(context.Background(), run.ID)
 		against := ""
 		if run.VersionID != p.CurrentID {
 			against = p.CurrentID
 		}
-		if err != nil || row.Split != run.Split || row.Against != against {
+		if err != nil || row.Split != run.Split || row.Against != against || row.Current != (run.VersionID == cur) {
 			t.Fatalf("%v %+v", err, row)
 		}
 		var said struct {

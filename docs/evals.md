@@ -73,8 +73,7 @@ untouched. A set that Improvement measures against can only be saved as a new on
 
 ## Reading a run
 
-In the list, a run of an [Improvement](improver.md) round is tagged **Dev** or **Held-out** (which questions it asked) and **Current** or
-**Proposed** (what it measured). Under a proposal's judge grade and facts found stands the difference, in points, from what
+In the list, a run of an [Improvement](improver.md) round is tagged **Dev** or **Held-out** (which questions it asked) and **Current**, **Previous**, **Proposed** or **Rolled back** (which version it measured, as things stand now). Under a proposal's judge grade and facts found stands the difference, in points, from what
 was current on the same questions (the mean of its two held-out runs, or its dev run). One run is noisy: above a
 proposal's runs one line gives what the rule compared (the held-out averages, current and proposed) and what it decided.
 

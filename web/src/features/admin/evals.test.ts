@@ -79,15 +79,16 @@ describe('runTags', () => {
   const words = (r: Parameters<typeof runTags>[0]) => runTags(r).map((t) => t.text)
   it('names the questions and the version of an Improvement run, and nothing on a plain run', () => {
     expect(words({ split: 'test', version_id: 'v', against: 'old' })).toEqual(['Held-out', 'Proposed'])
-    expect(words({ split: 'dev', version_id: 'v', against: '' })).toEqual(['Dev', 'Current'])
+    expect(words({ split: 'dev', version_id: 'v', against: '', current: true })).toEqual(['Dev', 'Current'])
     expect(words({ split: '', version_id: '' })).toEqual([])
   })
-  it('says how a proposal ended, on each of its runs', () => {
-    const ended = (status: string, keep: boolean) => words({ split: 'test', version_id: 'v', against: 'old', proposal: { status, verdict: { keep, code: keep ? 'better' : 'worse', measures: [] } } as never })
-    expect(ended('kept', true)).toEqual(['Held-out', 'Kept'])
-    expect(ended('kept', false)).toEqual(['Held-out', 'Kept anyway'])
-    expect(ended('rolled_back', false)).toEqual(['Held-out', 'Rolled back'])
-    expect(ended('approved', false)).toEqual(['Held-out', 'Proposed'])
+  it('says what each run measured as things stand: the kept proposal is Current, what it replaced Previous', () => {
+    const run = (current: boolean, against: string, status: string) => words({ split: 'test', version_id: 'v', against, current, proposal: against ? ({ status } as never) : null })
+    expect(run(true, 'old', 'kept')).toEqual(['Held-out', 'Current'])
+    expect(run(false, '', '')).toEqual(['Held-out', 'Previous'])
+    expect(run(false, 'old', 'kept')).toEqual(['Held-out', 'Previous'])
+    expect(run(false, 'old', 'rolled_back')).toEqual(['Held-out', 'Rolled back'])
+    expect(run(false, 'old', 'approved')).toEqual(['Held-out', 'Proposed'])
   })
 })
 
