@@ -26,7 +26,7 @@ export function useRuns() {
   return useQuery({
     queryKey: RUNS,
     queryFn: () => api<EvalRun[]>('/api/v1/evals/runs'),
-    refetchInterval: (q) => (q.state.data?.some((r) => isLive(r.status)) ? 2500 : false),
+    refetchInterval: (q) => (q.state.data?.some((r) => isLive(r.status) || r.proposal?.round_status === 'evaluating') ? 2500 : false),
   })
 }
 

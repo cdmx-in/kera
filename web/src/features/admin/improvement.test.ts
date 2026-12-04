@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version, localProblems, roundAnswers, tokensText, asked, planned, roundView, tally, changeOf } from './improvement'
+import { errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version, localProblems, roundAnswers, tokensText, asked, planned, roundView, tally, changeOf, outcome, type RunProposal } from './improvement'
 
 const scores: Scores = { runs: 2, ungraded: 0, judge: 66.666, facts: 50, invented: 0, tokens: 12345.6 }
 
@@ -111,5 +111,20 @@ describe('what a measure did', () => {
     expect(of('tokens', -30)).toMatchObject({ tone: 'poor', word: 'allowed' })
     expect(of('facts', 8)).toMatchObject({ tone: 'flat', word: 'within noise' })
     expect(of('facts', null)).toBeUndefined()
+  })
+})
+
+describe('what became of a proposal', () => {
+  const limits = { judge: { noise: 8, tolerance: 8 }, facts: { noise: 8, tolerance: 8 }, invented: { noise: 8, tolerance: 8 }, tokens: { noise: 15, tolerance: 30 } }
+  const said = (verdict: RunProposal['verdict'], round_status = 'done') => outcome({ target_id: 't', verdict, limits, round_status, started: 1 })
+  it('names the measures that rolled it back', () => {
+    const measures = [{ name: 'judge' as const, cur: 64.6, cand: 75, delta: 10.4 }, { name: 'tokens' as const, cur: 100, cand: 131.1, delta: -31.1 }]
+    expect(said({ keep: false, code: 'worse', measures })).toEqual({ word: 'Rolled back', tone: 'red', why: 'Tokens per answer got worse by more than allowed.' })
+  })
+  it('covers kept, no gain, and a proposal not judged', () => {
+    expect(said({ keep: true, code: 'better', measures: [] }).word).toBe('Kept')
+    expect(said({ keep: false, code: 'no_gain', measures: [] }).why).toBe('No gain above the noise.')
+    expect(said(null, 'evaluating').word).toBe('Being measured')
+    expect(said(null, 'stopped').word).toBe('Not judged')
   })
 })

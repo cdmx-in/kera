@@ -1,5 +1,5 @@
 // Admin > Evals: question sets, runs against a model, results with intervals, compare, import and export.
-import { useMemo, useRef, useState } from 'react'
+import { Fragment, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { Play, Trash2, Upload } from 'lucide-react'
@@ -12,11 +12,13 @@ import { enc } from './api'
 import { ComparePage, ProgressBar, RUNS, RunPage, RunTags, SETS, tone, useRuns } from './EvalRun'
 import { CheckPage } from './JudgeCheck'
 import { modelName } from './ImproveFields'
+import { changeOf, MEASURE_LABEL, outcome, type RunProposal, valueText } from './improvement'
 import { SetEditor } from './SetEditor'
 import { StatusChip } from './status'
+import { CHANGE } from './VersionCards'
 import { type EvalRun, type EvalSet, isLive, plannedCalls, pct, vsCurrent } from './evals'
 import { ago } from './lib'
-import { attempt, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { attempt, Badge, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 export function EvalsPage({ sub, item, item2 }: { sub?: string; item?: string; item2?: string }) {
   if (sub === 'run' && item) return <RunPage id={item} />
@@ -116,44 +118,48 @@ function EvalsHome() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-line tabular-nums">
-                {runs.data.map((r) => (
-                  <tr key={r.id} data-testid="run-row">
-                    <td className={tdCls}>
-                      <input type="checkbox" aria-label={`Select run of ${r.set_name} for comparison`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} className="size-4 accent-[var(--accent)]" />
-                    </td>
-                    <td className={cx(tdCls, 'min-w-72')}>
-                      <Link to={`/admin/evals/run/${r.id}`} className="font-medium hover:underline">
-                        {r.set_name}
-                      </Link>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
-                        <RunTags run={r} />
-                        <span>
-                          {r.repeats} run{r.repeats > 1 ? 's' : ''} per question{r.judge_model ? `, judged by ${modelName(models.data, r.judge_model)}` : ''}
-                          {r.source === 'import' && ' · imported'}
-                        </span>
-                      </div>
-                    </td>
-                    <td className={cx(tdCls, 'whitespace-nowrap')} title={r.model_id}>{modelName(models.data, r.model_id)}</td>
-                    <td className={tdCls}>
-                      <StatusChip status={r.status} title={r.error} />
-                      <div className="mt-1 whitespace-nowrap text-xs text-muted">{r.status === 'done' ? `${r.done}/${r.total} answers` : <ProgressBar done={r.done} total={r.total} />}</div>
-                    </td>
-                    <Score run={r} runs={runs.data} of="judge" />
-                    <Score run={r} runs={runs.data} of="facts" />
-                    <td className={cx(tdCls, 'whitespace-nowrap')}>
-                      {ago(r.started_at ?? r.created_at)}
-                      <div className="text-xs text-muted">{new Date((r.started_at ?? r.created_at) * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</div>
-                    </td>
-                    <td className={cx(tdCls, 'text-right')}>
-                      {isLive(r.status) ? (
-                        <Btn onClick={() => attempt(async () => { await api(`/api/v1/evals/runs/${r.id}/cancel`, { method: 'POST' }); await refresh() })}>Stop</Btn>
-                      ) : (
-                        <IconButton label="Delete run" onClick={() => setDeleting({ kind: 'run', id: r.id, name: r.set_name })}>
-                          <Trash2 size={15} />
-                        </IconButton>
-                      )}
-                    </td>
-                  </tr>
+                {runs.data.map((r, i) => (
+                  <Fragment key={r.id}>
+                    {/* above the newest run of a proposal */}
+                    {r.proposal && runs.data.findIndex((x) => x.proposal && x.version_id === r.version_id) === i && <ProposalRow p={r.proposal} />}
+                    <tr data-testid="run-row">
+                      <td className={tdCls}>
+                        <input type="checkbox" aria-label={`Select run of ${r.set_name} for comparison`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} className="size-4 accent-[var(--accent)]" />
+                      </td>
+                      <td className={cx(tdCls, 'min-w-72')}>
+                        <Link to={`/admin/evals/run/${r.id}`} className="font-medium hover:underline">
+                          {r.set_name}
+                        </Link>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
+                          <RunTags run={r} />
+                          <span>
+                            {r.repeats} run{r.repeats > 1 ? 's' : ''} per question{r.judge_model ? `, judged by ${modelName(models.data, r.judge_model)}` : ''}
+                            {r.source === 'import' && ' · imported'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className={cx(tdCls, 'whitespace-nowrap')} title={r.model_id}>{modelName(models.data, r.model_id)}</td>
+                      <td className={tdCls}>
+                        <StatusChip status={r.status} title={r.error} />
+                        <div className="mt-1 whitespace-nowrap text-xs text-muted">{r.status === 'done' ? `${r.done}/${r.total} answers` : <ProgressBar done={r.done} total={r.total} />}</div>
+                      </td>
+                      <Score run={r} runs={runs.data} of="judge" />
+                      <Score run={r} runs={runs.data} of="facts" />
+                      <td className={cx(tdCls, 'whitespace-nowrap')}>
+                        {ago(r.started_at ?? r.created_at)}
+                        <div className="text-xs text-muted">{new Date((r.started_at ?? r.created_at) * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</div>
+                      </td>
+                      <td className={cx(tdCls, 'text-right')}>
+                        {isLive(r.status) ? (
+                          <Btn onClick={() => attempt(async () => { await api(`/api/v1/evals/runs/${r.id}/cancel`, { method: 'POST' }); await refresh() })}>Stop</Btn>
+                        ) : (
+                          <IconButton label="Delete run" onClick={() => setDeleting({ kind: 'run', id: r.id, name: r.set_name })}>
+                            <Trash2 size={15} />
+                          </IconButton>
+                        )}
+                      </td>
+                    </tr>
+                  </Fragment>
                 ))}
               </tbody>
             </table>
@@ -216,6 +222,47 @@ function EvalsHome() {
         onClose={() => setDeleting(null)}
       />
     </Page>
+  )
+}
+
+/** The averages the rule compared and what it decided: each run of the proposal below is only one of those averaged. */
+function ProposalRow({ p }: { p: RunProposal }) {
+  const o = outcome(p)
+  return (
+    <tr className="bg-surface-2/60" data-testid="proposal-row">
+      <td colSpan={8} className={cx(tdCls, 'py-3')}>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Badge tone={o.tone}>{o.word}</Badge>
+          <span className="font-semibold">Proposal from the round of {new Date(p.started * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+          {o.why && <span className="text-muted">{o.why}</span>}
+          <Link to={`/admin/improvement/${p.target_id}`} className="text-xs underline">
+            Open in Improvement
+          </Link>
+        </div>
+        {p.verdict && (
+          <div className="mt-2 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+            <span className="text-muted">Held-out average, current → proposed</span>
+            {p.verdict.measures.map((c) => {
+              const ch = changeOf(c, p.limits[c.name])
+              return (
+                ch && (
+                  <span key={c.name} className="inline-flex items-center gap-1.5 whitespace-nowrap">
+                    {MEASURE_LABEL[c.name]}
+                    <b>
+                      {valueText(c.cur, c.name)} → {valueText(c.cand, c.name)}
+                    </b>
+                    <span className={cx('rounded-full px-2 py-0.5 font-medium', CHANGE[ch.tone])}>
+                      {ch.text}
+                      {ch.word && ` · ${ch.word}`}
+                    </span>
+                  </span>
+                )
+              )
+            })}
+          </div>
+        )}
+      </td>
+    </tr>
   )
 }
 

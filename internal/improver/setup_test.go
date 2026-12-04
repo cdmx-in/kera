@@ -179,6 +179,18 @@ func TestPageListsTheRunsOfARound(t *testing.T) {
 		if err != nil || row.Split != run.Split || row.Against != against {
 			t.Fatalf("%v %+v", err, row)
 		}
+		var said struct {
+			TargetID string `json:"target_id"`
+			Verdict  *Result
+			Limits   map[string]Measure
+		}
+		if against == "" {
+			if row.Proposal != nil {
+				t.Fatalf("a current run says %s", row.Proposal)
+			}
+		} else if err := json.Unmarshal(row.Proposal, &said); err != nil || said.TargetID != id || said.Verdict == nil || len(said.Verdict.Measures) != 4 || said.Limits["tokens"].Tolerance == 0 {
+			t.Fatalf("%v %s", err, row.Proposal)
+		}
 	}
 	if n := len(g.page(id).Runs); n != 6 {
 		t.Fatal("runs", n)

@@ -138,6 +138,26 @@ const VERDICTS: Record<string, string> = {
 }
 export const verdictText = (v: Verdict) => VERDICTS[v.code] ?? v.code
 
+/** What the Evals list gets with a run of a proposal. */
+export interface RunProposal {
+  target_id: string
+  verdict: Verdict | null
+  limits: Settings['measures']
+  round_status: string
+  started: number
+}
+export const valueText = (v: number | null, m: MeasureName) => num(v, m === 'tokens' ? 0 : 1)
+
+/** What became of a proposal, in a word and why. */
+export function outcome(p: RunProposal): { word: string; tone: Tone; why: string } {
+  const v = p.verdict
+  if (!v) return p.round_status === 'evaluating' ? { word: 'Being measured', tone: 'accent', why: '' } : { word: 'Not judged', tone: 'grey', why: 'The round ended before the two could be compared.' }
+  if (v.keep) return { word: 'Kept', tone: 'green', why: 'Better by more than the noise, and nothing worse than allowed.' }
+  const broke = v.code === 'worse' ? v.measures.filter((c) => changeOf(c, p.limits[c.name])?.tone === 'bad') : []
+  const why = broke.length ? `${broke.map((c) => MEASURE_LABEL[c.name]).join(' and ')} got worse by more than allowed.` : `${verdictText(v).replace('Roll back: ', '')}.`
+  return { word: 'Rolled back', tone: 'red', why: why[0].toUpperCase() + why.slice(1) }
+}
+
 const ROUND_STATUS: Record<string, string> = {
   measuring: 'Measuring the current version',
   proposing: 'Writing a proposal',

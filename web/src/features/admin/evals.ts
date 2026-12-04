@@ -1,4 +1,6 @@
 // Admin > Evals: API shapes and the pure helpers behind the tables.
+import type { RunProposal } from './improvement'
+
 export interface Stat {
   n: number
   mean: number | null
@@ -82,6 +84,7 @@ export interface EvalRun {
   split?: '' | 'dev' | 'test' // set when only that part of the set was asked
   version_id?: string // set on the runs of Improvement rounds
   against?: string // a run of a round's proposal: the version it is compared with
+  proposal?: RunProposal | null // of such a run too: what the rule said of the proposal
 }
 export interface EvalTool {
   name: string

@@ -19,7 +19,7 @@ const STATUS: Record<string, [string, Tone]> = {
   approved: ['being measured', 'accent'],
   refused: ['unusable reply', 'grey'],
 }
-const CHANGE = {
+export const CHANGE = {
   good: 'bg-ok-soft text-ok-ink',
   flat: 'bg-surface-2 text-muted',
   poor: 'bg-warn-soft text-warn-ink',
