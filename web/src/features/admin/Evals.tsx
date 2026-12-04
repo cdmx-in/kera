@@ -9,12 +9,12 @@ import { cx } from '@/lib/format'
 import { Dialog, DialogHeader, IconButton } from '@/ui/Dialog'
 import { Select } from '@/ui/Select'
 import { enc } from './api'
-import { ComparePage, ProgressBar, RUNS, RunPage, SETS, useRuns } from './EvalRun'
+import { ComparePage, ProgressBar, RUNS, RunPage, RunTags, SETS, tone, useRuns } from './EvalRun'
 import { CheckPage } from './JudgeCheck'
 import { modelName } from './ImproveFields'
 import { SetEditor } from './SetEditor'
 import { StatusChip } from './status'
-import { type EvalRun, type EvalSet, isLive, plannedCalls, pct } from './evals'
+import { type EvalRun, type EvalSet, isLive, plannedCalls, pct, vsCurrent } from './evals'
 import { ago } from './lib'
 import { attempt, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
@@ -109,7 +109,7 @@ function EvalsHome() {
                   <th className={thCls}>Set</th>
                   <th className={thCls}>Model</th>
                   <th className={thCls}>Status</th>
-                  <th className={thCls}>Progress</th>
+                  <th className={thCls}>Judge grade</th>
                   <th className={thCls}>Facts found</th>
                   <th className={thCls}>Started</th>
                   <th className={thCls} />
@@ -121,23 +121,25 @@ function EvalsHome() {
                     <td className={tdCls}>
                       <input type="checkbox" aria-label={`Select run of ${r.set_name} for comparison`} checked={picked.includes(r.id)} onChange={() => toggle(r.id)} className="size-4 accent-[var(--accent)]" />
                     </td>
-                    <td className={tdCls}>
+                    <td className={cx(tdCls, 'min-w-72')}>
                       <Link to={`/admin/evals/run/${r.id}`} className="font-medium hover:underline">
                         {r.set_name}
                       </Link>
-                      <div className="text-xs text-muted">
-                        {r.repeats} run{r.repeats > 1 ? 's' : ''} per question{r.judge_model ? `, judged by ${modelName(models.data, r.judge_model)}` : ''}
-                        {r.source === 'import' && ' · imported'}
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted">
+                        <RunTags run={r} />
+                        <span>
+                          {r.repeats} run{r.repeats > 1 ? 's' : ''} per question{r.judge_model ? `, judged by ${modelName(models.data, r.judge_model)}` : ''}
+                          {r.source === 'import' && ' · imported'}
+                        </span>
                       </div>
                     </td>
                     <td className={cx(tdCls, 'whitespace-nowrap')} title={r.model_id}>{modelName(models.data, r.model_id)}</td>
                     <td className={tdCls}>
                       <StatusChip status={r.status} title={r.error} />
+                      <div className="mt-1 whitespace-nowrap text-xs text-muted">{r.status === 'done' ? `${r.done}/${r.total} answers` : <ProgressBar done={r.done} total={r.total} />}</div>
                     </td>
-                    <td className={tdCls}>
-                      <ProgressBar done={r.done} total={r.total} />
-                    </td>
-                    <td className={tdCls}>{pct(r.summary?.groups?.[0]?.facts?.mean)}</td>
+                    <Score run={r} runs={runs.data} of="judge" />
+                    <Score run={r} runs={runs.data} of="facts" />
                     <td className={cx(tdCls, 'whitespace-nowrap')}>
                       {ago(r.started_at ?? r.created_at)}
                       <div className="text-xs text-muted">{new Date((r.started_at ?? r.created_at) * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</div>
@@ -214,6 +216,22 @@ function EvalsHome() {
         onClose={() => setDeleting(null)}
       />
     </Page>
+  )
+}
+
+/** A mean score, and under a proposal's run how it stands against what was current. */
+function Score({ run, runs, of }: { run: EvalRun; runs: EvalRun[]; of: 'facts' | 'judge' }) {
+  const c = vsCurrent(run, runs, of)
+  return (
+    <td className={cx(tdCls, 'whitespace-nowrap')} title={c ? `What was current averaged ${pct(c.base)} on the same questions` : undefined}>
+      {pct(run.summary?.groups?.[0]?.[of]?.mean)}
+      {c && (
+        <div className={cx('text-xs font-medium', tone(c.delta) || 'text-muted')}>
+          {c.delta > 0 ? '▲ +' : c.delta < 0 ? '▼ ' : ''}
+          {(c.delta * 100).toFixed(1)} vs current
+        </div>
+      )}
+    </td>
   )
 }
 

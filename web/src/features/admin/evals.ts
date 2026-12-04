@@ -79,6 +79,9 @@ export interface EvalRun {
   created_at: number
   started_at: number | null
   finished_at: number | null
+  split?: '' | 'dev' | 'test' // set when only that part of the set was asked
+  version_id?: string // set on the runs of Improvement rounds
+  against?: string // a run of a round's proposal: the version it is compared with
 }
 export interface EvalTool {
   name: string
@@ -145,6 +148,37 @@ export function progress(done: number, total: number): number {
 }
 
 export type Tone = 'grey' | 'accent' | 'red' | 'amber' | 'green'
+
+/** What tells two runs of one set apart: which of its questions were asked, and of an Improvement round which version. */
+export function runTags(r: Pick<EvalRun, 'split' | 'version_id' | 'against'>): { text: string; tone: Tone; title: string }[] {
+  const out: { text: string; tone: Tone; title: string }[] = []
+  if (r.split === 'test') out.push({ text: 'Held-out', tone: 'accent', title: 'The questions that decide. The improver never sees them.' })
+  if (r.split === 'dev') out.push({ text: 'Dev', tone: 'grey', title: 'The questions the improver learns from.' })
+  if (r.version_id)
+    out.push(
+      r.against
+        ? { text: 'Proposed', tone: 'amber', title: 'Measured what an Improvement round proposed.' }
+        : { text: 'Current', tone: 'green', title: 'Measured what was current in an Improvement round.' },
+    )
+  return out
+}
+
+/** For a finished run of a proposal: what was current scored on the same questions (the newest runs before it that a
+ *  round counts: two held-out, one dev) and how far this run is from that, both as fractions. */
+export function vsCurrent(run: EvalRun, runs: EvalRun[], of: 'facts' | 'judge'): { base: number; delta: number } | null {
+  const mean = (r: EvalRun) => r.summary?.groups?.[0]?.[of]?.mean
+  const v = mean(run)
+  if (!run.against || run.status !== 'done' || v == null) return null
+  const base = runs
+    .filter((r) => r.version_id === run.against && r.status === 'done' && r.set_id === run.set_id && r.split === run.split && r.judge_model === run.judge_model && r.created_at <= run.created_at)
+    .sort((a, b) => b.created_at - a.created_at)
+    .slice(0, run.split === 'test' ? 2 : 1)
+    .map(mean)
+    .filter((x) => x != null)
+  if (!base.length) return null
+  const avg = base.reduce((a, b) => a + b, 0) / base.length
+  return { base: avg, delta: v - avg }
+}
 
 export const isLive = (s: RunStatus) => s === 'queued' || s === 'running'
 

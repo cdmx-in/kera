@@ -1,6 +1,7 @@
 package improver
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -166,6 +167,21 @@ func TestPageListsTheRunsOfARound(t *testing.T) {
 	}
 	if strings.Join(splits, ",") != "dev,test,test" {
 		t.Fatal(splits)
+	}
+	// the Evals list tells a run of the proposal from a run of what was current
+	g.verdict(r.ID)
+	for _, run := range g.page(id).Runs {
+		row, err := g.s.evals.Run(context.Background(), run.ID)
+		against := ""
+		if run.VersionID != p.CurrentID {
+			against = p.CurrentID
+		}
+		if err != nil || row.Split != run.Split || row.Against != against {
+			t.Fatalf("%v %+v", err, row)
+		}
+	}
+	if n := len(g.page(id).Runs); n != 6 {
+		t.Fatal("runs", n)
 	}
 	_, b := g.do("GET", "/api/v1/improver/targets/"+id, "")
 	if strings.Contains(string(b), "Please tell me about") {

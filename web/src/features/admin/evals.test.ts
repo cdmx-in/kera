@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, sortBy, statText, type EvalRow } from './evals'
+import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, runTags, sortBy, statText, vsCurrent, type EvalRow, type EvalRun } from './evals'
 
 const row = (id: string, i: number, rep: number, facts: number, extra: Partial<EvalRow> = {}): EvalRow => ({
   i, id, answerable: true, rep, q: `question ${id}`, ref: 'ref', ans: 'a', facts, evidence: null, seconds: null, usage: {}, sources: 0, tools: [],
@@ -72,5 +72,29 @@ describe('agreement in words', () => {
     expect(agreementText({ kappa: 0.72, ci: [0.65, 0.75], graded: 38 })).toBe('Agreement is good (κ 0.72)')
     expect(agreementText({ kappa: null, ci: null, graded: 12 })).toContain('Too few')
     expect(agreementText({ kappa: null, ci: null, graded: 30 })).toContain('same grade')
+  })
+})
+
+describe('runTags', () => {
+  const words = (r: Parameters<typeof runTags>[0]) => runTags(r).map((t) => t.text)
+  it('names the questions and the version of an Improvement run, and nothing on a plain run', () => {
+    expect(words({ split: 'test', version_id: 'v', against: 'old' })).toEqual(['Held-out', 'Proposed'])
+    expect(words({ split: 'dev', version_id: 'v', against: '' })).toEqual(['Dev', 'Current'])
+    expect(words({ split: '', version_id: '' })).toEqual([])
+  })
+})
+
+describe('vsCurrent', () => {
+  const run = (created_at: number, version_id: string, facts: number, over: Partial<EvalRun> = {}) =>
+    ({ created_at, version_id, status: 'done', set_id: 's', split: 'test', judge_model: 'j', against: '', summary: { groups: [{ facts: { mean: facts } }] }, ...over }) as unknown as EvalRun
+  const mine = run(10, 'new', 0.8, { against: 'old' })
+  it('compares a proposal run with the newest two finished current runs on the same questions', () => {
+    const runs = [run(1, 'old', 0.1), run(2, 'old', 0.6), run(3, 'old', 0.7), run(4, 'old', 0.2, { status: 'cancelled' }), run(5, 'old', 0.2, { split: 'dev' }), run(11, 'old', 0.2), mine]
+    const c = vsCurrent(mine, runs, 'facts')!
+    expect([c.base, c.delta].map((x) => +x.toFixed(3))).toEqual([0.65, 0.15])
+  })
+  it('says nothing for a current run or without anything to compare with', () => {
+    expect(vsCurrent(run(2, 'old', 0.6), [mine], 'facts')).toBeNull()
+    expect(vsCurrent(mine, [mine], 'facts')).toBeNull()
   })
 })

@@ -73,6 +73,11 @@ untouched. A set that Improvement measures against can only be saved as a new on
 
 ## Reading a run
 
+In the list, a run of an [Improvement](improver.md) round is tagged **Dev** or **Held-out** (which questions it asked) and **Current** or
+**Proposed** (what it measured). Under a proposal's judge grade and facts found stands the difference, in points, from what
+was current on the same questions (the mean of its two held-out runs, or its dev run). One run is noisy: the round's
+verdict, on the Improvement page, is what counts.
+
 A run page has two tabs. **Summary** holds the headline numbers and where answers fail. **Answers** lists the questions,
 with search, a filter and sorting; open one to read the reference answer and each answer, formatted. Pictures an answer
 points to elsewhere are shown as links and are not loaded.

@@ -54,6 +54,7 @@ type RunRow struct {
 	CreatedBy  string          `json:"created_by"`
 	Split      string          `json:"split"`      // dev or test when only that part of the set was asked
 	VersionID  string          `json:"version_id"` // set on the improver's runs
+	Against    string          `json:"against"`    // a run of a round's proposal: the version it is compared with
 	CreatedAt  int64           `json:"created_at"`
 	StartedAt  *int64          `json:"started_at"`
 	FinishedAt *int64          `json:"finished_at"`
@@ -178,12 +179,14 @@ func (s *Store) listSets(ctx context.Context) ([]SetRow, error) {
 }
 
 const runCols = `r.id, r.set_id, s.name, r.model_id, r.repeats, r.judge_model, r.source, r.status, r.done, r.total, r.error, r.meta, r.summary,
-	COALESCE(r.created_by, ''), r.split, COALESCE(r.version_id, ''), extract(epoch FROM r.created_at)::bigint, extract(epoch FROM r.started_at)::bigint, extract(epoch FROM r.finished_at)::bigint`
+	COALESCE(r.created_by, ''), r.split, COALESCE(r.version_id, ''),
+	COALESCE((SELECT v.parent_id FROM improver_version v WHERE v.id = r.version_id AND v.round_id = r.round_id AND v.origin = 'improver'), ''),
+	extract(epoch FROM r.created_at)::bigint, extract(epoch FROM r.started_at)::bigint, extract(epoch FROM r.finished_at)::bigint`
 
 func scanRun(row pgx.Row) (RunRow, error) {
 	var r RunRow
 	err := row.Scan(&r.ID, &r.SetID, &r.SetName, &r.ModelID, &r.Repeats, &r.JudgeModel, &r.Source, &r.Status, &r.Done, &r.Total, &r.Error,
-		&r.Meta, &r.Summary, &r.CreatedBy, &r.Split, &r.VersionID, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
+		&r.Meta, &r.Summary, &r.CreatedBy, &r.Split, &r.VersionID, &r.Against, &r.CreatedAt, &r.StartedAt, &r.FinishedAt)
 	return r, err
 }
 

@@ -11,7 +11,7 @@ import { Markdown } from '@/features/chat/markdown/Markdown'
 import { TabBar, useTab } from '@/features/workspace/ui'
 import { enc } from './api'
 import {
-  type CaseAgg, type CaseDelta, type EvalGroup, type EvalRow, type EvalRun, type EvalSummary, FULL, groupCases, isLive, pct, progress, rateText, saveText, sortBy, statText,
+  type CaseAgg, type CaseDelta, type EvalGroup, type EvalRow, type EvalRun, type EvalSummary, FULL, groupCases, isLive, pct, progress, rateText, runTags, saveText, sortBy, statText,
 } from './evals'
 import { modelName } from './ImproveFields'
 import { JudgeCheckLine } from './JudgeCheck'
@@ -70,7 +70,15 @@ function useRunDetail(id: string) {
   return { detail, results }
 }
 
-const tone = (d: number | null) => (d == null || Math.abs(d) < 0.005 ? '' : d > 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400')
+export const tone = (d: number | null) => (d == null || Math.abs(d) < 0.005 ? '' : d > 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400')
+
+export function RunTags({ run }: { run: EvalRun }) {
+  return runTags(run).map((t) => (
+    <Badge key={t.text} tone={t.tone} title={t.title}>
+      {t.text}
+    </Badge>
+  ))
+}
 
 export function RunPage({ id }: { id: string }) {
   const qc = useQueryClient()
@@ -97,7 +105,7 @@ export function RunPage({ id }: { id: string }) {
             ) : (
               <>
                 <Select aria-label="Compare with another run" data-testid="compare-with" className="w-56" value="" placeholder="Compare with…" onChange={(v) => nav(`/admin/evals/compare/${id}/${v}`)}
-                  options={others.map((r) => ({ value: r.id, label: `${r.set_name} · ${modelName(models.data, r.model_id)} · ${new Date(r.created_at * 1000).toLocaleDateString()}` }))} />
+                  options={others.map((r) => ({ value: r.id, label: `${r.set_name} · ${runTags(r).map((t) => `${t.text} · `).join('')}${modelName(models.data, r.model_id)} · ${new Date(r.created_at * 1000).toLocaleDateString()}` }))} />
                 <Btn onClick={() => void exportRun(id)} data-testid="export-run">
                   <Download size={15} /> Download raw JSON
                 </Btn>
@@ -118,6 +126,7 @@ export function RunPage({ id }: { id: string }) {
         <>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted" data-testid="run-meta">
             <StatusChip status={d.run.status} />
+            <RunTags run={d.run} />
             <span title={d.run.model_id}>{modelName(models.data, d.run.model_id)}</span>
             <span>{d.run.repeats} run{d.run.repeats > 1 ? 's' : ''} per question</span>
             {d.run.judge_model && <span>Judge: {modelName(models.data, d.run.judge_model)}</span>}
@@ -495,7 +504,7 @@ export function ComparePage({ a, b }: { a: string; b: string }) {
   const d = q.data
   const cases = useMemo(() => (d ? sortBy(d.cases.map((c, i) => ({ ...c, i })), (c) => c[sort.key], sort.desc) : []), [d, sort])
   const models = useModels()
-  const label = (r: EvalRun) => `${modelName(models.data, r.model_id)} · ${new Date(r.created_at * 1000).toLocaleDateString()}`
+  const label = (r: EvalRun) => `${runTags(r).map((t) => `${t.text} · `).join('')}${modelName(models.data, r.model_id)} · ${new Date(r.created_at * 1000).toLocaleDateString()}`
   return (
     <Page title="Compare runs">
       <Link to="/admin/evals" className="-mt-3 text-sm text-muted hover:text-fg">
