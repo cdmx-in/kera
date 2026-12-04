@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deltaText, errorText, fromTo, keptNotLive, optional, proposalOf, questionWorth, roundTone, scoreText, verdictText, type Scores, type Version } from './improvement'
+import { deltaText, errorText, fromTo, keptNotLive, optional, pointsText, presetOf, proposalOf, questionWorth, STRICT, roundTone, scoreText, verdictText, type Scores, type Version } from './improvement'
 
 const scores: Scores = { runs: 2, ungraded: 0, judge: 66.666, facts: 50, invented: 0, tokens: 12345.6 }
 
@@ -39,5 +39,22 @@ describe('improvement helpers', () => {
     expect(optional('')).toBeNull()
     expect(optional('0')).toBe(0)
     expect(optional('x')).toBeNull()
+  })
+})
+
+describe('the rule as the wizard explains it', () => {
+  const balanced = { judge: { noise: 8, tolerance: 8 }, facts: { noise: 8, tolerance: 8 }, invented: { noise: 8, tolerance: 8 }, tokens: { noise: 15, tolerance: 30 } }
+  it('names the preset the values are, and custom for any other', () => {
+    expect(presetOf(balanced, balanced)).toBe('balanced')
+    expect(presetOf(STRICT, balanced)).toBe('strict')
+    expect(presetOf({ ...balanced, judge: { noise: 8, tolerance: 8, min: 70 } }, balanced)).toBe('custom')
+    expect(presetOf({ ...balanced, tokens: { noise: 15, tolerance: 31 } }, balanced)).toBe('custom')
+  })
+  it('puts points into the size of the set', () => {
+    expect(pointsText(8, 12)).toBe('about 1 of your 12 held-out questions')
+    expect(pointsText(16, 12)).toBe('about 2 of your 12 held-out questions')
+    expect(pointsText(8, 4)).toBe('less than 1 of your 4 held-out questions')
+    expect(pointsText(0, 12)).toBe('any difference at all')
+    expect(pointsText(8, 0)).toBe('')
   })
 })

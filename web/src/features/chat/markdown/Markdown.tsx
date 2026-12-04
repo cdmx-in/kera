@@ -72,15 +72,27 @@ function textOf(node: ReactNode): string {
   return ''
 }
 
-function components(sources: Source[], live: boolean): Components {
+function components(sources: Source[], live: boolean, remote: boolean): Components {
   return {
+    // remote off: nothing is fetched by showing the text; an image becomes a link to open on purpose
+    ...(!remote && {
+      img({ src, alt }) {
+        return typeof src === 'string' && src ? (
+          <a href={src} target="_blank" rel="noreferrer">
+            [image: {alt || src}]
+          </a>
+        ) : (
+          <span>[image{alt ? `: ${alt}` : ''}]</span>
+        )
+      },
+    }),
     pre({ children }) {
       const child = Array.isArray(children) ? children[0] : children
       if (isValidElement<{ className?: string; children?: ReactNode }>(child)) {
         const lang = /language-([\w+-]+)/.exec(child.props.className ?? '')?.[1] ?? ''
         const code = textOf(child.props.children).replace(/\n$/, '')
         // While streaming a diagram stays code, so a half-written one never flickers.
-        if (lang.toLowerCase() === 'mermaid' && !live) return <Mermaid code={code} />
+        if (lang.toLowerCase() === 'mermaid' && !live && remote) return <Mermaid code={code} />
         if (lang === 'math') return <Formula tex={code} display />
         return <CodeBlock code={code} lang={lang.toLowerCase()} />
       }
@@ -140,12 +152,12 @@ function useDrip(text: string, live: boolean): string {
   return live && n < text.length && !matchMedia('(prefers-reduced-motion: reduce)').matches ? text.slice(0, n) : text
 }
 
-export const Markdown = memo(function Markdown({ text: full, sources = [], breaks = false, className = 'md', live = false }: { text: string; sources?: Source[]; breaks?: boolean; className?: string; live?: boolean }) {
+export const Markdown = memo(function Markdown({ text: full, sources = [], breaks = false, className = 'md', live = false, remote = true }: { text: string; sources?: Source[]; breaks?: boolean; className?: string; live?: boolean; remote?: boolean }) {
   const text = useDrip(full, live)
   const md = inlineHtmlToMarkdown(breaks ? keepLineBreaks(text) : text)
   return (
     <div className={live ? `${className} md-live` : className}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, mathPlugin]} components={components(sources, live)}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, mathPlugin]} components={components(sources, live, remote)}>
         {linkCitations(texDelimiters(md), citeCount(sources))}
       </ReactMarkdown>
     </div>

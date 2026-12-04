@@ -2,7 +2,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Model, ToolServer } from '@/api/types'
 import { useComposer } from '@/stores/composer'
 import type { Collection } from '@/features/workspace/api'
@@ -16,6 +16,8 @@ import { EXAMPLES, GoalStep } from './steps/GoalStep'
 import { ReviewStep } from './steps/ReviewStep'
 import { ToolsStep } from './steps/ToolsStep'
 import { WhenStep } from './steps/WhenStep'
+
+vi.mock('@/ui/Select', () => import('@/ui/selectMock'))
 
 const models = [
   { id: 'm1', name: 'Local Helper', local: true, info: { meta: { description: 'Runs on this server' } }, features: [{ id: 'web_search', label: 'Web search', default: true }] },

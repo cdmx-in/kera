@@ -169,3 +169,45 @@ export const questionWorth = (test: number) => (test > 0 ? `One held-out questio
 
 /** An optional number input: empty means none. */
 export const optional = (v: string): number | null => (v.trim() === '' || Number.isNaN(Number(v)) ? null : Number(v))
+
+export interface SetChoice {
+  id: string
+  name: string
+  questions: number
+  dev: number
+  test: number
+  with_facts: number
+  split_without_facts: number
+  run_count: number
+  in_use: boolean
+  /** "" = a round can measure on it */
+  problem: '' | 'no_split' | 'no_facts'
+}
+/** What a new target starts from (GET /improver/new). */
+export interface NewTarget {
+  settings: Settings
+  model: string
+  effort: string
+  managed: boolean
+  min_spend_limit: number
+}
+
+type Measures = Settings['measures']
+export type Preset = 'balanced' | 'strict' | 'custom'
+
+/** Strict asks for twice the gain, and lets answers grow half as much. There is no lenient one: it would keep noise. */
+export const STRICT: Measures = { judge: { noise: 16, tolerance: 8 }, facts: { noise: 16, tolerance: 8 }, invented: { noise: 16, tolerance: 8 }, tokens: { noise: 15, tolerance: 15 } }
+
+const sameMeasures = (a: Measures, b: Measures) =>
+  MEASURES.every((m) => a[m].noise === b[m].noise && a[m].tolerance === b[m].tolerance && (a[m].min ?? null) === (b[m].min ?? null) && (a[m].max ?? null) === (b[m].max ?? null))
+
+/** balanced = the server's defaults. */
+export const presetOf = (m: Measures, defaults: Measures): Preset => (sameMeasures(m, defaults) ? 'balanced' : sameMeasures(m, STRICT) ? 'strict' : 'custom')
+
+/** What a number of points means on a set with this many held-out questions. */
+export function pointsText(points: number, test: number): string {
+  if (!(test > 0)) return ''
+  if (!points) return 'any difference at all'
+  const n = (points * test) / 100
+  return n < 0.75 ? `less than 1 of your ${test} held-out questions` : `about ${num(Math.round(n * 2) / 2)} of your ${test} held-out questions`
+}

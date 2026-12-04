@@ -85,13 +85,7 @@ export function WhenStep({ draft, dispatch, errors, edit }: { draft: Draft; disp
               )}
               <label className="min-w-0 space-y-1">
                 <span className="block text-xs font-medium text-muted">Time zone</span>
-                <select value={draft.timezone} onChange={(e) => set({ timezone: e.target.value })} aria-invalid={!!errors.timezone} data-testid="when-zone" className={cx(input, 'w-auto max-w-full')}>
-                  {zones(draft.timezone).map((z) => (
-                    <option key={z} value={z}>
-                      {z.replace(/_/g, ' ')}
-                    </option>
-                  ))}
-                </select>
+                <Select value={draft.timezone} onChange={(v) => set({ timezone: v })} aria-label="Time zone" aria-invalid={!!errors.timezone} data-testid="when-zone" className="w-64" options={zones(draft.timezone).map((z) => ({ value: z, label: z.replace(/_/g, ' ') }))} />
               </label>
             </div>
             {(errors.time || errors.minute || errors.timezone) && (

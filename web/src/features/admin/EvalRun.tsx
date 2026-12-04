@@ -2,15 +2,18 @@
 import { useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
-import { ChevronDown, ChevronRight, Download, Trash2 } from 'lucide-react'
+import { BarChart3, ChevronDown, ChevronRight, Download, MessagesSquare, Trash2 } from 'lucide-react'
 import { api, apiFetch } from '@/api/client'
 import { cx } from '@/lib/format'
+import { Select } from '@/ui/Select'
+import { Markdown } from '@/features/chat/markdown/Markdown'
+import { TabBar, useTab } from '@/features/workspace/ui'
 import { enc } from './api'
 import {
   type CaseAgg, type CaseDelta, type EvalGroup, type EvalRow, type EvalRun, type EvalSummary, FULL, groupCases, isLive, pct, progress, rateText, saveText, sortBy, statText, statusTone,
 } from './evals'
 import { num } from './lib'
-import { attempt, Badge, Btn, Card, Check, Confirm, inputAuto, inputCls, Kpi, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { attempt, Badge, Btn, Card, Check, Confirm, inputCls, Kpi, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 export const SETS = ['admin', 'evals', 'sets']
 export const RUNS = ['admin', 'evals', 'runs']
@@ -71,7 +74,9 @@ export function RunPage({ id }: { id: string }) {
   const { detail, results } = useRunDetail(id)
   const runs = useRuns()
   const [deleting, setDeleting] = useState(false)
+  const [tab, setTab] = useTab(TABS, 'summary')
   const d = detail.data
+  const questions = useMemo(() => new Set(results.data?.kb.map((r) => r.id)).size, [results.data])
   const refresh = () => qc.invalidateQueries({ queryKey: RUNS })
   const others = (runs.data ?? []).filter((r) => r.id !== id && r.status === 'done')
   return (
@@ -86,14 +91,8 @@ export function RunPage({ id }: { id: string }) {
               </Btn>
             ) : (
               <>
-                <select aria-label="Compare with another run" className={inputAuto} value="" onChange={(e) => e.target.value && nav(`/admin/evals/compare/${id}/${e.target.value}`)} data-testid="compare-with">
-                  <option value="">Compare with…</option>
-                  {others.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.set_name} · {r.model_id} · {new Date(r.created_at * 1000).toLocaleDateString()}
-                    </option>
-                  ))}
-                </select>
+                <Select aria-label="Compare with another run" data-testid="compare-with" className="w-56" value="" placeholder="Compare with…" onChange={(v) => nav(`/admin/evals/compare/${id}/${v}`)}
+                  options={others.map((r) => ({ value: r.id, label: `${r.set_name} · ${r.model_id} · ${new Date(r.created_at * 1000).toLocaleDateString()}` }))} />
                 <Btn onClick={() => void exportRun(id)} data-testid="export-run">
                   <Download size={15} /> Download raw JSON
                 </Btn>
@@ -122,9 +121,31 @@ export function RunPage({ id }: { id: string }) {
             {isLive(d.run.status) && <ProgressBar done={d.run.done} total={d.run.total} />}
           </div>
           {d.run.error && <p className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300">{d.run.error}</p>}
-          {d.summary.answers > 0 && <Headline s={d.summary} />}
-          {d.summary.answers > 0 && <Breakdown s={d.summary} />}
-          <Answers rows={results.data?.kb ?? []} loading={results.isLoading} />
+          <div className="border-b border-line">
+            <TabBar
+              label="Run results"
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { key: 'summary', label: 'Summary', icon: BarChart3 },
+                { key: 'answers', label: 'Answers', icon: MessagesSquare, badge: <Badge>{questions}</Badge> },
+              ]}
+            />
+          </div>
+          {/* both stay mounted: the filters and the opened question survive a look at the summary */}
+          <div role="tabpanel" aria-label="Summary" hidden={tab !== 'summary'} className="space-y-5">
+            {d.summary.answers > 0 ? (
+              <>
+                <Headline s={d.summary} />
+                <Breakdown s={d.summary} />
+              </>
+            ) : (
+              <p className="text-sm text-muted">No answers yet.</p>
+            )}
+          </div>
+          <div role="tabpanel" aria-label="Answers" hidden={tab !== 'answers'}>
+            <Answers rows={results.data?.kb ?? []} loading={results.isLoading} />
+          </div>
         </>
       )}
       <Confirm
@@ -297,6 +318,8 @@ function Breakdown({ s }: { s: EvalSummary }) {
   )
 }
 
+const TABS = ['summary', 'answers'] as const
+
 type SortKey = 'i' | 'facts' | 'evidence' | 'judge' | 'rounds' | 'seconds'
 
 function Answers({ rows, loading }: { rows: EvalRow[]; loading: boolean }) {
@@ -310,70 +333,74 @@ function Answers({ rows, loading }: { rows: EvalRow[]; loading: boolean }) {
     const list = cases.filter((c) => (!needle || `${c.id} ${c.q} ${c.cat ?? ''}`.toLowerCase().includes(needle)) && (!onlyWrong || c.full < 1))
     return sortBy(list, (c) => c[sort.key], sort.desc)
   }, [cases, q, onlyWrong, sort])
-  const head = (key: SortKey, label: string, right = false) => (
-    <th className={cx(thCls, right && 'text-right')} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
+  const head = (key: SortKey, label: string, className?: string) => (
+    <th className={cx(thCls, className)} aria-sort={sort.key === key ? (sort.desc ? 'descending' : 'ascending') : undefined}>
       <button type="button" className="hover:text-fg" onClick={() => setSort({ key, desc: key === sort.key ? !sort.desc : key !== 'i' })}>
         {label}
         {sort.key === key ? (sort.desc ? ' ▾' : ' ▴') : ''}
       </button>
     </th>
   )
+  // No scroll box of its own: the page scrolls, and the filters and column names stick to its top. (No overflow on any
+  // wrapper, which would end the sticking; narrow screens drop columns instead.)
   return (
-    <Card
-      title={`Answers (${cases.length} questions)`}
-      actions={
-        <div className="flex flex-wrap items-center gap-3">
-          <Check checked={onlyWrong} onChange={setOnlyWrong}>
-            Only questions that missed facts
-          </Check>
-          <input type="search" aria-label="Search questions" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} className={cx(inputCls, 'w-48')} />
-        </div>
-      }
-    >
-      {loading && <p className="p-5 text-sm text-muted">Loading answers…</p>}
-      <div className={scrollCls}>
-        <table className="w-full text-sm" data-testid="answers">
-          <thead className={theadCls}>
+    <div className="rounded-2xl border border-line bg-surface">
+      <table className="w-full text-sm" data-testid="answers">
+        <thead className="sticky top-0 z-10 bg-surface shadow-[0_1px_0_var(--color-line)]">
+          <tr>
+            <th colSpan={7} className="rounded-t-2xl border-b border-line px-3 py-2 text-left font-normal">
+              <div className="flex flex-wrap items-center gap-3">
+                <input type="search" aria-label="Search questions" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} className={cx(inputCls, 'max-w-64')} />
+                <Check checked={onlyWrong} onChange={setOnlyWrong}>
+                  Only questions that missed facts
+                </Check>
+                <span className="ml-auto text-xs text-muted" role="status">
+                  {loading ? 'Loading answers…' : `${shown.length} of ${cases.length} questions`}
+                </span>
+              </div>
+            </th>
+          </tr>
+          <tr>
+            <th className={thCls}>
+              <span className="sr-only">Open</span>
+            </th>
+            {head('i', 'Question')}
+            {head('facts', 'Facts', 'text-right')}
+            {head('evidence', 'Evidence', 'text-right max-md:hidden')}
+            {head('judge', 'Judge', 'text-right')}
+            {head('rounds', 'Tool calls', 'text-right max-md:hidden')}
+            {head('seconds', 'Seconds', 'text-right max-md:hidden')}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line tabular-nums">
+          {shown.map((c) => (
+            <CaseRows key={c.id} c={c} open={open === c.id} toggle={() => setOpen(open === c.id ? null : c.id)} />
+          ))}
+          {!shown.length && !loading && (
             <tr>
-              <th className={thCls} />
-              {head('i', 'Question')}
-              {head('facts', 'Facts', true)}
-              {head('evidence', 'Evidence', true)}
-              {head('judge', 'Judge', true)}
-              {head('rounds', 'Tool calls', true)}
-              {head('seconds', 'Seconds', true)}
+              <td colSpan={7} className="p-5 text-center text-muted">
+                Nothing to show.
+              </td>
             </tr>
-          </thead>
-          <tbody className="divide-y divide-line tabular-nums">
-            {shown.map((c) => (
-              <CaseRows key={c.id} c={c} open={open === c.id} toggle={() => setOpen(open === c.id ? null : c.id)} />
-            ))}
-            {!shown.length && !loading && (
-              <tr>
-                <td colSpan={7} className="p-5 text-center text-muted">
-                  Nothing to show.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
-    </Card>
+          )}
+        </tbody>
+      </table>
+    </div>
   )
 }
 
 function CaseRows({ c, open, toggle }: { c: CaseAgg; open: boolean; toggle: () => void }) {
   return (
     <>
-      <tr data-testid="answer-row" className={cx(open && 'bg-surface-2/40')}>
-        <td className={tdCls}>
-          <button type="button" aria-expanded={open} aria-label={open ? 'Hide the answers' : 'Show the answers'} onClick={toggle} className="text-muted hover:text-fg">
+      <tr data-testid="answer-row" className={cx('cursor-pointer hover:bg-surface-2/40', open && 'bg-accent-soft')} onClick={toggle}>
+        <td className={cx(tdCls, 'w-8')}>
+          <button type="button" aria-expanded={open} aria-label={open ? 'Hide the answers' : 'Show the answers'} className="text-muted hover:text-fg">
             {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
           </button>
         </td>
         <td className={tdCls}>
-          <div className="max-w-2xl">
-            <span className="mr-2 font-mono text-xs text-muted">{c.id}</span>
+          <div className={cx('max-w-3xl [overflow-wrap:anywhere]', open && 'text-[15px] font-semibold')}>
+            <span className="mr-2 font-mono text-xs font-normal text-muted">{c.id}</span>
             {c.q}
           </div>
           <div className="mt-0.5 flex flex-wrap gap-1">
@@ -383,52 +410,58 @@ function CaseRows({ c, open, toggle }: { c: CaseAgg; open: boolean; toggle: () =
           </div>
         </td>
         <td className={cx(tdCls, 'whitespace-nowrap text-right', c.full >= 1 ? '' : 'font-medium text-red-700 dark:text-red-400')}>{pct(c.facts, 0)}</td>
-        <td className={cx(tdCls, 'text-right')}>{c.evidence == null ? '–' : pct(c.evidence, 0)}</td>
-        <td className={cx(tdCls, 'text-right')}>{c.judge == null ? '–' : `${c.judge.toFixed(1)} / 2`}</td>
-        <td className={cx(tdCls, 'text-right')}>{c.rows.some((r) => r.tools.length) ? c.rounds.toFixed(1) : '–'}</td>
-        <td className={cx(tdCls, 'text-right')}>{c.seconds == null ? '–' : c.seconds.toFixed(1)}</td>
+        <td className={cx(tdCls, 'text-right max-md:hidden')}>{c.evidence == null ? '–' : pct(c.evidence, 0)}</td>
+        <td className={cx(tdCls, 'whitespace-nowrap text-right')}>{c.judge == null ? '–' : `${c.judge.toFixed(1)} / 2`}</td>
+        <td className={cx(tdCls, 'text-right max-md:hidden')}>{c.rows.some((r) => r.tools.length) ? c.rounds.toFixed(1) : '–'}</td>
+        <td className={cx(tdCls, 'text-right max-md:hidden')}>{c.seconds == null ? '–' : c.seconds.toFixed(1)}</td>
       </tr>
       {open && (
         <tr>
-          <td />
-          <td colSpan={6} className="space-y-4 px-3 pb-4">
-            <div>
-              <div className="text-xs font-medium text-muted">Reference answer</div>
-              <p className="whitespace-pre-wrap text-sm">{c.ref}</p>
-            </div>
-            {c.rows.map((r) => (
-              <div key={r.rep} className="space-y-1 rounded-lg border border-line p-3" data-testid="answer">
-                <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-                  <b className="text-fg">Run {r.rep + 1}</b>
-                  <span className={r.facts >= FULL ? '' : 'font-medium text-red-700 dark:text-red-400'}>facts {pct(r.facts, 0)}</span>
-                  {r.evidence != null && <span>evidence {pct(r.evidence, 0)}</span>}
-                  {r.judge.score != null && <span>judge {r.judge.score} / 2{r.judge.invented ? ', invented detail' : ''}</span>}
-                  {r.seconds != null && <span>{r.seconds.toFixed(1)} s</span>}
-                  {!!r.usage.total_tokens && <span>{num(r.usage.total_tokens)} tokens</span>}
-                  {r.error && <Badge tone="red">{r.error}</Badge>}
-                </div>
-                <p className="whitespace-pre-wrap text-sm">{r.ans || '(no answer)'}</p>
-                {r.judge.note && <p className="text-xs text-muted">Judge: {r.judge.note}</p>}
-                {!!r.tools.length && (
-                  <details className="text-xs">
-                    <summary className="cursor-pointer text-muted">
-                      {r.tools.length} tool call{r.tools.length > 1 ? 's' : ''}: {r.tools.map((t) => t.name).join(' → ')}
-                    </summary>
-                    <ol className="mt-1 space-y-2">
-                      {r.tools.map((t, i) => (
-                        <li key={i}>
-                          <div className="font-mono">
-                            {t.name} {t.args ? JSON.stringify(t.args).slice(0, 200) : ''}
-                            {t.error && ' (error)'}
-                          </div>
-                          <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-2 p-2">{t.result.slice(0, 1500)}</pre>
-                        </li>
-                      ))}
-                    </ol>
-                  </details>
-                )}
+          <td colSpan={7} className="px-3 pb-5 pt-3 md:pl-11">
+            {/* w-0 min-w-full: a wide code block or table in an answer scrolls here instead of widening the page */}
+            <div className="w-0 min-w-full">
+              <div className="max-w-4xl space-y-4">
+                <section className="rounded-xl bg-surface-2 p-3.5">
+                  <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted">Reference answer</h4>
+                  {c.ref ? <Markdown text={c.ref} breaks remote={false} /> : <p className="text-sm text-muted">None given.</p>}
+                </section>
+                {c.rows.map((r) => (
+                  <section key={r.rep} className="overflow-hidden rounded-xl border border-line" data-testid="answer">
+                    <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface-2/40 px-3.5 py-2 text-xs text-muted">
+                      <h4 className="font-semibold text-fg">Answer, run {r.rep + 1}</h4>
+                      <span className={r.facts >= FULL ? '' : 'font-medium text-red-700 dark:text-red-400'}>facts {pct(r.facts, 0)}</span>
+                      {r.evidence != null && <span>evidence {pct(r.evidence, 0)}</span>}
+                      {r.judge.score != null && <span>judge {r.judge.score} / 2{r.judge.invented ? ', invented detail' : ''}</span>}
+                      {r.seconds != null && <span>{r.seconds.toFixed(1)} s</span>}
+                      {!!r.usage.total_tokens && <span>{num(r.usage.total_tokens)} tokens</span>}
+                      {r.error && <Badge tone="red">{r.error}</Badge>}
+                    </header>
+                    <div className="space-y-2 p-3.5">
+                      {r.ans ? <Markdown text={r.ans} remote={false} /> : <p className="text-sm text-muted">(no answer)</p>}
+                      {r.judge.note && <p className="rounded-lg border-l-2 border-accent bg-accent-soft px-3 py-1.5 text-xs">Judge: {r.judge.note}</p>}
+                      {!!r.tools.length && (
+                        <details className="text-xs">
+                          <summary className="cursor-pointer text-muted [overflow-wrap:anywhere]">
+                            {r.tools.length} tool call{r.tools.length > 1 ? 's' : ''}: {r.tools.map((t) => t.name).join(' → ')}
+                          </summary>
+                          <ol className="mt-1 space-y-2">
+                            {r.tools.map((t, i) => (
+                              <li key={i}>
+                                <div className="font-mono [overflow-wrap:anywhere]">
+                                  {t.name} {t.args ? JSON.stringify(t.args).slice(0, 200) : ''}
+                                  {t.error && ' (error)'}
+                                </div>
+                                <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface-2 p-2">{t.result.slice(0, 1500)}</pre>
+                              </li>
+                            ))}
+                          </ol>
+                        </details>
+                      )}
+                    </div>
+                  </section>
+                ))}
               </div>
-            ))}
+            </div>
           </td>
         </tr>
       )}

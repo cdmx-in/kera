@@ -1,11 +1,13 @@
 // A secret variable is write-only: no markup of the environment tab may carry its value.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { AddEnv, EnvRow, TokenAccess } from './PipelineEnv'
 import { tabsFor } from './PipelineMasthead'
 import { past } from './audit'
 import { envBody, type EnvVar } from './pipelines'
+
+vi.mock('@/ui/Select', () => import('@/ui/selectMock'))
 
 const var_ = (o: Partial<EnvVar>): EnvVar => ({ name: 'API_TOKEN', secret: true, value: null, updated_at: '2026-03-10T06:00:00Z', ...o })
 const row = (v: EnvVar) =>

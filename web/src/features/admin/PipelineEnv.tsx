@@ -5,6 +5,7 @@ import { Link } from 'react-router'
 import { Lock, Pencil, Plus, Trash2 } from 'lucide-react'
 import { ApiError } from '@/api/client'
 import { toast } from '@/stores/toast'
+import { Select } from '@/ui/Select'
 import { Badge, Btn, Card, Confirm, inputCls, Loading, tdCls, thCls } from './ui'
 import { relative, when } from './settings/Integrations'
 import { envBody, secretsUrl, useEnv, usePipelineApi, useSecrets, type EnvBody, type EnvVar } from './pipelines'
@@ -178,14 +179,7 @@ export function AddEnv({ existing, secrets = [], initialKind = 'value', onAdd }:
       ) : (
         <label className="block space-y-1">
           <span className="block text-xs font-medium text-muted">Stored secret</span>
-          <select name="secret_ref" value={ref} aria-invalid={!!errors.secret_ref} onChange={(e) => (setRef(e.target.value), setErrors((x) => ({ ...x, secret_ref: undefined })))} className={inputCls}>
-            <option value="">Choose a secret…</option>
-            {secrets.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+          <Select aria-label="Stored secret" value={ref} aria-invalid={!!errors.secret_ref} placeholder="Choose a secret…" onChange={(v) => (setRef(v), setErrors((x) => ({ ...x, secret_ref: undefined })))} options={secrets.map((n) => ({ value: n, label: n }))} />
           {errors.secret_ref ? (
             <span role="alert" className="block text-xs text-red-600 dark:text-red-400">
               {errors.secret_ref}

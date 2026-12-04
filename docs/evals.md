@@ -56,7 +56,26 @@ a model or a knowledge base can be judged by numbers instead of impressions. It 
   tools a good run calls first (used for the "first tool as expected" figure).
 - A question can also be written as a list `[question, reference, facts]`, and a bare list of questions is accepted when you give the
   set a name.
-- Sets are created from **New set** (paste or open a file), or `POST /api/v1/evals/sets`.
+- Sets are created from **New set**, or `POST /api/v1/evals/sets`.
+
+## Writing a set in Kera
+
+**New set** (and **Edit questions** inside a set) opens a form: question, reference answer, required facts and
+whether the question is dev, held-out or neither. For a new set, **Paste or open JSON** takes a question file instead.
+
+In the facts box each line is one fact, with `|` between ways of saying it, and words are matched as written (case
+ignored): `20 days | twenty days`. A part written `/…/` is a regular expression. Stored patterns that plain words cannot
+express are shown that way, and a line you do not change is saved exactly as it was, as are fields the form does not
+show (`cat`, `answerable`, `tools` and so on).
+
+Saving over a set keeps its runs' scores but shows them with the questions as saved; **Save as new set** leaves them
+untouched. A set that Improvement measures against can only be saved as a new one.
+
+## Reading a run
+
+A run page has two tabs. **Summary** holds the headline numbers and where answers fail. **Answers** lists the questions,
+with search, a filter and sorting; open one to read the reference answer and each answer, formatted. Pictures an answer
+points to elsewhere are shown as links and are not loaded.
 
 ## Importing a run from the command line
 

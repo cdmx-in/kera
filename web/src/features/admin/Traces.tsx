@@ -3,8 +3,9 @@ import { useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowLeft, Brain, Database, Minimize2, Wrench } from 'lucide-react'
 import { cx } from '@/lib/format'
+import { Select } from '@/ui/Select'
 import { enc, useAdmin } from './api'
-import { Badge, Card, inputAuto, Kpi, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { Badge, Card, Kpi, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 import { ago, compact, num } from './lib'
 import { axisLabel, axisTicks } from './runview'
 import { rowCols, spine, StepDot } from './StepWaterfall'
@@ -23,11 +24,8 @@ function TraceList() {
     <Page
       title="Traces"
       actions={
-        <select aria-label="Period" className={inputAuto} value={days} onChange={(e) => setDays(Number(e.target.value))}>
-          <option value={1}>Last day</option>
-          <option value={7}>Last 7 days</option>
-          <option value={30}>Last 30 days</option>
-        </select>
+        <Select aria-label="Period" className="w-40" value={String(days)} onChange={(v) => setDays(Number(v))}
+          options={[{ value: '1', label: 'Last day' }, { value: '7', label: 'Last 7 days' }, { value: '30', label: 'Last 30 days' }]} />
       }
     >
       <p className="-mt-3 text-xs text-muted">Each model round and tool call of a chat or task run: sizes, token counts and timings. No prompt, answer or tool text is stored. Kept as long as the retention setting says (Settings &gt; Chat).</p>

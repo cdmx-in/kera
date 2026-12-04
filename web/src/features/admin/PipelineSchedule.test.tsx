@@ -1,10 +1,12 @@
 // Render checks for the "How it runs" choice and its timetable: static markup only.
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { HowItRuns, nextRunText } from './PipelineSchedule'
 import type { FormErrors } from './settings/dialogKit'
 import type { ScheduleForm } from './pipelines'
+
+vi.mock('@/ui/Select', () => import('@/ui/selectMock'))
 
 const form = (errs: Record<string, string> = {}) => ({ err: (f: string) => errs[f], touch: () => {} }) as unknown as FormErrors
 const value = (o: Partial<ScheduleForm> = {}): ScheduleForm => ({ mode: 'kera', scheduled: false, frequency: 'daily', time: '09:30', minute: '0', weekday: 1, timezone: 'Asia/Kolkata', ...o })

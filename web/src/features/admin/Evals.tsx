@@ -7,12 +7,13 @@ import { api } from '@/api/client'
 import { useModels } from '@/api/queries'
 import { cx } from '@/lib/format'
 import { Dialog, DialogHeader, IconButton } from '@/ui/Dialog'
-import { toast } from '@/stores/toast'
+import { Select } from '@/ui/Select'
 import { enc } from './api'
 import { ComparePage, ProgressBar, RUNS, RunPage, SETS, useRuns } from './EvalRun'
+import { SetEditor } from './SetEditor'
 import { type EvalRun, type EvalSet, isLive, plannedCalls, pct, statusTone } from './evals'
 import { ago } from './lib'
-import { attempt, Badge, Btn, Card, Check, Confirm, Field, inputAuto, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { attempt, Badge, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 export function EvalsPage({ sub, item, item2 }: { sub?: string; item?: string; item2?: string }) {
   if (sub === 'run' && item) return <RunPage id={item} />
@@ -25,7 +26,9 @@ function EvalsHome() {
   const nav = useNavigate()
   const runs = useRuns()
   const sets = useQuery({ queryKey: SETS, queryFn: () => api<EvalSet[]>('/api/v1/evals/sets') })
-  const [dialog, setDialog] = useState<'set' | 'run' | null>(null)
+  const [dialog, setDialog] = useState<'run' | null>(null)
+  // the set being written or fixed takes the page's place: '' = a new one
+  const [editing, setEditing] = useState<string | null>(null)
   const [view, setView] = useState<EvalSet | null>(null)
   const [deleting, setDeleting] = useState<{ kind: 'set' | 'run'; id: string; name: string } | null>(null)
   const [picked, setPicked] = useState<string[]>([])
@@ -46,6 +49,14 @@ function EvalsHome() {
   }
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2)))
 
+  if (editing !== null) {
+    const done = () => setEditing(null)
+    return (
+      <Page title="Evals">
+        <SetEditor key={editing} setId={editing || undefined} onCancel={done} onSaved={done} />
+      </Page>
+    )
+  }
   return (
     <Page
       title="Evals"
@@ -59,7 +70,7 @@ function EvalsHome() {
           <Btn disabled={busy} onClick={() => file.current?.click()} data-testid="import-run">
             <Upload size={15} /> Import run
           </Btn>
-          <Btn onClick={() => setDialog('set')} data-testid="new-set">
+          <Btn onClick={() => setEditing('')} data-testid="new-set">
             New set
           </Btn>
           <Btn variant="primary" disabled={!sets.data?.length} onClick={() => setDialog('run')} data-testid="new-run">
@@ -144,7 +155,7 @@ function EvalsHome() {
 
       <Card title="Sets">
         <Loading q={sets} />
-        {sets.data && !sets.data.length && <p className="p-5 text-sm text-muted">No sets yet. Import a question file with New set.</p>}
+        {sets.data && !sets.data.length && <p className="p-5 text-sm text-muted">No sets yet. Write one, or import a question file, with New set.</p>}
         {!!sets.data?.length && (
           <div className={scrollCls}>
             <table className="w-full text-sm" data-testid="sets">
@@ -182,9 +193,8 @@ function EvalsHome() {
         )}
       </Card>
 
-      <NewSetDialog open={dialog === 'set'} onClose={() => setDialog(null)} onDone={refresh} />
       <NewRunDialog open={dialog === 'run'} sets={sets.data ?? []} onClose={() => setDialog(null)} onStarted={async (id) => { await refresh(); nav(`/admin/evals/run/${id}`) }} />
-      <SetDialog set={view} onClose={() => setView(null)} />
+      <SetDialog set={view} onClose={() => setView(null)} onEdit={(id) => (setView(null), setEditing(id))} />
       <Confirm
         open={!!deleting}
         title={deleting?.kind === 'set' ? 'Delete this set?' : 'Delete this run?'}
@@ -198,63 +208,6 @@ function EvalsHome() {
         onClose={() => setDeleting(null)}
       />
     </Page>
-  )
-}
-
-function NewSetDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => Promise<unknown> }) {
-  const [text, setText] = useState('')
-  const [name, setName] = useState('')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const file = useRef<HTMLInputElement>(null)
-  const save = async () => {
-    setBusy(true)
-    setError('')
-    try {
-      await api(`/api/v1/evals/sets${name.trim() ? `?name=${enc(name.trim())}` : ''}`, { method: 'POST', body: text, headers: { 'Content-Type': 'application/json' } })
-      await onDone()
-      toast('Set created')
-      setText('')
-      setName('')
-      onClose()
-    } catch (e) {
-      setError((e as Error).message)
-    } finally {
-      setBusy(false)
-    }
-  }
-  return (
-    <Dialog open={open} onClose={onClose} label="New eval set" className="w-[min(40rem,calc(100vw-2rem))]">
-      <DialogHeader title="New eval set" onClose={onClose} />
-      <div className="space-y-3 p-4">
-        <p className="text-sm text-muted">
-          Paste or open a JSON file: <code>{'{"title": "…", "cases": [{"id", "q", "ref", "facts": [["regex", …], …], "answerable", "cat", "split"}]}'}</code>. A question can also be a list{' '}
-          <code>[question, reference, facts]</code>. Patterns use Go regular expression syntax and ignore case.
-        </p>
-        <input ref={file} type="file" accept=".json,application/json" hidden onChange={async (e) => {
-          const f = e.target.files?.[0]
-          e.target.value = ''
-          if (f) setText(await f.text())
-        }} />
-        <div className="flex gap-2">
-          <Btn onClick={() => file.current?.click()}>
-            <Upload size={15} /> Open file
-          </Btn>
-        </div>
-        <Field label="Name" hint="Optional: the file's title is used when empty">
-          <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
-        </Field>
-        <Field label="Questions (JSON)" error={error}>
-          <textarea className={cx(inputCls, 'h-56 font-mono text-xs')} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} data-testid="set-json" />
-        </Field>
-        <div className="flex justify-end gap-2">
-          <Btn onClick={onClose}>Cancel</Btn>
-          <Btn variant="primary" disabled={busy || !text.trim()} onClick={() => void save()} data-testid="save-set">
-            Create set
-          </Btn>
-        </div>
-      </div>
-    </Dialog>
   )
 }
 
@@ -287,29 +240,13 @@ function NewRunDialog({ open, sets, onClose, onStarted }: { open: boolean; sets:
       <DialogHeader title="New eval run" onClose={onClose} />
       <div className="space-y-3 p-4">
         <Field label="Set">
-          <select className={inputCls} value={set?.id ?? ''} onChange={(e) => setSetId(e.target.value)} data-testid="run-set">
-            {sets.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.case_count} questions)
-              </option>
-            ))}
-          </select>
+          <Select value={set?.id ?? ''} onChange={setSetId} data-testid="run-set" aria-label="Set" options={sets.map((s) => ({ value: s.id, label: `${s.name} (${s.case_count} questions)` }))} />
         </Field>
         <Field label="Model or assistant" hint="The run goes through the same path as a chat from an API client, with this model's own prompt, knowledge and tools. Tools that may change things are not offered.">
-          <select className={inputCls} value={modelId || chat[0]?.id || ''} onChange={(e) => setModelId(e.target.value)} data-testid="run-model">
-            {chat.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.name || m.id}
-              </option>
-            ))}
-          </select>
+          <Select value={modelId || chat[0]?.id || ''} onChange={setModelId} data-testid="run-model" aria-label="Model or assistant" options={chat.map((m) => ({ value: m.id, label: m.name || m.id }))} />
         </Field>
         <Field label="Runs per question" hint="Repeating shows how much the answers vary.">
-          <select className={inputAuto} value={repeats} onChange={(e) => setRepeats(Number(e.target.value))} data-testid="run-repeats">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
+          <Select value={String(repeats)} onChange={(v) => setRepeats(Number(v))} data-testid="run-repeats" aria-label="Runs per question" className="w-24" options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))} />
         </Field>
         <Check checked={judge} onChange={setJudge}>
           Grade each answer with a judge model
@@ -333,11 +270,13 @@ function NewRunDialog({ open, sets, onClose, onStarted }: { open: boolean; sets:
   )
 }
 
-function SetDialog({ set, onClose }: { set: EvalSet | null; onClose: () => void }) {
+function SetDialog({ set, onClose, onEdit }: { set: EvalSet | null; onClose: () => void; onEdit: (id: string) => void }) {
   const full = useQuery({ queryKey: [...SETS, set?.id], queryFn: () => api<EvalSet>(`/api/v1/evals/sets/${enc(set!.id)}`), enabled: !!set })
   return (
     <Dialog open={!!set} onClose={onClose} label="Eval set" className="w-[min(56rem,calc(100vw-2rem))]">
-      <DialogHeader title={set?.name ?? ''} onClose={onClose} />
+      <DialogHeader title={set?.name ?? ''} onClose={onClose}>
+        <Btn onClick={() => set && onEdit(set.id)} data-testid="edit-set">Edit questions</Btn>
+      </DialogHeader>
       <div className="max-h-[70vh] space-y-3 overflow-auto p-4">
         <Loading q={full} />
         {full.data?.system && <p className="text-xs text-muted">System prompt for a no-knowledge baseline: {full.data.system}</p>}

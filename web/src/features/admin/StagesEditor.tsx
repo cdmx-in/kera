@@ -4,6 +4,7 @@
 import { Link } from 'react-router'
 import { ExternalLink, Trash2, TriangleAlert } from 'lucide-react'
 import { cx } from '@/lib/format'
+import { Select } from '@/ui/Select'
 import { Btn, inputCls } from './ui'
 import { countChips, duration, sentenceCase, stageLimits, stageRows, stepRan, type ReportedStep, type Stage } from './pipelines'
 
@@ -64,23 +65,19 @@ export function StagesEditor({
   const prompt = reported === undefined ? (loadError ? 'Steps unavailable' : 'Loading the steps of recent runs…') : unlabelled.length ? `Add a step without a label (${unlabelled.length})…` : reported.length ? 'Every reported step has a label' : 'No steps reported yet'
   return (
     <div className="space-y-3" data-testid="stages-editor">
-      <select
+      <Select
         aria-label="Add a step that runs have reported"
         data-testid="add-stage"
         value=""
+        placeholder={prompt}
         disabled={unlabelled.length === 0}
-        onChange={(e) => e.target.value && add(e.target.value === '*' ? unlabelled.map((r) => r.name) : [e.target.value.slice(1)])}
-        className={`${inputCls} max-w-full sm:w-auto sm:min-w-[22rem]`}
-      >
-        <option value="">{prompt}</option>
-        {unlabelled.map((r) => (
-          <option key={r.name} value={`=${r.name}`}>
-            {r.name} · run #{r.run}
-            {r.code_at ? ` · ${r.code_at}` : ''}
-          </option>
-        ))}
-        {unlabelled.length > 1 && <option value="*">All {unlabelled.length} of them</option>}
-      </select>
+        onChange={(v) => add(v === '*' ? unlabelled.map((r) => r.name) : [v.slice(1)])}
+        className="w-full sm:w-auto sm:min-w-[22rem]"
+        options={[
+          ...unlabelled.map((r) => ({ value: `=${r.name}`, label: `${r.name} · run #${r.run}${r.code_at ? ` · ${r.code_at}` : ''}` })),
+          ...(unlabelled.length > 1 ? [{ value: '*', label: `All ${unlabelled.length} of them` }] : []),
+        ]}
+      />
       {loadError && (
         <p role="alert" className="text-xs text-red-600 dark:text-red-400">
           The steps of recent runs could not be loaded: {loadError}

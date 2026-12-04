@@ -68,6 +68,8 @@ func (s *Service) routes(h interface {
 }, admin func(http.Handler) http.Handler) {
 	for pattern, f := range map[string]func(*http.Request) (int, any, error){
 		"GET /api/v1/improver/targets":              s.listTargets,
+		"GET /api/v1/improver/new":                  s.newTarget,
+		"GET /api/v1/improver/sets":                 s.listSets,
 		"POST /api/v1/improver/targets":             s.createTarget,
 		"GET /api/v1/improver/targets/{id}":         s.getTarget,
 		"PUT /api/v1/improver/targets/{id}":         s.updateTarget,
@@ -118,6 +120,87 @@ func (s *Service) listTargets(r *http.Request) (int, any, error) {
 	return http.StatusOK, out, err
 }
 
+// newTarget is what the page that adds a target starts from: what is live now, and the settings a target gets when
+// none are given.
+func (s *Service) newTarget(r *http.Request) (int, any, error) {
+	kind := r.URL.Query().Get("kind")
+	live, managed, err := s.live(r.Context(), kind, r.URL.Query().Get("ref"))
+	if err != nil {
+		return 0, nil, err
+	}
+	return http.StatusOK, map[string]any{"settings": settingsFor(kind, live.Model), "model": live.Model, "effort": live.Effort,
+		"managed": managed, "min_spend_limit": minSpendLimit}, nil
+}
+
+// settingsFor is the settings a new target starts with.
+func settingsFor(kind, model string) Settings {
+	st := defaultSettings(model)
+	if kind == kindCowork {
+		st.ModelsAllowed = []string{}
+	}
+	return st
+}
+
+// SetChoice is an eval set as the pages offer it: its counts, and whether a round can measure on it.
+type SetChoice struct {
+	ID                string `json:"id"`
+	Name              string `json:"name"`
+	Questions         int    `json:"questions"`
+	Dev               int    `json:"dev"`
+	Test              int    `json:"test"`       // held out
+	WithFacts         int    `json:"with_facts"` // questions with required facts
+	SplitWithoutFacts int    `json:"split_without_facts"`
+	Runs              int    `json:"run_count"`
+	InUse             bool   `json:"in_use"`  // measured against, so it cannot be edited
+	Problem           string `json:"problem"` // "", no_split or no_facts, as starting a round would answer
+}
+
+func (s *Service) listSets(r *http.Request) (int, any, error) {
+	rows, err := s.db.Query(r.Context(), `SELECT e.id, e.name, e.cases, (SELECT count(*) FROM eval_run r WHERE r.set_id = e.id),
+		EXISTS (SELECT 1 FROM improver_target WHERE set_id = e.id) OR EXISTS (SELECT 1 FROM improver_round
+			WHERE settings->>'set_id' = e.id AND `+openRound+`)
+		FROM eval_set e ORDER BY e.name`)
+	if err != nil {
+		return 0, nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (SetChoice, error) {
+		var c SetChoice
+		var cases []evals.Case
+		if err := row.Scan(&c.ID, &c.Name, &cases, &c.Runs, &c.InUse); err != nil {
+			return c, err
+		}
+		info := setInfo(evals.SetRow{Cases: cases})
+		c.Questions, c.Dev, c.Test = len(cases), info.Dev, info.Test
+		for _, q := range cases {
+			if len(q.Facts) > 0 {
+				c.WithFacts++
+			} else if q.Split != "" {
+				c.SplitWithoutFacts++
+			}
+		}
+		c.Problem, _ = unusable(cases)
+		return c, nil
+	})
+	if out == nil {
+		out = []SetChoice{}
+	}
+	return http.StatusOK, out, err
+}
+
+// unusable says why a round cannot measure on these questions; "" when it can. Questions without a split are not
+// asked, so they need no facts.
+func unusable(cases []evals.Case) (code, msg string) {
+	if info := setInfo(evals.SetRow{Cases: cases}); info.Dev == 0 || info.Test == 0 {
+		return "no_split", `the set needs questions with split "dev" and questions with split "test"`
+	}
+	for _, c := range cases {
+		if c.Split != "" && len(c.Facts) == 0 {
+			return "no_facts", "question " + c.ID + " has no required facts"
+		}
+	}
+	return "", ""
+}
+
 func (s *Service) createTarget(r *http.Request) (int, any, error) {
 	var in struct {
 		Kind  string `json:"kind"`
@@ -125,6 +208,8 @@ func (s *Service) createTarget(r *http.Request) (int, any, error) {
 		SetID string `json:"set_id"`
 
 		RunModel string `json:"run_model"`
+		// Settings, as PUT takes them; the defaults when absent
+		Settings *Settings `json:"settings"`
 	}
 	if err := api.Decode(r, &in); err != nil {
 		return 0, nil, err
@@ -140,9 +225,16 @@ func (s *Service) createTarget(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	t := Target{ID: ids.New(), Kind: in.Kind, Ref: in.Ref, SetID: in.SetID, Settings: defaultSettings(live.Model)}
-	if in.Kind == kindCowork {
-		t.Settings.ModelsAllowed, t.Settings.RunModel = []string{}, in.RunModel
+	t := Target{ID: ids.New(), Kind: in.Kind, Ref: in.Ref, SetID: in.SetID, Settings: settingsFor(in.Kind, live.Model)}
+	if in.Settings != nil {
+		t.Settings = *in.Settings
+		t.Settings.SetID = ""
+		if t.Settings.ModelsAllowed == nil {
+			t.Settings.ModelsAllowed = []string{}
+		}
+	}
+	if in.Kind == kindCowork && t.Settings.RunModel == "" {
+		t.Settings.RunModel = in.RunModel
 	}
 	if err := s.check(ctx, u, t, t.Settings, live.Model); err != nil {
 		return 0, nil, err
@@ -308,13 +400,8 @@ func (s *Service) startRound(r *http.Request) (int, any, error) {
 	if err != nil {
 		return 0, nil, err
 	}
-	if info := setInfo(set); info.Dev == 0 || info.Test == 0 {
-		return 0, nil, api.Errf(http.StatusBadRequest, "no_split", `the set needs questions with split "dev" and questions with split "test"`)
-	}
-	for _, c := range set.Cases {
-		if c.Split != "" && len(c.Facts) == 0 {
-			return 0, nil, api.Errf(http.StatusBadRequest, "no_facts", "question "+c.ID+" has no required facts")
-		}
+	if code, msg := unusable(set.Cases); code != "" {
+		return 0, nil, api.Errf(http.StatusBadRequest, code, msg)
 	}
 	if _, _, err := s.live(ctx, t.Kind, t.Ref); err != nil {
 		return 0, nil, err

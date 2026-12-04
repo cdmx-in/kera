@@ -2,7 +2,7 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { HealthStrip } from './HealthStrip'
 import { KeraSyncs } from './KeraSyncs'
 import { History, Notice } from './PipelineRuns'
@@ -15,6 +15,8 @@ import { StepGraph } from './StepGraph'
 import { CopyBlock, StatusBadge, WhereItRuns } from './Pipelines'
 import type { Run, Step } from './pipelines'
 import { axisSpan, scriptSteps, keraSteps } from './runview'
+
+vi.mock('@/ui/Select', () => import('@/ui/selectMock'))
 
 const at = (s: string) => `2026-03-10T06:${s}Z`
 const now = new Date(at('10:00')).getTime()

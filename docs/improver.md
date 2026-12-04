@@ -11,6 +11,22 @@ version only if a fixed rule says it is better on questions the proposal was not
 - A judge and an improver model. Nothing needs setting up: the task model is used (Settings > Tasks), else the assistant's
   own base model, so an install with one local model works.
 
+## Adding a target
+
+**Add target** opens a page in five steps; nothing is stored until the last button, and no round starts.
+
+1. **What to improve:** an assistant (its base model, reasoning effort and whether a config file manages it are shown),
+   or the Cowork prompt and what runs its tasks.
+2. **Questions:** the eval sets with their dev, held-out and required-fact counts. A set a round cannot measure on
+   cannot be chosen; fix it there, or write a new one (see [evals.md](evals.md#writing-a-set-in-kera)).
+3. **Keep or roll back:** **Balanced** (the defaults below), **Strict** (noise 16 and tolerance 8 points; tokens noise
+   15 % and tolerance 15 %) or **Custom**, which also takes objectives. Points are translated into questions of the
+   chosen set.
+4. **Models:** judge, improver and, for an assistant, the models a proposal may use.
+5. **Spend and review:** the spending limit per round (1, 3 or 10 million tokens, or your own), then add the target.
+
+The target's page has the same settings.
+
 ## A round
 
 **Start round** measures the current version: its dev questions once and its held-out questions twice, graded. Scores are
@@ -35,6 +51,12 @@ Then the round goes on:
 One round is open at a time for the whole install, also while it waits for you. It stops when it reaches its **spending
 limit** (tokens, 3,000,000 by default; answers, grades and proposals count), overshooting by what was already being
 answered. A restart of Kera fails a round that was working; one that waits for you keeps waiting.
+
+## Can you trust the judge?
+
+Cohen's kappa measures how far a judge's grades agree with a person's beyond chance (0 is chance, 1 full agreement, 0.6
+or more a common bar). Kera does not measure it, so before relying on small gains read a sample of graded answers in
+Evals and compare them with your own judgement.
 
 ## What the improver can see
 
@@ -126,7 +148,9 @@ All routes are under `/api/v1/improver` and need an admin session or key.
 
 | Route | |
 |---|---|
-| `GET/POST /targets` | list; add `{"kind":"assistant","ref":<model id>,"set_id":<set>}` or `{"kind":"cowork","set_id":<set>,"run_model":<model id>}` |
+| `GET/POST /targets` | list; add `{"kind":"assistant","ref":<model id>,"set_id":<set>}` or `{"kind":"cowork","set_id":<set>,"run_model":<model id>}`, optionally with `settings` (the whole object, checked as `PUT` checks it; the defaults when absent) |
+| `GET /new?kind=&ref=` | what a new target starts from: default `settings`, the live `model` and `effort`, `managed`, `min_spend_limit` |
+| `GET /sets` | the eval sets with `dev`, `test`, `with_facts`, `in_use` and `problem` (`no_split`, `no_facts` or empty) |
 | `GET/PUT/DELETE /targets/{id}` | page data; save `{set_id, settings}`; remove |
 | `POST /targets/{id}/rounds` | start a round (409 `round_open`, `not_evaluable`) |
 | `POST /rounds/{id}/stop` | stop it |

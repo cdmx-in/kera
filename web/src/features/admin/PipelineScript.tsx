@@ -6,6 +6,7 @@ import { FilePlus, FileText, FlaskConical, History as HistoryIcon, Trash2 } from
 import { ApiError } from '@/api/client'
 import { cx } from '@/lib/format'
 import { toast } from '@/stores/toast'
+import { Select } from '@/ui/Select'
 import { Badge, Btn, Card, Confirm, inputCls, Loading } from './ui'
 import { CodeEditor } from './CodeEditor'
 import { Notice } from './Notice'
@@ -415,14 +416,8 @@ export function ScriptTab({ name }: { name: string }) {
           >
             <div className="grid gap-3 sm:grid-cols-2">
               <VField label="Entry file" hint="The file the runner starts: .sh or .bash with bash, .py with python3." error={form.err('entry')}>
-                <select name="entry" value={shown?.entry ?? ''} disabled={readOnly} onChange={(e) => set({ entry: e.target.value })} className={inputCls + bad(form.err('entry'))}>
-                  <option value="">{entries.length ? 'Choose the entry file' : 'Add a .sh or .py file first'}</option>
-                  {entries.map((n) => (
-                    <option key={n} value={n}>
-                      {n}
-                    </option>
-                  ))}
-                </select>
+                <Select aria-label="Entry file" value={shown?.entry ?? ''} disabled={readOnly} aria-invalid={!!form.err('entry')} onChange={(v) => (set({ entry: v }), form.touch('entry'))}
+                  options={[{ value: '', label: entries.length ? 'Choose the entry file' : 'Add a .sh or .py file first' }, ...entries.map((n) => ({ value: n, label: n }))]} />
               </VField>
               <VField label="Arguments" hint="Added after the entry file, split on spaces. Optional." error={form.err('args')}>
                 <input name="args" value={shown?.args ?? ''} readOnly={readOnly} autoComplete="off" spellCheck={false} placeholder="--full" onChange={(e) => set({ args: e.target.value })} className={inputCls + bad(form.err('args'))} />
@@ -470,13 +465,7 @@ export function ScriptTab({ name }: { name: string }) {
               cmpKnown || versions.length > 1 ? (
                 <label className="flex items-center gap-2 whitespace-nowrap text-xs text-muted">
                   Compare with
-                  <select value={cmpV ?? ''} onChange={(e) => setCmp(Number(e.target.value))} className={inputCls + ' w-auto'}>
-                    {versions.filter((v) => v.version !== viewing).map((v) => (
-                      <option key={v.version} value={v.version}>
-                        Version {v.version}
-                      </option>
-                    ))}
-                  </select>
+                  <Select aria-label="Compare with" className="w-36" value={String(cmpV ?? '')} onChange={(v) => setCmp(Number(v))} options={versions.filter((v) => v.version !== viewing).map((v) => ({ value: String(v.version), label: `Version ${v.version}` }))} />
                 </label>
               ) : undefined
             }

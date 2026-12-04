@@ -39,6 +39,39 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.10.0',
+    items: [
+      {
+        icon: Repeat,
+        title: 'Adding an improvement target, step by step',
+        text: 'Add target is now a page in five steps that explains each setting: what to improve, the questions, when a change is kept, the models and the spending limit. Adding a target starts nothing and spends nothing.',
+        for: 'admin',
+        link: { to: '/admin/improvement/new', label: 'Add a target' },
+        limits: ['Kera does not measure how well the judge agrees with a person: read a sample of graded answers before relying on small gains.'],
+      },
+      {
+        icon: ListChecks,
+        title: 'Write questions in Kera',
+        text: 'Write or fix an eval set in a form: question, reference answer, the facts a right answer must contain, in plain words, and whether it is a development or a held-out question. Importing a question file works as before.',
+        for: 'admin',
+        link: { to: '/admin/evals', label: 'Open Evals' },
+      },
+      {
+        icon: ClipboardCheck,
+        title: 'Easier to read eval results',
+        text: 'A run now has a Summary tab and an Answers tab. An opened question shows the reference answer and each answer formatted, with one scroll for the page.',
+        for: 'admin',
+        link: { to: '/admin/evals', label: 'Open Evals' },
+        limits: ['Pictures an answer points to elsewhere are shown as links, not loaded.'],
+      },
+      {
+        icon: ScrollText,
+        title: 'Menus that match the theme',
+        text: 'Drop-down lists now follow light and dark mode instead of being drawn by your computer.',
+      },
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-04',
     items: [

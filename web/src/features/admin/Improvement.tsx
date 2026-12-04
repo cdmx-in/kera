@@ -3,43 +3,37 @@ import { useState, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { Play, Square, Trash2 } from 'lucide-react'
-import { api } from '@/api/client'
+import { api, ApiError } from '@/api/client'
 import { useModels } from '@/api/queries'
-import type { Model } from '@/api/types'
 import { cx } from '@/lib/format'
-import { Dialog, DialogHeader } from '@/ui/Dialog'
 import { enc } from './api'
-import { SETS } from './EvalRun'
 import { DiffView } from './PipelineScript'
 import { collapseDiff, diffLines } from './pipelines'
-import type { EvalSet } from './evals'
 import {
-  deltaText, errorText, fromTo, keptNotLive, lowerIsBetter, MEASURE_LABEL, MEASURES, optional, proposalOf, questionWorth, roundText, roundTone, scoreText, verdictText,
-  type Round, type Settings, type TargetPage, type TargetRow, type Version,
+  deltaText, errorText, fromTo, keptNotLive, MEASURE_LABEL, MEASURES, proposalOf, questionWorth, roundText, roundTone, scoreText, verdictText,
+  type NewTarget, type Round, type Settings, type TargetPage, type TargetRow, type Version,
 } from './improvement'
+import { chatModels, type FieldErrors, ModelSettings, RuleSettings, RunModelField, SetChooser, SpendSettings, useSetChoices } from './ImproveFields'
+import { NewTargetPage } from './ImproveNew'
 import { ago } from './lib'
-import { attempt, Badge, Bar, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { attempt, Badge, Bar, Btn, Card, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 const TARGETS = ['admin', 'improver', 'targets']
 const BASE = '/api/v1/improver'
 
-const useSets = () => useQuery({ queryKey: SETS, queryFn: () => api<EvalSet[]>('/api/v1/evals/sets') })
-const chatModels = (models: Model[] | undefined) => (models ?? []).filter((m) => !m.kind || m.kind === 'chat')
-const baseOf = (m: Model) => (m.info as { base_model_id?: string } | undefined)?.base_model_id ?? ''
-
 export function ImprovementPage({ id }: { id?: string }) {
+  if (id === 'new') return <NewTargetPage />
   return id ? <TargetDetail key={id} id={id} /> : <Targets />
 }
 
 function Targets() {
   const nav = useNavigate()
   const targets = useQuery({ queryKey: TARGETS, queryFn: () => api<TargetRow[]>(`${BASE}/targets`) })
-  const [adding, setAdding] = useState(false)
   return (
-    <Page title="Improvement" actions={<Btn variant="primary" onClick={() => setAdding(true)} data-testid="new-target">Add target</Btn>}>
+    <Page title="Improvement" actions={<Btn variant="primary" onClick={() => nav('/admin/improvement/new')} data-testid="new-target">Add target</Btn>}>
       <p className="max-w-3xl text-sm text-muted">
-        A target is an assistant, or the instructions every Cowork task gets, and an eval set that says what a good answer is. A round measures it (the set's dev questions once, its held-out questions twice, graded by a judge), asks a model for a better version, and keeps it only if the held-out scores say so. Create the set in{' '}
-        <Link to="/admin/evals" className="underline">Evals</Link> with questions marked <code>dev</code> and <code>test</code>.
+        A target is an assistant, or the instructions every Cowork task gets, and an eval set that says what a good answer is. A round measures it (the set's dev questions once, its held-out questions twice, graded by a judge), asks a model for a better version, and keeps it only if the held-out scores say so. <b>Add target</b> walks you through it, and you can write the questions there or in{' '}
+        <Link to="/admin/evals" className="underline">Evals</Link>.
       </p>
       <Card title="Targets">
         <Loading q={targets} />
@@ -69,75 +63,7 @@ function Targets() {
           </div>
         )}
       </Card>
-      <NewTargetDialog open={adding} onClose={() => setAdding(false)} onCreated={(id) => nav(`/admin/improvement/${id}`)} />
     </Page>
-  )
-}
-
-function NewTargetDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: (id: string) => void }) {
-  const qc = useQueryClient()
-  const models = useModels()
-  const sets = useSets()
-  const [kind, setKind] = useState<'assistant' | 'cowork'>('assistant')
-  const [ref, setRef] = useState('')
-  const [runModel, setRunModel] = useState('')
-  const [setId, setSetId] = useState('')
-  const [busy, setBusy] = useState(false)
-  const assistants = chatModels(models.data).filter(baseOf)
-  const chosen = ref || assistants[0]?.id || ''
-  const cowork = kind === 'cowork'
-  const runWith = runModel || assistants[0]?.id || chatModels(models.data)[0]?.id || ''
-  const set = setId || sets.data?.[0]?.id || ''
-  const create = async () => {
-    setBusy(true)
-    let id = ''
-    const ok = await attempt(async () => {
-      id = (await api<{ id: string }>(`${BASE}/targets`, { method: 'POST', json: cowork ? { kind, set_id: set, run_model: runWith } : { kind, ref: chosen, set_id: set } })).id
-      await qc.invalidateQueries({ queryKey: TARGETS })
-    })
-    setBusy(false)
-    if (ok) {
-      onClose()
-      onCreated(id)
-    }
-  }
-  return (
-    <Dialog open={open} onClose={onClose} label="Add target" className="w-[min(32rem,calc(100vw-2rem))]">
-      <DialogHeader title="Add target" onClose={onClose} />
-      <div className="space-y-3 p-4">
-        <Field label="What to improve">
-          <select className={inputCls} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} data-testid="target-kind">
-            <option value="assistant">An assistant</option>
-            <option value="cowork">Cowork prompt</option>
-          </select>
-        </Field>
-        {cowork ? (
-          <>
-            <p className="rounded-lg bg-surface-2 p-3 text-sm">These instructions are part of every Cowork task of every user. A version that is kept changes all of them.</p>
-            <Field label="Run the tasks with" hint="The assistant or model that answers the questions. It does not change.">
-              <select className={inputCls} value={runWith} onChange={(e) => setRunModel(e.target.value)} data-testid="target-run-model">
-                {chatModels(models.data).map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-              </select>
-            </Field>
-          </>
-        ) : (
-          <Field label="Assistant" hint={assistants.length ? 'A model with a base model: its instructions, base model and reasoning effort are what can change.' : 'Create an assistant under Settings > Models first.'}>
-            <select className={inputCls} value={chosen} onChange={(e) => setRef(e.target.value)} data-testid="target-ref">
-              {assistants.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-            </select>
-          </Field>
-        )}
-        <Field label="Eval set" hint={sets.data?.length ? 'It needs dev questions and held-out (test) questions, each with required facts.' : 'Create a set in Evals first.'}>
-          <select className={inputCls} value={set} onChange={(e) => setSetId(e.target.value)} data-testid="target-set">
-            {sets.data?.map((s) => <option key={s.id} value={s.id}>{s.name} ({s.case_count} questions)</option>)}
-          </select>
-        </Field>
-        <div className="flex justify-end gap-2">
-          <Btn onClick={onClose}>Cancel</Btn>
-          <Btn variant="primary" disabled={busy || !(cowork ? runWith : chosen) || !set} onClick={() => void create()} data-testid="create-target">Add target</Btn>
-        </div>
-      </div>
-    </Dialog>
   )
 }
 
@@ -359,84 +285,62 @@ function VersionRow({ v, current }: { v: Version; current: boolean }) {
 
 function SettingsForm({ page, onSaved }: { page: TargetPage; onSaved: () => Promise<unknown> }) {
   const models = useModels()
-  const sets = useSets()
+  const sets = useSetChoices()
+  const defaults = useQuery({
+    queryKey: ['admin', 'improver', 'new', page.kind, page.ref],
+    queryFn: () => api<NewTarget>(`${BASE}/new?kind=${page.kind}&ref=${enc(page.ref)}`),
+  })
   const [setId, setSetId] = useState(page.set_id)
   const [s, setS] = useState<Settings>(page.settings)
+  const [errors, setErrors] = useState<FieldErrors>({})
+  const [editing, setEditing] = useState(false)
   const chat = chatModels(models.data)
-  const base = chat.filter((m) => !baseOf(m) || s.models_allowed.includes(m.id))
-  const measure = (name: (typeof MEASURES)[number], patch: object) => setS({ ...s, measures: { ...s.measures, [name]: { ...s.measures[name], ...patch } } })
+  const change = (next: Settings) => (setS(next), setErrors({}))
   const save = () => attempt(async () => {
-    await api(`${BASE}/targets/${enc(page.id)}`, { method: 'PUT', json: { set_id: setId, settings: s } })
+    setErrors({})
+    try {
+      await api(`${BASE}/targets/${enc(page.id)}`, { method: 'PUT', json: { set_id: setId, settings: s } })
+    } catch (e) {
+      if (e instanceof ApiError && e.field) setErrors({ [e.field]: e.message })
+      throw e
+    }
     await onSaved()
   }, 'Settings saved')
-  const modelSelect = (label: string, value: string, set: (v: string) => void, hint: string) => (
-    <Field label={label} hint={hint}>
-      <select className={inputCls} value={value} onChange={(e) => set(e.target.value)}>
-        <option value="">Task model, else the base model of what is measured</option>
-        {chat.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-      </select>
-    </Field>
-  )
   return (
     <Card title="Settings" hint="A round keeps the settings it started with. Changing the set or the judge starts the scores over.">
-      <div className="space-y-4 p-5">
-        <Field label="Eval set">
-          <select className={inputCls} value={setId} onChange={(e) => setSetId(e.target.value)}>
-            {sets.data?.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
-          </select>
-        </Field>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr>
-                <th className={thCls}>Measure</th>
-                <th className={thCls}>Noise</th>
-                <th className={thCls}>Tolerance</th>
-                <th className={thCls}>Objective (optional)</th>
-              </tr>
-            </thead>
-            <tbody>
-              {MEASURES.map((m) => (
-                <tr key={m}>
-                  <td className={tdCls}>{MEASURE_LABEL[m]}{m === 'tokens' && ' (noise and tolerance in %)'}</td>
-                  <td className={tdCls}><input aria-label={`${MEASURE_LABEL[m]} noise`} type="number" min={0} className={inputCls} value={s.measures[m].noise} onChange={(e) => measure(m, { noise: Number(e.target.value) })} /></td>
-                  <td className={tdCls}><input aria-label={`${MEASURE_LABEL[m]} tolerance`} type="number" min={0} className={inputCls} value={s.measures[m].tolerance} onChange={(e) => measure(m, { tolerance: Number(e.target.value) })} /></td>
-                  <td className={tdCls}>
-                    <input aria-label={`${MEASURE_LABEL[m]} objective`} type="number" min={0} className={inputCls} placeholder={lowerIsBetter(m) ? 'at most' : 'at least'}
-                      value={(lowerIsBetter(m) ? s.measures[m].max : s.measures[m].min) ?? ''} onChange={(e) => measure(m, { [lowerIsBetter(m) ? 'max' : 'min']: optional(e.target.value) })} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <Field label="Spending limit per round (tokens)" hint="A round that reaches it stops. Answers and grades count.">
-          <input type="number" min={10000} step={10000} className={inputCls} value={s.spend_limit} onChange={(e) => setS({ ...s, spend_limit: Number(e.target.value) })} />
-        </Field>
-        {page.kind === 'cowork' ? (
-          <Field label="Run the tasks with" hint="Changing it starts the scores over.">
-            <select className={inputCls} value={s.run_model} onChange={(e) => setS({ ...s, run_model: e.target.value })}>
-              {chat.map((m) => <option key={m.id} value={m.id}>{m.name || m.id}</option>)}
-            </select>
-          </Field>
-        ) : (
-          <fieldset className="space-y-1">
-            <legend className="text-xs font-medium text-muted">Models a proposal may use. With only the current one, models do not change.</legend>
-            <div className="flex max-h-40 flex-wrap gap-x-4 gap-y-1 overflow-auto">
-              {base.map((m) => (
-                <Check key={m.id} checked={s.models_allowed.includes(m.id)} onChange={(on) => setS({ ...s, models_allowed: on ? [...s.models_allowed, m.id] : s.models_allowed.filter((x) => x !== m.id) })}>
-                  {m.name || m.id}
-                </Check>
-              ))}
-            </div>
-          </fieldset>
+      <div className="space-y-6 p-4 sm:p-5">
+        <Section title="Eval set">
+          <SetChooser value={setId} onChange={setSetId} error={errors.set_id} onEditing={setEditing} />
+        </Section>
+        <Section title="Keep or roll back">
+          {defaults.data ? (
+            <RuleSettings value={s.measures} onChange={(measures) => change({ ...s, measures })} defaults={defaults.data.settings.measures} test={sets.data?.find((x) => x.id === setId)?.test ?? 0} error={errors.measures} />
+          ) : (
+            <Loading q={defaults} />
+          )}
+        </Section>
+        <Section title="Models">
+          {page.kind === 'cowork' && <RunModelField value={s.run_model ?? ''} onChange={(run_model) => change({ ...s, run_model })} models={chat} error={errors.run_model} />}
+          <ModelSettings value={s} onChange={change} models={chat} cowork={page.kind === 'cowork'} errors={errors} />
+        </Section>
+        <Section title="Spending">
+          <SpendSettings value={s.spend_limit} onChange={(spend_limit) => change({ ...s, spend_limit })} min={defaults.data?.min_spend_limit ?? 10000} error={errors.spend_limit} />
+        </Section>
+        {!editing && (
+          <div className="flex justify-end">
+            <Btn variant="primary" onClick={() => void save()} data-testid="save-settings">Save settings</Btn>
+          </div>
         )}
-        {modelSelect('Judge model', s.judge_model, (v) => setS({ ...s, judge_model: v }), 'Grades every answer against the reference. Prefer a different model from the assistant’s.')}
-        {modelSelect('Improver model', s.improver_model, (v) => setS({ ...s, improver_model: v }), 'Writes the proposals.')}
-        <div className="flex justify-end">
-          <Btn variant="primary" onClick={() => void save()} data-testid="save-settings">Save settings</Btn>
-        </div>
       </div>
     </Card>
+  )
+}
+
+function Section({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <h4 className="text-sm font-semibold">{title}</h4>
+      {children}
+    </section>
   )
 }

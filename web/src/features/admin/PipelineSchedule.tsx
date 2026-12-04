@@ -2,6 +2,7 @@
 import { Link } from 'react-router'
 import { Switch } from '@/ui/misc'
 import { cx } from '@/lib/format'
+import { Select } from '@/ui/Select'
 import { inputCls } from './ui'
 import { relative } from './settings/Integrations'
 import { bad, VField, type FormErrors } from './settings/dialogKit'
@@ -65,23 +66,11 @@ export function HowItRuns({ value, onChange, form, saved, scriptHref, noScript }
         <div className="space-y-3 rounded-lg border border-line bg-surface p-3" data-testid="timetable">
           <div className="grid gap-3 sm:grid-cols-2">
             <VField label="Repeats" error={form.err('frequency')}>
-              <select name="frequency" value={value.frequency} onChange={(e) => onChange({ frequency: e.target.value as Frequency })} className={inputCls + bad(form.err('frequency'))}>
-                {frequencies.map(([f, l]) => (
-                  <option key={f} value={f}>
-                    {l}
-                  </option>
-                ))}
-              </select>
+              <Select aria-label="Repeats" value={value.frequency} aria-invalid={!!form.err('frequency')} onChange={(v) => onChange({ frequency: v as Frequency })} options={frequencies.map(([f, l]) => ({ value: f, label: l }))} />
             </VField>
             {value.frequency === 'weekly' && (
               <VField label="On" error={form.err('weekday')}>
-                <select name="weekday" value={value.weekday} onChange={(e) => onChange({ weekday: Number(e.target.value) })} className={inputCls + bad(form.err('weekday'))}>
-                  {weekdays.map((d, i) => (
-                    <option key={d} value={i}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
+                <Select aria-label="On" value={String(value.weekday)} aria-invalid={!!form.err('weekday')} onChange={(v) => onChange({ weekday: Number(v) })} options={weekdays.map((d, i) => ({ value: String(i), label: d }))} />
               </VField>
             )}
             {value.frequency === 'hourly' ? (
