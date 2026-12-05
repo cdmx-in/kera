@@ -1,11 +1,11 @@
 <div align="center">
 
-<img src="docs/images/banner.svg" alt="Kera: a self-hosted AI chat for teams" width="900">
+<img src="docs/images/banner.svg" alt="Kera: a self-hosted AI workspace for teams. Chat, knowledge, tools, Cowork tasks, scheduled tasks, pipelines and evals." width="900">
 
 <br>
 
-**Self-hosted AI chat for teams.**<br>
-One Go binary and Postgres. Ollama or any OpenAI-compatible model, knowledge search, MCP tools, guardrails and per-user spend. Apache-2.0.
+**Self-hosted AI workspace for teams.**<br>
+Chat is the front door. Behind it: knowledge search, tools, tasks that run on a schedule, pipelines that keep knowledge current, evals that measure your assistants, and training sets and fine-tuning for a small model of your own. One Go binary and Postgres. Ollama or any OpenAI-compatible model. Apache-2.0.
 
 [![ci](https://github.com/cdmx-in/kera/actions/workflows/ci.yml/badge.svg)](https://github.com/cdmx-in/kera/actions/workflows/ci.yml)
 [![License: Apache-2.0](docs/images/badge-license.svg)](LICENSE)
@@ -13,7 +13,7 @@ One Go binary and Postgres. Ollama or any OpenAI-compatible model, knowledge sea
 [![Postgres](docs/images/badge-postgres.svg)](https://github.com/pgvector/pgvector)
 [![Docker image](docs/images/badge-docker.svg)](https://github.com/cdmx-in/kera/pkgs/container/kera)
 
-[🚀 Quick start](#quick-start) · [💡 Why Kera](#why-kera) · [⚖️ Comparison](docs/comparison.md) · [✨ Features](#features) · [📈 Evals and Improvement](#evals-and-improvement) · [📸 Screenshots](#screenshots) · [🧩 Architecture](#architecture) · [🔎 How it answers](#how-it-answers) · [🔍 Source check](#source-check) · [📚 Docs](docs/README.md) · [💬 Discussions](https://github.com/cdmx-in/kera/discussions)
+[🚀 Quick start](#quick-start) · [🧭 More than a chat](#more-than-a-chat) · [💡 Why Kera](#why-kera) · [⚖️ Comparison](docs/comparison.md) · [✨ Features](#features) · [📈 Evals and Improvement](#evals-and-improvement) · [📸 Screenshots](#screenshots) · [🧩 Architecture](#architecture) · [🔎 How it answers](#how-it-answers) · [🔍 Source check](#source-check) · [📚 Docs](docs/README.md) · [💬 Discussions](https://github.com/cdmx-in/kera/discussions)
 
 </div>
 
@@ -21,9 +21,23 @@ One Go binary and Postgres. Ollama or any OpenAI-compatible model, knowledge sea
   <img src="docs/images/demo.gif" alt="Animated demo: an assistant searches a knowledge collection and answers with cited sources, then the Cowork task list with a finished task and its output file, the scheduled tasks with one failed run, and the admin settings tabs" width="860">
 </p>
 
-Kera is a self-hosted AI chat for a team or a company. People get one place to chat with local and hosted models, search company knowledge, run tools and scheduled tasks, and the data stays in your own Postgres. It runs CodeMax's own internal AI workspace in production every day.
+Kera is a self-hosted AI workspace for a team or a company. It starts as a chat: one place to talk to local and hosted models, with sign-in, groups and access control. Around the chat are the parts that make it useful for work: knowledge search over your own documents, tools, Cowork tasks in which the model drives a sandboxed desktop, scheduled tasks, pipelines that keep knowledge in sync, evals and an improvement loop that change an assistant by numbers, distillation that turns a strong model's answers into a training set, and fine-tuning that trains a small model on it, on a GPU you provide. The data stays in your own Postgres. It runs CodeMax's own internal AI workspace in production every day.
 
-It is for a team that wants its own AI chat on its own server, with sign-in, groups, access control, an audit trail and spend per person. It is not a desktop or mobile app, and the interface is in English only (see [Status and limits](#status-and-limits)).
+It is for a team that wants its own AI workspace on its own server, with sign-in, groups, access control, an audit trail and spend per person. It is not a desktop or mobile app, and the interface is in English only (see [Status and limits](#status-and-limits)).
+
+<a id="more-than-a-chat"></a>
+## 🧭 More than a chat
+
+Chat is where people start. This is what the rest of Kera is for. Nothing here is needed to use the chat, and each part has its own page or setting.
+
+| You want to | Kera has |
+|---|---|
+| Answer from your own documents | **Knowledge**: hybrid search with optional reranking over PDF, Office, text, HTML and spreadsheet uploads (OCR for scans), with cited sources and an optional [source check](#source-check). |
+| Let the model do a job, not just answer | **Cowork**, where the model drives a sandboxed Linux desktop while you watch; **scheduled tasks** that run as you; and OpenAPI and MCP **tools** with per-user sign-in ([docs/cowork.md](docs/cowork.md)). Tasks carry on after a restart ([durable runs](docs/durable-runs.md)). |
+| Keep knowledge current without babysitting it | **Pipelines**: a script of yours, or one Kera runs, keeps a collection equal to a folder or system elsewhere, shown step by step ([docs/pipelines.md](docs/pipelines.md)). |
+| Know whether an assistant got better | **Evals** score answers on your own questions ([docs/evals.md](docs/evals.md)); **Improvement** keeps a proposed change only if it measures better on held-out questions, after you approve it ([docs/improver.md](docs/improver.md)). |
+| Make a small model of your own | **Distillation**: a teacher answers your questions, you review the answers, and the kept ones export as a chat training set; held-out questions stay out ([docs/distillation.md](docs/distillation.md)). **Fine-tuning** then trains a small model on that set with a container you start on any GPU machine; Kera registers it hidden, tests it on held-out questions inside an assistant, and only your Deploy makes it available ([docs/finetuning.md](docs/finetuning.md)). |
+| Run it safely for a whole team | Groups and access grants, [guardrails](#guardrails) on model calls, an audit log and spend per person ([docs/audit.md](docs/audit.md)). |
 
 <a id="durable-runs"></a>
 ## ♻️ Durable runs
@@ -90,25 +104,40 @@ How it differs from Open WebUI, LibreChat, AnythingLLM and Onyx, row by row and 
 <a id="features"></a>
 ## ✨ Features
 
+**Chat and teams**
+
 - 💬 **Chat.** Streaming Markdown, maths, Mermaid diagrams, token counts, thumbs up/down, Markdown export, folders, archive, temporary chats, slash-command prompts, and dictation that runs on the device.
 - 👥 **Team management.** Email and password, Google or OIDC sign-in, groups, access grants, personal API keys, and an OpenAI-compatible API plus a subset of the Open WebUI one ([docs/compat](docs/compat/openwebui-api.md)).
 - 🤖 **Assistants.** Model presets with their own prompt, tools, knowledge and skills, managed in a workspace or as config (`kera apply -f config.yaml`).
+- 🧠 **Memory.** Automatic memory capture, which users manage in Settings.
+- 🎨 **Branding.** Your own name, logos and colours.
+
+**Knowledge and tools**
+
 - 📚 **Knowledge.** Hybrid search (vectors plus full text) with optional reranking. PDF, DOCX, PPTX, ODT, text, HTML and spreadsheet uploads, with OCR of scanned PDFs.
 - 🧰 **Tools.** OpenAPI and MCP tool servers, with per-user OAuth for services like Google Sheets, Gmail and Docs. Built-in web search (SearXNG, Brave or DuckDuckGo).
 - 🧪 **Code interpreter.** With a Jupyter server, runs Python, Node.js, TypeScript, Bash, PHP, Ruby, Go, Java and R, and returns the files and images the code creates.
+- 🔗 **Integrations.** Scheduled directory sync from Google Workspace ([docs/integrations.md](docs/integrations.md)).
+
+**Work that runs on its own**
+
 - 🖥️ **Cowork.** A task mode in which the model drives a sandboxed Linux desktop (browser and shell). You watch it live and can take over at any time.
 - ⏰ **Scheduled tasks.** A wizard saves a Cowork task with a timetable, with a read-only test run first; it runs as you, with your connected apps ([docs/cowork.md](docs/cowork.md)).
 - ♻️ **Durable runs.** Replies and tasks go on after a restart or a crash ([docs/durable-runs.md](docs/durable-runs.md)).
+- 🔄 **Pipelines.** Keep a knowledge collection in sync with a source, from your own script ([docs/pipelines.md](docs/pipelines.md)) or one that [Kera runs](docs/kera-run-pipelines.md), with each run shown step by step. Example: [your merged pull requests as a collection](examples/pipelines/git-history/README.md).
+
+**Measure and improve**
+
 - 📈 **Evals.** Score a model or assistant on your own questions and compare runs ([docs/evals.md](docs/evals.md)).
 - 🔁 **Improvement.** A proposed prompt change is kept only if it measures better on held-out questions, after you approve it ([docs/improver.md](docs/improver.md)).
-- 🧪 **Distillation.** A teacher model answers your questions, you review the answers, and the kept ones export as a chat training set; held-out eval questions are kept out and private questions go only to local models ([docs/distillation.md](docs/distillation.md)).
-- 🧠 **Memory.** Automatic memory capture, which users manage in Settings.
+- 🧪 **Distillation.** A teacher model answers your questions, you review the answers, and the kept ones export as a chat training set; held-out eval questions are kept out and a private job only uses local models as teacher and judge ([docs/distillation.md](docs/distillation.md)).
+- 🎛️ **Fine-tuning.** Train a small model on a distillation dataset with a container you start with one pasted command on any GPU machine; Kera registers it hidden in Ollama, tests it inside an assistant on held-out questions, and offers Deploy only after the verdict. New in v1.12.0: the whole path is tested with a stand-in trainer, but real training on a GPU has not been run yet ([status](docs/finetuning.md#fine-tuning)).
+
+**Safety and admin**
+
 - 🛡️ **Guardrails.** Personal-data, prompt-injection, blocklist and moderation checks on model calls; local models are exempt by default ([see below](#guardrails)).
 - 🔍 **Source check (off by default).** Notes cited numbers and codes that are not in the cited passage ([see below](#source-check)).
 - 🧾 **Audit log.** Who did what and when, with filters, CSV export and retention ([docs/audit.md](docs/audit.md)).
-- 🔗 **Integrations.** Scheduled directory sync from Google Workspace ([docs/integrations.md](docs/integrations.md)).
-- 🔄 **Pipelines.** Keep a knowledge collection in sync with a source, from your own script ([docs/pipelines.md](docs/pipelines.md)) or one that [Kera runs](docs/kera-run-pipelines.md), with each run shown step by step. Example: [your merged pull requests as a collection](examples/pipelines/git-history/README.md).
-- 🎨 **Branding.** Your own name, logos and colours.
 - 🆕 **What's new.** After an update, each person sees once what is new for them (the account menu opens it again).
 
 <a id="screenshots"></a>

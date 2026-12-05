@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="300" viewBox="0 0 1200 300" role="img" aria-labelledby="t d">
   <title id="t">Kera</title>
-  <desc id="d">Kera: a self-hosted AI chat for teams. Chat, knowledge, tools and Cowork.</desc>
+  <desc id="d">Kera: a self-hosted AI workspace for teams. Chat, knowledge, Cowork tasks, scheduled tasks, pipelines and evals.</desc>
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#091214"/>
@@ -71,9 +71,9 @@
     <g clip-path="url(#word)"><rect class="sweep" x="296" y="60" width="140" height="110" fill="url(#shine)" opacity="0.55" transform="skewX(-18)"/></g>
   </g>
   <g class="rise" style="animation-delay: 0.9s">
-    <text class="sans" x="298" y="196" font-size="30" font-weight="500" fill="#d7eef2">Self-hosted AI chat for teams</text>
+    <text class="sans" x="298" y="196" font-size="30" font-weight="500" fill="#d7eef2">Self-hosted AI workspace for teams</text>
   </g>
   <g class="rise" style="animation-delay: 1.3s">
-    <text class="sans" x="298" y="238" font-size="19" font-weight="500" fill="#8fb4bc" letter-spacing="0.6">Chat  ·  Knowledge  ·  Tools  ·  Cowork  ·  Scheduled tasks  ·  Pipelines</text>
+    <text class="sans" x="298" y="238" font-size="19" font-weight="500" fill="#8fb4bc" letter-spacing="0.6">Chat  ·  Knowledge  ·  Cowork  ·  Scheduled tasks  ·  Pipelines  ·  Evals</text>
   </g>
 </svg>
