@@ -205,8 +205,13 @@ func (s *Store) getRun(ctx context.Context, id string) (RunRow, error) {
 	return r, err
 }
 
-func (s *Store) listRuns(ctx context.Context, limit int) ([]RunRow, error) {
-	rows, err := s.db.Query(ctx, `SELECT `+runCols+` FROM eval_run r JOIN eval_set s ON s.id = r.set_id ORDER BY r.created_at DESC LIMIT $1`, limit)
+// runFilter narrows the list of runs; an empty field does not filter.
+type runFilter struct{ SetID, ModelID, Status, Source string }
+
+func (s *Store) listRuns(ctx context.Context, limit int, f runFilter) ([]RunRow, error) {
+	rows, err := s.db.Query(ctx, `SELECT `+runCols+` FROM eval_run r JOIN eval_set s ON s.id = r.set_id
+		WHERE ($2 = '' OR r.set_id = $2) AND ($3 = '' OR r.model_id = $3) AND ($4 = '' OR r.status = $4) AND ($5 = '' OR r.source = $5)
+		ORDER BY r.created_at DESC LIMIT $1`, limit, f.SetID, f.ModelID, f.Status, f.Source)
 	if err != nil {
 		return nil, err
 	}

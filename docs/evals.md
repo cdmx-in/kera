@@ -128,12 +128,13 @@ fact patterns: it can be viewed and compared but not run. Import the question fi
 
 ## API
 
-All routes are under `/api/v1/evals` and need an admin session or key.
+All routes are under `/api/v1/evals` and need an admin session or key. [api-evals.md](api-evals.md) lists which route serves each admin task, for scripts and the `kera-evals` skill.
 
 | Route | |
 |---|---|
-| `GET/POST /sets`, `GET/PUT/DELETE /sets/{id}` | question sets (`?name=` overrides the file's title) |
-| `GET/POST /runs`, `GET/DELETE /runs/{id}` | runs; `POST` takes `{set_id, model_id, repeats, judge, judge_model}` |
+| `GET/POST /sets`, `GET/PUT/DELETE /sets/{id}` | question sets (`?name=` overrides the file's title). `GET /sets/{id}` is a question file: it goes back to `PUT` or `POST` as it is |
+| `POST /sets/validate` | a dry run of `POST /sets`: the same checks, nothing stored. Takes a question file, plus optional `"probes"`: texts scored against every question's facts. Answers `{ok, name, questions, dev, test, unsplit, with_facts, unanswerable, warnings: [{id?, msg}], probe_hits: [{id, probe, found, total}]}`, or the 400 `bad_set` that creating would give |
+| `GET/POST /runs`, `GET/DELETE /runs/{id}` | runs; `POST` takes `{set_id, model_id, repeats, judge, judge_model}`; `GET /runs` takes `limit` (at most 500) and the filters `set_id`, `model_id`, `status`, `source` (`live` or `import`) |
 | `POST /runs/{id}/cancel` | stop a queued or running run |
 | `GET /runs/{id}/results` | the answers, as `{kb, bare}` rows |
 | `GET /runs/{id}/export` | `{meta, kb, bare}` as a download |

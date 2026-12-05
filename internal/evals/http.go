@@ -149,6 +149,7 @@ func (s *Service) routes(h interface {
 }, admin func(http.HandlerFunc) http.Handler) {
 	h.Handle("GET /api/v1/evals/sets", admin(s.listSets))
 	h.Handle("POST /api/v1/evals/sets", admin(s.createSet))
+	h.Handle("POST /api/v1/evals/sets/validate", admin(s.validateSet))
 	h.Handle("GET /api/v1/evals/sets/{id}", admin(s.getSet))
 	h.Handle("PUT /api/v1/evals/sets/{id}", admin(s.updateSet))
 	h.Handle("DELETE /api/v1/evals/sets/{id}", admin(s.deleteSet))
@@ -250,7 +251,8 @@ func (s *Service) listRuns(w http.ResponseWriter, r *http.Request) {
 	if limit < 1 || limit > 500 {
 		limit = 200
 	}
-	out, err := s.st.listRuns(r.Context(), limit)
+	q := r.URL.Query()
+	out, err := s.st.listRuns(r.Context(), limit, runFilter{SetID: q.Get("set_id"), ModelID: q.Get("model_id"), Status: q.Get("status"), Source: q.Get("source")})
 	if err != nil {
 		api.Fail(w, r, err)
 		return

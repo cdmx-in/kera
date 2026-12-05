@@ -174,3 +174,5 @@ All routes are under `/api/v1/improver` and need an admin session or key.
 | `POST /versions/{id}/approve`, `.../reject` | decide on a proposal; reject takes `{reason}` (422 `quotes_held_out`) |
 | `POST /versions/{id}/keep` | keep a rolled-back proposal against the rule (409 `not_keepable`, `round_open`, `target_changed`, `superseded`) |
 | `POST /rounds/{id}/recipe/approve`, `.../reject` | decide on a proposed recipe; reject takes `{reason}` |
+
+Which route serves each admin task, and a Claude Code skill that wraps them: [api-evals.md](api-evals.md).
