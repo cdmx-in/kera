@@ -39,6 +39,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.12.1',
+    date: '2026-12-05',
+    items: [
+      {
+        icon: Cpu,
+        title: 'Fine-tuning: a refused upload now says why',
+        text: 'When the result a trainer uploads is refused (not a model file, an archive that cannot be read or tries to leave its folder, or files that are missing), the trainer and the job page now say what was wrong, every time they ask, instead of "not needed any more".',
+        for: 'admin',
+        limits: ['Adds a small database migration (one column) that Kera applies when it starts.'],
+      },
+    ],
+  },
+  {
     version: '1.12.0',
     date: '2026-12-05',
     items: [
