@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
+import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -38,6 +38,41 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '1.12.0',
+    date: '2026-12-05',
+    items: [
+      {
+        icon: Cpu,
+        title: 'Train a small model on the answers you kept',
+        text: 'Fine-tuning takes a finished distillation job and teaches a small model to answer in the same style. You pick the examples, the model and an assistant to test it in, then paste one command on a GPU machine you rent or own. The page shows the training live, Kera tests the new model on held-out questions next to the assistant as it is, and nothing goes live until you press Deploy.',
+        for: 'admin',
+        // ponytail: no link yet: lib.test.ts finds admin sections with a label regex that has no hyphen, so 'Fine-tuning' is not seen; add `link: { to: '/admin/finetune', label: 'Open Fine-tuning' }` once that regex allows a hyphen
+        limits: ['New in this release: the whole path is tested with a stand-in trainer, but real training on a GPU has not been run yet. Start with a small job and tell us what breaks.', 'Training runs on a machine you provide: the examples are sent to it, and private data needs a typed confirmation.', 'Only one fine-tune can be open at a time.', 'A small test often cannot tell better from worse, and Kera says so instead of guessing.'],
+      },
+      {
+        icon: ListChecks,
+        title: 'A page for a question set and a page for a new run',
+        text: 'A question set now has its own page that shows what it holds, with search and filters (dev, held-out, kind, not in the knowledge base) and each question\'s reference answer and required facts. Starting a run is a page too: pick a set, one or several assistants or models (one run each), the passes and the judge, and see the cost first.',
+        for: 'admin',
+        link: { to: '/admin/evals', label: 'Open Evals' },
+      },
+      {
+        icon: SearchCheck,
+        title: 'Check a question file before you store it',
+        text: 'Over the API, a dry run now checks a question set the way creating it would, without storing it, and warns about facts that always match, a thin held-out split, duplicate questions and a name that is taken. It can also score sample answers against the facts. The runs list can be filtered by set, model, status and source.',
+        for: 'admin',
+        limits: ['It is an API route, not a page: see docs/api-evals.md.'],
+      },
+      {
+        icon: Braces,
+        title: 'Run Evals, Improvement and Distillation from Claude Code',
+        text: 'A Claude Code skill in the repository (skills/kera-evals) wraps the admin API: write and check question sets, start runs and rounds, check the judge and run Distillation without the admin pages. It sends your admin key only to your own Kera address and asks you before anything that spends tokens or changes state.',
+        for: 'admin',
+        limits: ['It needs an admin API key and Claude Code, and it comes from the repository: Kera does not install it.', 'It does not manage Fine-tuning yet.'],
+      },
+    ],
+  },
   {
     version: '1.11.1',
     date: '2026-12-05',
