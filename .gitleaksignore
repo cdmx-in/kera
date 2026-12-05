@@ -12,3 +12,6 @@ b09e6d64421b1b0114852a494073c662be0becd0:internal/desktop/desktop_test.go:generi
 a2e4d56fc9646aa16fb470cad658226ac2b7a216:internal/engine/context_test.go:generic-api-key:836
 # False positive: the name of a retrieval setting (rag.hybrid.bm25_weight) in a field called "key" in the help page data.
 33488545946e90bcfd71689f1c0724776c1a077d:web/src/features/admin/help/data.ts:generic-api-key:39
+# False positive: a made-up job token constant in the trainer's tests (TOKEN), used only against a fake Kera server in the
+# same file to check the protocol and that the token never reaches the logs. Not a credential.
+5f706e9653be0c47101c230680c380f03b159b43:sidecars/trainer/test_trainer.py:generic-api-key:17
