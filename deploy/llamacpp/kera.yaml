@@ -1,0 +1,12 @@
+# Wires Kera to the llama-server of the "llamacpp" profile. Applied by the llamacpp-setup service on every
+# `docker compose --profile llamacpp up -d`; safe to repeat. See docs/vllm-llamacpp.md.
+connections:
+  - id: llamacpp
+    kind: openai
+    url: http://llamacpp:8080/v1
+    backend: llamacpp  # sends top_k, min_p and "thinking off", and reads the context window from /props
+    local: true        # the server is yours: chats follow the same privacy rules as Ollama
+
+# Everyone who signs in can use the model (otherwise an admin shares it with each user or group).
+site:
+  base_models_public: true

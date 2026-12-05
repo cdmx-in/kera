@@ -1,10 +1,12 @@
 #!/bin/sh
-# Writes deploy/.env with random secrets, once. Usage: ./init.sh [ollama] [litellm] [searxng]
+# Writes deploy/.env with random secrets, once. Usage: ./init.sh [ollama] [litellm] [searxng] [llamacpp] [vllm]
 # KERA_SECRET_KEY in it encrypts every stored credential: keep it apart from backups of the data. To keep it out of
 # the container's environment, Kera also reads KERA_SECRET_KEY_FILE (see docs/deploy.md, The secret key).
 #   ollama   also run a model server in the stack (small chat + embedding model, CPU)
 #   litellm  also run the LiteLLM gateway, wired to Kera with spend tracking
 #   searxng  also run SearXNG for private web search, wired to Kera (no account or API key)
+#   llamacpp also run llama-server with a small model on CPU, wired to Kera (docs/vllm-llamacpp.md)
+#   vllm     also run vLLM, wired to Kera; needs an NVIDIA GPU and the NVIDIA container toolkit (docs/vllm-llamacpp.md)
 # Name the first admin to get a password for them, printed once at the end:
 #   KERA_ADMIN_EMAIL=you@example.com ./init.sh
 # Set KERA_URL first when Kera will not be opened at http://localhost:8080:
@@ -23,8 +25,8 @@ password() {
 profiles=""
 for p in "$@"; do
   case "$p" in
-    ollama | litellm | searxng) profiles="${profiles:+$profiles,}$p" ;;
-    *) echo "unknown option '$p' (use: ollama, litellm, searxng)" >&2; exit 1 ;;
+    ollama | litellm | searxng | llamacpp | vllm) profiles="${profiles:+$profiles,}$p" ;;
+    *) echo "unknown option '$p' (use: ollama, litellm, searxng, llamacpp, vllm)" >&2; exit 1 ;;
   esac
 done
 admin="${KERA_ADMIN_EMAIL:-}"

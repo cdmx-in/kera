@@ -172,6 +172,12 @@ type Connection struct {
 	WebSearch          *WebSearchOpts    `yaml:"web_search,omitempty"`
 	ForwardUserHeaders *ForwardHeaders   `yaml:"forward_user_headers,omitempty"`
 	Enabled            *bool             `yaml:"enabled,omitempty"`
+	// Backend names the server behind an openai connection: vllm or llamacpp (docs/vllm-llamacpp.md).
+	Backend string `yaml:"backend,omitempty"`
+	// Local marks the models as local (your own hardware), as Ollama's are. Embedding marks a connection that serves
+	// only an embedding model.
+	Local     bool `yaml:"local,omitempty"`
+	Embedding bool `yaml:"embedding,omitempty"`
 }
 
 // WebSearchOpts tunes a Responses connection's native web_search tool.

@@ -452,6 +452,9 @@ func (f *connForm) validate() error {
 	if err := json.Unmarshal(f.Options, &o); err != nil {
 		return api.FieldErr("options", "bad_options", "options: "+err.Error())
 	}
+	if err := checkBackend(f.Kind, o.Backend); err != nil {
+		return err
+	}
 	if f.ModelIDs == nil {
 		f.ModelIDs = []string{}
 	}
@@ -598,4 +601,16 @@ func (h *handlers) testConnection(w http.ResponseWriter, r *http.Request) {
 		res.Fail(err, key)
 	}
 	api.JSON(w, http.StatusOK, res.Since(start))
+}
+
+// checkBackend accepts no backend, or vllm or llamacpp on an openai connection (the other kinds have no use for it).
+func checkBackend(kind, backend string) error {
+	switch {
+	case backend == "":
+	case backend != provider.BackendVLLM && backend != provider.BackendLlamaCpp:
+		return api.FieldErr("options", "bad_options", `options.backend must be "vllm" or "llamacpp"`)
+	case kind != provider.KindOpenAI:
+		return api.FieldErr("options", "bad_options", "options.backend goes with the OpenAI-compatible kind")
+	}
+	return nil
 }

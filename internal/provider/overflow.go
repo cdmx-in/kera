@@ -9,10 +9,13 @@ import (
 // overflowMarkers are what model servers say, in lower case, when the prompt does not fit the context window: OpenAI
 // and vLLM ("maximum context length"), Ollama ("prompt too long; exceeded max context length", or the chat template's
 // "no user query found in messages" once the server cut every user message out of a prompt that was too long), LiteLLM
-// ("ContextWindowExceededError") and Anthropic ("prompt is too long").
+// ("ContextWindowExceededError"), Anthropic ("prompt is too long") and llama-server ("request (N tokens) exceeds the
+// available context size (M tokens), try increasing it", type exceed_context_size_error; tools/server/server-context.cpp).
 var overflowMarkers = []string{
 	"no user query found",
 	"context length",
+	"context size",
+	"exceed_context_size_error",
 	"context_length_exceeded",
 	"context window",
 	"contextwindowexceeded",

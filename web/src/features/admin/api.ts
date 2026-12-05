@@ -54,7 +54,7 @@ export interface Connection {
   model_ids: string[]
   enabled: boolean
   headers: Record<string, string>
-  options: { forward_user_headers?: Record<string, string>; web_search?: Record<string, string>; [k: string]: unknown }
+  options: { forward_user_headers?: Record<string, string>; web_search?: Record<string, string>; backend?: 'vllm' | 'llamacpp' | ''; local?: boolean; embedding?: boolean; [k: string]: unknown }
   sort: number
   managed: boolean
   has_key: boolean

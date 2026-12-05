@@ -104,7 +104,7 @@ func TestApplyFullAndIdempotent(t *testing.T) {
 	if res.Count(Update)+res.Count(Delete)+res.Count(Unchanged) != 0 || res.Count(Create) == 0 {
 		t.Fatalf("fresh apply should only create: %+v", res.Changes)
 	}
-	for kind, want := range map[string]int{"group": 2, "connection": 3, "oauth_provider": 2, "tool_server": 3,
+	for kind, want := range map[string]int{"group": 2, "connection": 4, "oauth_provider": 2, "tool_server": 3,
 		"hook_server": 1, "model": 3, "knowledge": 1, "skill": 1} {
 		got := 0
 		for _, c := range res.Changes {
@@ -382,6 +382,25 @@ func TestExportRoundTrip(t *testing.T) {
 	assertNoChanges(t, mustApply(t, fx, f, Options{Prune: true}))
 	if !strings.Contains(string(out), "Prices are in $$ (USD)") {
 		t.Error("a literal $ in a prompt is not escaped in the export")
+	}
+}
+
+// A vLLM or llama.cpp connection keeps its backend, local and embedding flags in the options column; a backend on
+// another kind or an unknown one is refused.
+func TestConnectionBackend(t *testing.T) {
+	fx := setup(t)
+	mustApply(t, fx, loadFixture(t, testEnv), Options{})
+	if n := count(t, fx.db, `SELECT count(*) FROM connection WHERE id = 'vllm' AND options->>'backend' = 'vllm' AND options->>'local' = 'true'`); n != 1 {
+		t.Errorf("vllm connection options not stored: %d", n)
+	}
+	for src, want := range map[string]string{
+		"connections:\n  - id: a\n    kind: ollama\n    url: http://a\n    backend: vllm\n": "backend goes with kind openai",
+		"connections:\n  - id: a\n    kind: openai\n    url: http://a\n    backend: tgi\n":  "backend",
+	} {
+		_, err := Parse([]byte(src), ".", lookup(nil))
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", src, err, want)
+		}
 	}
 }
 
@@ -670,6 +689,23 @@ func TestEditorFeaturesDoNotBreakApply(t *testing.T) {
 		}
 		if got.WebSearch != c.web || source != c.source {
 			t.Errorf("%s: web %q source %q, want %q %q", c.in, got.WebSearch, source, c.web, c.source)
+		}
+	}
+}
+
+// The files the vllm and llamacpp Compose profiles apply must stay valid.
+func TestDeployBackendFiles(t *testing.T) {
+	for name, backend := range map[string]string{"vllm": "vllm", "llamacpp": "llamacpp"} {
+		data, err := os.ReadFile("../../deploy/" + name + "/kera.yaml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		f, err := Parse(data, ".", lookup(nil))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(f.Connections) != 1 || f.Connections[0].Backend != backend || !f.Connections[0].Local || f.Connections[0].Kind != "openai" {
+			t.Errorf("%s: connections %+v", name, f.Connections)
 		}
 	}
 }

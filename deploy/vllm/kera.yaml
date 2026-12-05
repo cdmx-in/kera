@@ -1,0 +1,12 @@
+# Wires Kera to the vLLM server of the "vllm" profile. Applied by the vllm-setup service on every
+# `docker compose --profile vllm up -d`; safe to repeat. See docs/vllm-llamacpp.md.
+connections:
+  - id: vllm
+    kind: openai
+    url: http://vllm:8000/v1
+    backend: vllm      # sends top_k, min_p and "thinking off", and reads the context window from /v1/models
+    local: true        # the server is yours: chats follow the same privacy rules as Ollama
+
+# Everyone who signs in can use the model (otherwise an admin shares it with each user or group).
+site:
+  base_models_public: true

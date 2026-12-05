@@ -55,7 +55,7 @@ const (
 type runBudget struct {
 	manage     bool    // size tracking, clearing and mid-run compaction are on
 	window     int     // tokens
-	source     string  // where the window came from: context_window, num_ctx, setting, or server (taken from a refusal)
+	source     string  // where the window came from: context_window, num_ctx, server_info (reported by vLLM or llama-server), setting, or server (taken from a refusal)
 	clearAt    float64 // share of the window above which old tool results are cleared
 	clearTo    float64 // share the clearing stops at
 	keepRounds int     // newest rounds whose results the clear_at rule leaves alone (the pre-call guard may still clear them)
@@ -97,13 +97,17 @@ func (e *Engine) newBudget(ctx context.Context, x *exec, toolChars, base int, ha
 }
 
 // contextWindow is the model's window in tokens: params.context_window, else params.num_ctx
-// (the request's parameters win over the preset's), else a setting: chat.context.window_local
+// (the request's parameters win over the preset's), else what the server reported (vLLM, llama-server: Resolved.Window),
+// else a setting: chat.context.window_local
 // for a local model, chat.compaction.threshold for a hosted one.
 func (e *Engine) contextWindow(ctx context.Context, x *exec) (int, string) {
 	for _, k := range []string{"context_window", "num_ctx"} {
 		if n := intParam(x.params[k]); n > 0 {
 			return n, k
 		}
+	}
+	if x.m.Window > 0 {
+		return x.m.Window, "server_info"
 	}
 	if x.m.Local {
 		n := 16000

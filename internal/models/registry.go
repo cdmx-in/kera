@@ -60,7 +60,17 @@ type Connection struct {
 type connOptions struct {
 	ForwardUserHeaders map[string]string `json:"forward_user_headers"`
 	WebSearch          json.RawMessage   `json:"web_search"`
+	// Backend names the server behind an openai connection: "vllm" or "llamacpp" (provider.Backend*). It turns on the
+	// extra request fields those servers read and the context window lookup.
+	Backend string `json:"backend"`
+	// Local marks the connection's models as local (data stays on your own hardware), as Ollama's always are.
+	Local bool `json:"local"`
+	// Embedding says every model on the connection is an embedding model (a vLLM or llama-server that serves one).
+	Embedding bool `json:"embedding"`
 }
+
+// isLocal is true for Ollama and for a connection marked options.local.
+func (c Connection) isLocal() bool { return c.Kind == provider.KindOllama || c.options().Local }
 
 func (c Connection) options() connOptions {
 	var o connOptions
@@ -148,6 +158,7 @@ type Resolved struct {
 	Suggestions     json.RawMessage
 	ImageURL        string
 	Kind            string // "" for chat models, provider.ModelEmbedding or provider.ModelRerank
+	Window          int    // context window in tokens the server reported (vLLM, llama-server), 0 = unknown
 	Local           bool
 	Hidden          bool
 	Created         time.Time
@@ -173,6 +184,7 @@ type discovery struct {
 	key   string // kind|base_url, so an edited connection is refetched
 	ids   []string
 	kinds map[string]string // provider id -> embedding | rerank (KindLister)
+	wins  map[string]int    // provider id -> context window (WindowLister)
 	err   error
 	at    time.Time
 }
@@ -252,7 +264,7 @@ func (r *Registry) ConnectionClient(ctx context.Context, id string) (provider.Cl
 	if err != nil {
 		return nil, err
 	}
-	return r.guarded(cl, c, c.Kind == provider.KindOllama, nil, c.ID), nil
+	return r.guarded(cl, c, c.isLocal(), nil, c.ID), nil
 }
 
 // Client returns a client for m; connection headers and the user headers
@@ -357,20 +369,21 @@ func (r *Registry) client(c Connection, extra http.Header) (provider.Client, err
 	for k, vs := range extra {
 		h[k] = vs
 	}
-	return provider.New(provider.Config{Kind: c.Kind, BaseURL: c.BaseURL, APIKey: c.APIKey, Headers: h, HTTP: r.HTTP})
+	return provider.New(provider.Config{Kind: c.Kind, Backend: c.options().Backend, BaseURL: c.BaseURL, APIKey: c.APIKey, Headers: h, HTTP: r.HTTP})
 }
 
 // discover lists a connection's models and their kinds, cached for
 // discoveryTTL (failures too, so a dead server does not stall every model list).
-func (r *Registry) discover(ctx context.Context, c Connection) ([]string, map[string]string, time.Time, error) {
+func (r *Registry) discover(ctx context.Context, c Connection) (discovery, error) {
 	key := c.Kind + "|" + c.BaseURL
 	r.mu.Lock()
 	d, ok := r.cache[c.ID]
 	r.mu.Unlock()
 	if ok && d.key == key && time.Since(d.at) < discoveryTTL {
-		return d.ids, d.kinds, d.at, d.err
+		return d, d.err
 	}
 	var kinds map[string]string
+	var wins map[string]int
 	cl, err := r.client(c, nil)
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), discoveryTimeout)
@@ -380,9 +393,12 @@ func (r *Registry) discover(ctx context.Context, c Connection) ([]string, map[st
 			// cache per model id if a server has hundreds of models.
 			kinds, _ = kl.ModelKinds(ctx, d.ids)
 		}
+		if wl, ok := cl.(provider.WindowLister); ok && err == nil {
+			wins, _ = wl.ModelWindows(ctx, d.ids)
+		}
 		cancel()
 	}
-	d = discovery{key: key, ids: d.ids, kinds: kinds, err: err, at: time.Now()}
+	d = discovery{key: key, ids: d.ids, kinds: kinds, wins: wins, err: err, at: time.Now()}
 	if err != nil {
 		d.ids = nil
 		slog.Warn("model discovery failed", "connection", c.ID, "err", err)
@@ -390,7 +406,7 @@ func (r *Registry) discover(ctx context.Context, c Connection) ([]string, map[st
 	r.mu.Lock()
 	r.cache[c.ID] = d
 	r.mu.Unlock()
-	return d.ids, d.kinds, d.at, d.err
+	return d, d.err
 }
 
 // modelKind is what the server reported, else a guess from the name: chat
@@ -414,6 +430,7 @@ type baseModel struct {
 	conn       Connection
 	providerID string
 	kind       string
+	window     int
 	at         time.Time
 }
 
@@ -431,13 +448,17 @@ func (r *Registry) bases(ctx context.Context) ([]baseModel, error) {
 			continue
 		}
 		wg.Go(func() {
-			ids, kinds, at, err := r.discover(ctx, c)
+			d, err := r.discover(ctx, c)
 			if err != nil {
 				return
 			}
-			for _, id := range ids {
+			for _, id := range d.ids {
 				if len(c.ModelIDs) == 0 || slices.Contains(c.ModelIDs, id) || slices.Contains(c.ModelIDs, c.modelID(id)) {
-					found[i] = append(found[i], baseModel{conn: c, providerID: id, kind: modelKind(id, kinds), at: at})
+					kind := modelKind(id, d.kinds)
+					if c.options().Embedding {
+						kind = provider.ModelEmbedding
+					}
+					found[i] = append(found[i], baseModel{conn: c, providerID: id, kind: kind, window: d.wins[id], at: d.at})
 				}
 			}
 		})
@@ -469,8 +490,8 @@ func merge(bs []baseModel, rows []row) map[string]*Resolved {
 		if _, dup := out[id]; dup {
 			continue // first connection wins
 		}
-		out[id] = &Resolved{ID: id, Name: id, Connection: b.conn, ProviderModel: b.providerID, Kind: b.kind,
-			Local: b.conn.Kind == provider.KindOllama, Created: b.at, FileContext: "tools", active: true,
+		out[id] = &Resolved{ID: id, Name: id, Connection: b.conn, ProviderModel: b.providerID, Kind: b.kind, Window: b.window,
+			Local: b.conn.isLocal(), Created: b.at, FileContext: "tools", active: true,
 			Params: map[string]any{}, Capabilities: map[string]any{}, Features: map[string]any{}}
 	}
 	presets := map[string]*row{}

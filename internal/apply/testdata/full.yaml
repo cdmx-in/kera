@@ -53,6 +53,11 @@ connections:
     url: http://gateway:4000
     api_key: ${GATEWAY_KEY}
     forward_user_headers: {email: X-User-Email}
+  - id: vllm
+    kind: openai
+    url: http://vllm:8000/v1
+    backend: vllm
+    local: true
   - id: gateway-web
     kind: responses
     url: http://gateway:4000

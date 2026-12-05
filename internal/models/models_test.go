@@ -667,3 +667,62 @@ func TestGuardrailsAudit(t *testing.T) {
 		t.Fatalf("audit row: %q %q %q", rule, action, uid)
 	}
 }
+
+// A vLLM connection: local by option, its window comes from /v1/models, presets inherit it; a connection marked
+// embedding lists only embedding models; a llama-server connection asks /props.
+func TestBackendConnections(t *testing.T) {
+	db := testdb.New(t)
+	ctx := context.Background()
+	keys, _ := secret.Derive(strings.Repeat("s", 32))
+	vllm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/models" {
+			io.WriteString(w, `{"object":"list","data":[{"id":"Qwen/Qwen3-8B","object":"model","max_model_len":32768}]}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer vllm.Close()
+	llama := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			io.WriteString(w, `{"object":"list","data":[{"id":"gemma","object":"model","owned_by":"llamacpp","meta":{"n_ctx_train":131072}}]}`)
+		case "/props":
+			io.WriteString(w, `{"default_generation_settings":{"n_ctx":8192},"total_slots":1}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer llama.Close()
+	mustExec(t, db, `INSERT INTO connection (id, kind, base_url, sort, options) VALUES ('vllm', 'openai', $1, 0, '{"backend":"vllm","local":true}')`, vllm.URL+"/v1")
+	mustExec(t, db, `INSERT INTO connection (id, kind, base_url, prefix, sort, options) VALUES ('emb', 'openai', $1, 'e', 1, '{"backend":"vllm","embedding":true}')`, vllm.URL+"/v1")
+	mustExec(t, db, `INSERT INTO connection (id, kind, base_url, prefix, sort, options) VALUES ('llama', 'openai', $1, 'l', 2, '{"backend":"llamacpp"}')`, llama.URL+"/v1")
+	mustExec(t, db, `INSERT INTO model (id, base_model_id, name) VALUES ('desk', 'Qwen/Qwen3-8B', 'Desk')`)
+	r := New(db, keys, settings.New(db), "")
+	admin := &auth.User{ID: "root", Role: "admin"}
+	m, err := r.Resolve(ctx, admin, "Qwen/Qwen3-8B")
+	must(t, err)
+	if !m.Local || m.Window != 32768 || m.Kind != "" {
+		t.Fatalf("vllm model: local=%v window=%d kind=%q", m.Local, m.Window, m.Kind)
+	}
+	if p, err := r.Resolve(ctx, admin, "desk"); err != nil || !p.Local || p.Window != 32768 {
+		t.Fatalf("preset %+v %v", p, err)
+	}
+	if e, err := r.Resolve(ctx, admin, "e.Qwen/Qwen3-8B"); err != nil || e.Kind != provider.ModelEmbedding || e.Local {
+		t.Fatalf("embedding model %+v %v", e, err)
+	}
+	// n_ctx_train (131072) is what the model was trained for, not what the server runs with
+	if l, err := r.Resolve(ctx, admin, "l.gemma"); err != nil || l.Window != 8192 || l.Local {
+		t.Fatalf("llama model %+v %v", l, err)
+	}
+	for _, c := range []struct {
+		kind, backend string
+		ok            bool
+	}{
+		{"openai", "", true}, {"openai", "vllm", true}, {"openai", "llamacpp", true},
+		{"openai", "tgi", false}, {"ollama", "vllm", false}, {"responses", "llamacpp", false},
+	} {
+		if err := checkBackend(c.kind, c.backend); (err == nil) != c.ok {
+			t.Errorf("checkBackend(%s, %s) = %v", c.kind, c.backend, err)
+		}
+	}
+}

@@ -5,6 +5,8 @@
 #   docker compose up -d
 # Optional profiles, ./init.sh ollama litellm searxng turns them on in .env (docs/deploy.md, docs/litellm.md):
 #   ollama   a model server with a small chat and embedding model, for hosts without Ollama
+#   llamacpp llama-server (llama.cpp) with a small model on CPU, wired to Kera (docs/vllm-llamacpp.md)
+#   vllm     vLLM with one model, wired to Kera; needs an NVIDIA GPU and the NVIDIA container toolkit (docs/vllm-llamacpp.md)
 #   litellm  LiteLLM gateway with spend tracking, wired to Kera
 #   searxng  private web search (SearXNG), wired to Kera, no account or API key
 services:
@@ -127,6 +129,69 @@ services:
     entrypoint: ["/bin/sh", "-c", "ollama pull llama3.2:3b && ollama pull nomic-embed-text"]
     restart: "no"
 
+  # ---- profile "llamacpp": llama-server on CPU, wired to Kera (docs/vllm-llamacpp.md) ----
+
+  # Downloads the model once into the llamacpp_models volume. Change LLAMACPP_MODEL in .env (a Hugging Face GGUF repo,
+  # optionally with :quant). The alias is the model name Kera shows. --jinja is what makes tool calls work. Only Kera
+  # reaches it (no published port). GPU: use the :server-cuda image, add --n-gpu-layers 99 and a device reservation
+  # like the one in the vllm service below.
+  llamacpp:
+    profiles: [llamacpp]
+    image: ghcr.io/ggml-org/llama.cpp:server
+    command: ["-hf", "${LLAMACPP_MODEL:-ggml-org/gemma-3-1b-it-GGUF}", "--alias", "local-model", "-c", "${LLAMACPP_CTX:-8192}",
+              "--jinja", "--host", "0.0.0.0", "--port", "8080"]
+    environment:
+      LLAMA_CACHE: /models
+    volumes: [llamacpp_models:/models]
+    restart: unless-stopped
+
+  # Runs `kera apply` once (and again on every `up`): adds the llamacpp connection. Safe to repeat; exits when done.
+  llamacpp-setup:
+    profiles: [llamacpp]
+    image: ${KERA_IMAGE:-ghcr.io/cdmx-in/kera:latest}
+    command: ["apply", "-f", "/etc/kera/llamacpp.yaml"]
+    depends_on:
+      kera: {condition: service_healthy}
+    environment:
+      KERA_DATABASE_URL: postgres://kera:${KERA_DB_PASSWORD}@kera-db:5432/kera?sslmode=disable
+      KERA_SECRET_KEY: ${KERA_SECRET_KEY:?KERA_SECRET_KEY is empty, run ./init.sh in deploy/ to create .env with random secrets}
+    volumes: [./llamacpp/kera.yaml:/etc/kera/llamacpp.yaml:ro]
+    restart: "no"
+
+  # ---- profile "vllm": vLLM with one model, wired to Kera (docs/vllm-llamacpp.md) ----
+
+  # Needs an NVIDIA GPU and the NVIDIA container toolkit: the device reservation below is why it is a profile and not
+  # started by default. VLLM_MODEL is a Hugging Face model id; the tool and reasoning parsers below fit Qwen3, change
+  # them with the model (docs/vllm-llamacpp.md). The model is downloaded once into the vllm_hf volume; gated models need
+  # HF_TOKEN in .env. Only Kera reaches it (no published port).
+  vllm:
+    profiles: [vllm]
+    image: vllm/vllm-openai:latest
+    command: ["${VLLM_MODEL:-Qwen/Qwen3-8B}", "--served-model-name", "local-model", "--max-model-len", "${VLLM_MAX_LEN:-16384}",
+              "--enable-auto-tool-choice", "--tool-call-parser", "hermes", "--reasoning-parser", "qwen3"]
+    environment:
+      HF_TOKEN: ${HF_TOKEN:-}
+    ipc: host
+    volumes: [vllm_hf:/root/.cache/huggingface]
+    deploy:
+      resources:
+        reservations:
+          devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+    restart: unless-stopped
+
+  # Runs `kera apply` once (and again on every `up`): adds the vllm connection. Safe to repeat; exits when done.
+  vllm-setup:
+    profiles: [vllm]
+    image: ${KERA_IMAGE:-ghcr.io/cdmx-in/kera:latest}
+    command: ["apply", "-f", "/etc/kera/vllm.yaml"]
+    depends_on:
+      kera: {condition: service_healthy}
+    environment:
+      KERA_DATABASE_URL: postgres://kera:${KERA_DB_PASSWORD}@kera-db:5432/kera?sslmode=disable
+      KERA_SECRET_KEY: ${KERA_SECRET_KEY:?KERA_SECRET_KEY is empty, run ./init.sh in deploy/ to create .env with random secrets}
+    volumes: [./vllm/kera.yaml:/etc/kera/vllm.yaml:ro]
+    restart: "no"
+
   # ---- profile "litellm": gateway, its database and a one-shot wiring step ----
 
   litellm-db:
@@ -244,3 +309,5 @@ volumes:
   kera_runner_work:
   litellm_pgdata:
   ollama_models:
+  llamacpp_models:
+  vllm_hf:

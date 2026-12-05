@@ -5,6 +5,7 @@
 | [deploy.md](deploy.md) | Run Kera with Docker Compose: first start, signing in, models, config as code, HTTPS, backups, troubleshooting |
 | [screenshots.md](screenshots.md) | See more screens: knowledge, assistants, Cowork tasks, scheduled tasks, pipelines |
 | [litellm.md](litellm.md) | Put LiteLLM in front of your models and get per-user spend in Admin > Spend |
+| [vllm-llamacpp.md](vllm-llamacpp.md) | Connect a vLLM server or a llama.cpp `llama-server` (start commands, connection presets, Compose profiles) and see what works there and what is Ollama only |
 | [cowork.md](cowork.md) | Start a Cowork task with the New task wizard, schedule it, and try it first with a read-only test run |
 | [evals.md](evals.md) | Score a model or assistant on your own questions (Admin > Evals), and compare two runs |
 | [improver.md](improver.md) | Measure an assistant or the Cowork prompt and keep a proposed change only by a fixed rule on held-out questions (Admin > Improvement) |

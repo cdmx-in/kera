@@ -329,6 +329,9 @@ func (r *run) writeProvider(p OAuthProvider) error {
 type connOptions struct {
 	WebSearch          *WebSearchOpts  `json:"web_search,omitempty"`
 	ForwardUserHeaders *ForwardHeaders `json:"forward_user_headers,omitempty"`
+	Backend            string          `json:"backend,omitempty"`
+	Local              bool            `json:"local,omitempty"`
+	Embedding          bool            `json:"embedding,omitempty"`
 }
 
 func normConnection(c Connection) Connection {
@@ -362,6 +365,7 @@ func (r *run) readConnections() ([]row, error) {
 		var o connOptions
 		_ = json.Unmarshal(opts, &o)
 		c.WebSearch, c.ForwardUserHeaders, c.Enabled = o.WebSearch, o.ForwardUserHeaders, &enabled
+		c.Backend, c.Local, c.Embedding = o.Backend, o.Local, o.Embedding
 		out = append(out, row{id: c.ID, v: normConnection(c), managed: managed})
 	}
 	return out, rows.Err()
@@ -378,7 +382,7 @@ func (r *run) writeConnection(c Connection) error {
 		prefix = EXCLUDED.prefix, model_ids = EXCLUDED.model_ids, enabled = EXCLUDED.enabled, headers = EXCLUDED.headers,
 		options = EXCLUDED.options, managed = true`,
 		c.ID, c.Kind, c.URL, enc, c.Prefix, strs(c.Models), c.Enabled == nil || *c.Enabled, jsonCol(c.Headers, "{}"),
-		jsonCol(connOptions{WebSearch: c.WebSearch, ForwardUserHeaders: c.ForwardUserHeaders}, "{}"))
+		jsonCol(connOptions{WebSearch: c.WebSearch, ForwardUserHeaders: c.ForwardUserHeaders, Backend: c.Backend, Local: c.Local, Embedding: c.Embedding}, "{}"))
 	return wrap(err, "write connection %s", c.ID)
 }
 

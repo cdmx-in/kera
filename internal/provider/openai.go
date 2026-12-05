@@ -8,6 +8,7 @@ import (
 	"iter"
 	"net/http"
 	"sort"
+	"strings"
 )
 
 // openAI speaks OpenAI chat-completions (also LiteLLM, vLLM, llama.cpp ...).
@@ -57,7 +58,41 @@ func (o *openAI) payload(req Request) map[string]any {
 		}
 	}
 	pick(req.Params, body, openAIParams, nil)
+	o.backendFields(req.Params, body)
 	return body
+}
+
+// backendFields adds what vLLM and llama-server read beyond the OpenAI fields. Hosted OpenAI-compatible servers can
+// answer 400 to fields they do not know, so none of this is sent unless the connection names its backend.
+//   - top_k and min_p are sampler fields of both (vLLM: "Extra Parameters"; llama.cpp: tools/server README).
+//   - repeat_penalty is vLLM's repetition_penalty; llama-server takes repeat_penalty (alias repetition_penalty).
+//   - think=false is the template switch both servers pass on as chat_template_kwargs.enable_thinking (llama.cpp README,
+//     /v1/chat/completions "chat_template_kwargs"; vLLM docs, Chat API). Templates that do not use it ignore it.
+func (o *openAI) backendFields(params, body map[string]any) {
+	if o.cfg.Backend == "" {
+		return
+	}
+	pick(params, body, []string{"top_k", "min_p", "repeat_penalty"}, nil)
+	if o.cfg.Backend == BackendVLLM {
+		if v, ok := body["repeat_penalty"]; ok {
+			delete(body, "repeat_penalty")
+			body["repetition_penalty"] = v
+		}
+	}
+	kw := map[string]any{}
+	if m, ok := params["chat_template_kwargs"].(map[string]any); ok {
+		for k, v := range m {
+			kw[k] = v
+		}
+	}
+	if off, ok := params["think"].(bool); ok && !off {
+		if _, set := kw["enable_thinking"]; !set {
+			kw["enable_thinking"] = false
+		}
+	}
+	if len(kw) > 0 {
+		body["chat_template_kwargs"] = kw
+	}
 }
 
 type openAIChunk struct {
@@ -197,6 +232,50 @@ func (o *openAI) Stream(ctx context.Context, req Request) iter.Seq2[Event, error
 	}
 }
 
+// ModelWindows implements WindowLister for the backends that report one: vLLM lists max_model_len for each model in
+// GET /v1/models (docs.vllm.ai, OpenAI-compatible server; vllm/entrypoints/openai/models/serving.py), llama-server
+// reports the context of one slot in GET /props as default_generation_settings.n_ctx (tools/server README). /props sits
+// next to /v1, not under it. llama-server in router mode serves several models and /props then belongs to none of
+// them, so the window is only taken for a single model.
+func (o *openAI) ModelWindows(ctx context.Context, ids []string) (map[string]int, error) {
+	switch o.cfg.Backend {
+	case BackendVLLM:
+		var out struct {
+			Data []struct {
+				ID          string `json:"id"`
+				MaxModelLen int    `json:"max_model_len"`
+			} `json:"data"`
+		}
+		if err := o.getJSON(ctx, o.base+"/models", &out); err != nil {
+			return nil, err
+		}
+		w := map[string]int{}
+		for _, m := range out.Data {
+			if m.MaxModelLen > 0 {
+				w[m.ID] = m.MaxModelLen
+			}
+		}
+		return w, nil
+	case BackendLlamaCpp:
+		if len(ids) != 1 {
+			return nil, nil
+		}
+		var props struct {
+			Default struct {
+				NCtx int `json:"n_ctx"`
+			} `json:"default_generation_settings"`
+		}
+		if err := o.getJSON(ctx, strings.TrimSuffix(o.base, "/v1")+"/props", &props); err != nil {
+			return nil, err
+		}
+		if props.Default.NCtx <= 0 {
+			return nil, nil
+		}
+		return map[string]int{ids[0]: props.Default.NCtx}, nil
+	}
+	return nil, nil
+}
+
 // ListModels implements Client via GET /v1/models.
 func (o *openAI) ListModels(ctx context.Context) ([]string, error) {
 	var out struct {
@@ -218,6 +297,9 @@ func (o *openAI) ListModels(ctx context.Context) ([]string, error) {
 // serves ({data:[{model_name, model_info:{mode}}]}); other OpenAI-compatible
 // servers answer 404 and the caller falls back to name heuristics.
 func (o *openAI) ModelKinds(ctx context.Context, _ []string) (map[string]string, error) {
+	if o.cfg.Backend != "" {
+		return nil, nil // vLLM and llama-server have no /model/info and no kind in /v1/models; the connection's options.embedding and the names decide
+	}
 	var info struct {
 		Data []struct {
 			ModelName string `json:"model_name"`

@@ -26,6 +26,13 @@ const (
 	KindResponses = "responses"
 )
 
+// Backends an OpenAI-compatible connection can name (connection options.backend). They add the request fields these
+// servers read beyond the OpenAI set (see openAI.payload) and tell Kera where to ask for the context window.
+const (
+	BackendVLLM     = "vllm"
+	BackendLlamaCpp = "llamacpp"
+)
+
 // DefaultIdleTimeout aborts a request when the server sends nothing for this long.
 const DefaultIdleTimeout = 300 * time.Second
 
@@ -167,9 +174,17 @@ type KindLister interface {
 	ModelKinds(ctx context.Context, ids []string) (map[string]string, error)
 }
 
+// WindowLister is implemented by clients whose server can say how many tokens a prompt may hold (vLLM's max_model_len,
+// llama-server's n_ctx). The map is keyed by model id; a model it does not name has no known window. Errors mean
+// "unknown".
+type WindowLister interface {
+	ModelWindows(ctx context.Context, ids []string) (map[string]int, error)
+}
+
 // Config describes a connection.
 type Config struct {
 	Kind        string
+	Backend     string // "", BackendVLLM or BackendLlamaCpp; only the openai kind reads it
 	BaseURL     string
 	APIKey      string
 	Headers     http.Header   // sent on every request
@@ -193,9 +208,9 @@ func New(cfg Config) (Client, error) {
 	case KindOllama:
 		return &ollama{conn{cfg: cfg, base: base}}, nil
 	case KindOpenAI:
-		return &openAI{conn{cfg: cfg, base: v1(base)}}, nil
+		return &openAI{conn: conn{cfg: cfg, base: v1(base)}}, nil
 	case KindResponses:
-		return &responses{openAI{conn{cfg: cfg, base: v1(base)}}}, nil
+		return &responses{openAI{conn: conn{cfg: cfg, base: v1(base)}}}, nil
 	}
 	return nil, fmt.Errorf("provider: unknown kind %q", cfg.Kind)
 }

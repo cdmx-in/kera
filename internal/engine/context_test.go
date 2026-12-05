@@ -850,6 +850,7 @@ func TestWindowResolutionOrder(t *testing.T) {
 	ctx := context.Background()
 	local := &models.Resolved{Local: true}
 	hosted := &models.Resolved{}
+	served := &models.Resolved{Window: 8192} // vLLM max_model_len, llama-server n_ctx
 	for _, c := range []struct {
 		name   string
 		m      *models.Resolved
@@ -859,6 +860,8 @@ func TestWindowResolutionOrder(t *testing.T) {
 	}{
 		{"param wins", local, map[string]any{"context_window": 32000.0, "num_ctx": 8192.0}, 32000, "context_window"},
 		{"num_ctx next", local, map[string]any{"num_ctx": 8192.0}, 8192, "num_ctx"},
+		{"param over what the server reported", &models.Resolved{Window: 8192, Local: true}, map[string]any{"context_window": 4096.0}, 4096, "context_window"},
+		{"server reported", served, map[string]any{}, 8192, "server_info"},
 		{"local setting", local, map[string]any{}, 16000, "setting"},
 		{"hosted setting", hosted, map[string]any{}, 120000, "setting"},
 	} {

@@ -31,6 +31,12 @@ func validate(f *File, errs *Errors) {
 		if c.URL == "" {
 			errs.add(l, "connections[%s]: url is required", c.ID)
 		}
+		if c.Backend != "" {
+			oneOf(l, "connections["+c.ID+"].backend", c.Backend, errs, "vllm", "llamacpp")
+			if c.Kind != "openai" {
+				errs.add(l, "connections[%s]: backend goes with kind openai", c.ID)
+			}
+		}
 	}
 
 	providers := map[string]bool{}

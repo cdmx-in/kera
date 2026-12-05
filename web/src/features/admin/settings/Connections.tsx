@@ -13,6 +13,7 @@ import { displayName } from '../labels'
 import { IconTile } from './serviceIcons'
 import { bad, EditorDialog, useDraftTest, useFormErrors, VField, type ProbeResult } from './dialogKit'
 import { validateConnection } from './validate'
+import { applyPreset, backendLabel, connectionPresets } from './connectionPresets'
 
 const kinds: [Connection['kind'], string][] = [
   ['ollama', 'Ollama'],
@@ -63,12 +64,13 @@ export function ConnectionsTab() {
         <Card key={c.id} className="p-4">
           <div className="flex flex-wrap items-center gap-3" data-testid="connection-row">
             <IconTile title={kindLabel[c.kind]}>
-              {c.kind === 'ollama' ? <Cpu size={18} className="text-accent dark:text-accent-bright" aria-hidden /> : <Cloud size={18} className="text-accent dark:text-accent-bright" aria-hidden />}
+              {c.kind === 'ollama' || c.options.backend ? <Cpu size={18} className="text-accent dark:text-accent-bright" aria-hidden /> : <Cloud size={18} className="text-accent dark:text-accent-bright" aria-hidden />}
             </IconTile>
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="font-semibold">{displayName(c.id)}</span>
-                <Badge>{kindLabel[c.kind] ?? c.kind}</Badge>
+                <Badge>{backendLabel(c) || (kindLabel[c.kind] ?? c.kind)}</Badge>
+                {c.options.local && c.kind !== 'ollama' && <Badge title="Treated like Ollama for privacy rules: chats stay on your own hardware">Local</Badge>}
                 {c.managed && <ManagedBadge compact />}
                 {c.implicit && <Badge title="From OLLAMA_BASE_URL">From environment</Badge>}
                 {c.has_key && <Badge tone="green">Key stored</Badge>}
@@ -118,6 +120,7 @@ function EditConnection({ conn, taken, onClose, onSave }: { conn: Connection; ta
   const [c, setC] = useState(conn)
   const [key, setKey] = useState<string | null>(null)
   const [models, setModels] = useState(conn.model_ids.join('\n'))
+  const [preset, setPreset] = useState('custom')
   const isNew = !conn.id
   const form = useFormErrors(validateConnection(c, { isNew, taken }), !isNew)
   const test = useDraftTest(TEST, form)
@@ -135,6 +138,21 @@ function EditConnection({ conn, taken, onClose, onSave }: { conn: Connection; ta
   }
   return (
     <EditorDialog title={isNew ? 'Add connection' : `Edit ${displayName(conn.id)}`} managed={conn.managed} form={form} fields={connFields} onClose={onClose} onSubmit={submit} test={test} onTest={() => void test.run(body())}>
+      {isNew && (
+        <VField label="Start from" hint={connectionPresets.find((p) => p.key === preset)?.help}>
+          <Select
+            value={preset}
+            onChange={(v) => {
+              setPreset(v)
+              setC(applyPreset(c, connectionPresets.find((p) => p.key === v)!))
+              form.touch('base_url')
+              test.clear()
+            }}
+            options={connectionPresets.map((p) => ({ value: p.key, label: p.label }))}
+            aria-label="Start from"
+          />
+        </VField>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <VField label="ID" hint={isNew ? 'Leave empty to generate one.' : undefined} error={form.err('id')}>
           <input name="id" value={c.id} disabled={!isNew} onChange={(e) => setC({ ...c, id: e.target.value })} className={inputCls + bad(form.err('id'))} />
@@ -143,7 +161,7 @@ function EditConnection({ conn, taken, onClose, onSave }: { conn: Connection; ta
           <Select
             value={c.kind}
             onChange={(v) => {
-              setC({ ...c, kind: v as Connection['kind'] })
+              setC({ ...c, kind: v as Connection['kind'], options: v === 'openai' ? c.options : { ...c.options, backend: '' } })
               form.touch('base_url')
               test.clear()
             }}
@@ -169,6 +187,36 @@ function EditConnection({ conn, taken, onClose, onSave }: { conn: Connection; ta
       <VField label="Model IDs" hint="One per line. Empty lists whatever the server reports.">
         <textarea value={models} rows={3} onChange={(e) => setModels(e.target.value)} className={inputCls} />
       </VField>
+      {c.kind === 'openai' && (
+        <fieldset className="space-y-3">
+          <VField label="Server" hint="Pick vLLM or llama.cpp to send the settings they read (top_k, min_p, thinking off) and to read the context window from the server. Leave it empty for OpenAI, LiteLLM and other gateways.">
+            <Select
+              value={c.options.backend ?? ''}
+              onChange={(v) => setC({ ...c, options: { ...c.options, backend: v as 'vllm' | 'llamacpp' | '' } })}
+              options={[
+                { value: '', label: 'Not named' },
+                { value: 'vllm', label: 'vLLM' },
+                { value: 'llamacpp', label: 'llama.cpp (llama-server)' },
+              ]}
+              aria-label="Server"
+            />
+          </VField>
+          <label className="flex items-start gap-3 text-sm">
+            <Switch checked={!!c.options.local} onChange={(on) => setC({ ...c, options: { ...c.options, local: on } })} label="Local models" />
+            <span>
+              Local models
+              <span className="block text-xs text-muted">Turn on when this server runs on your own hardware. Its chats then follow the same privacy rules as Ollama (local lock, memory, local task model).</span>
+            </span>
+          </label>
+          <label className="flex items-start gap-3 text-sm">
+            <Switch checked={!!c.options.embedding} onChange={(on) => setC({ ...c, options: { ...c.options, embedding: on } })} label="Embedding server" />
+            <span>
+              Embedding server
+              <span className="block text-xs text-muted">Turn on when this server serves only an embedding model (vllm serve of an embedding model, llama-server --embedding). Its models are then offered for knowledge search, not for chat.</span>
+            </span>
+          </label>
+        </fieldset>
+      )}
       <fieldset className="space-y-2">
         <legend className="text-xs font-medium text-muted">Forward the user as headers (e.g. for spend tracking)</legend>
         <div className="grid gap-2 sm:grid-cols-2">

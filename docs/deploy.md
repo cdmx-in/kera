@@ -90,7 +90,8 @@ Pick one:
 |---|---|
 | Nothing yet | `./init.sh ollama`. Adds an Ollama server to the stack and downloads a small chat model (`llama3.2:3b`) and an embedding model (`nomic-embed-text`). About 3.4 GB to download for the server image (5 GB on disk) and 2.3 GB for the models, once. It runs on the CPU, so answers are slow; add a GPU as described in `docker-compose.yml`. |
 | Ollama on this machine | Nothing: `OLLAMA_BASE_URL` points at `host.docker.internal:11434`. On Linux Ollama listens on `127.0.0.1` only, which containers cannot reach: start it with `OLLAMA_HOST=0.0.0.0` (a systemd override for the `ollama` service) and keep the port closed to the network. Pull an embedding model for Knowledge: `ollama pull nomic-embed-text`. |
-| OpenAI, Anthropic, vLLM or a gateway | Add a connection in Admin > Settings > Connections, or run [LiteLLM](litellm.md) with `./init.sh litellm`. |
+| vLLM or llama.cpp | Add a connection with the vLLM or llama.cpp preset in Admin > Settings > Connections, or start one in the stack with `./init.sh vllm` (NVIDIA GPU) or `./init.sh llamacpp` (CPU); see [vllm-llamacpp.md](vllm-llamacpp.md). |
+| OpenAI, Anthropic or a gateway | Add a connection in Admin > Settings > Connections, or run [LiteLLM](litellm.md) with `./init.sh litellm`. |
 
 The profiles add up: `./init.sh ollama litellm searxng`. They are stored as `COMPOSE_PROFILES` in `.env`.
 
