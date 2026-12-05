@@ -1,29 +1,32 @@
 // Admin > Evals: question sets, runs against a model, results with intervals, compare, import and export.
-import { Fragment, useMemo, useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router'
 import { Play, Trash2, Upload } from 'lucide-react'
 import { api } from '@/api/client'
 import { useModels } from '@/api/queries'
 import { cx } from '@/lib/format'
-import { Dialog, DialogHeader, IconButton } from '@/ui/Dialog'
-import { Select } from '@/ui/Select'
+import { IconButton } from '@/ui/Dialog'
 import { enc } from './api'
 import { ComparePage, ProgressBar, RUNS, RunPage, RunTags, SETS, tone, useRuns } from './EvalRun'
+import { SetPage } from './EvalSetPage'
 import { CheckPage } from './JudgeCheck'
-import { modelName } from './ImproveFields'
+import { NewRunPage } from './NewRunPage'
+import { modelName, useSetChoices } from './ImproveFields'
 import { changeOf, MEASURE_LABEL, outcome, type RunProposal, valueText } from './improvement'
 import { SetEditor } from './SetEditor'
 import { StatusChip } from './status'
 import { CHANGE } from './VersionCards'
-import { type EvalRun, type EvalSet, isLive, passOf, plannedCalls, pct, vsCurrent } from './evals'
+import { type EvalRun, type EvalSet, isLive, passOf, pct, vsCurrent } from './evals'
 import { ago } from './lib'
-import { attempt, Badge, Btn, Card, Check, Confirm, Field, inputCls, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
+import { attempt, Badge, Btn, Card, Confirm, Loading, Page, scrollCls, tdCls, theadCls, thCls } from './ui'
 
 export function EvalsPage({ sub, item, item2 }: { sub?: string; item?: string; item2?: string }) {
   if (sub === 'run' && item) return <RunPage id={item} />
   if (sub === 'check' && item) return <CheckPage key={item} id={item} />
   if (sub === 'compare' && item && item2) return <ComparePage a={item} b={item2} />
+  if (sub === 'set' && item) return <SetPage key={item} id={item} />
+  if (sub === 'new') return <NewRunPage />
   return <EvalsHome />
 }
 
@@ -32,11 +35,10 @@ function EvalsHome() {
   const nav = useNavigate()
   const runs = useRuns()
   const models = useModels()
+  const choices = useSetChoices()
   const sets = useQuery({ queryKey: SETS, queryFn: () => api<EvalSet[]>('/api/v1/evals/sets') })
-  const [dialog, setDialog] = useState<'run' | null>(null)
   // the set being written or fixed takes the page's place: '' = a new one
   const [editing, setEditing] = useState<string | null>(null)
-  const [view, setView] = useState<EvalSet | null>(null)
   const [deleting, setDeleting] = useState<{ kind: 'set' | 'run'; id: string; name: string } | null>(null)
   const [picked, setPicked] = useState<string[]>([])
   const [busy, setBusy] = useState(false)
@@ -80,7 +82,7 @@ function EvalsHome() {
           <Btn onClick={() => setEditing('')} data-testid="new-set">
             New set
           </Btn>
-          <Btn variant="primary" disabled={!sets.data?.length} onClick={() => setDialog('run')} data-testid="new-run">
+          <Btn variant="primary" disabled={!sets.data?.length} onClick={() => nav('/admin/evals/new')} data-testid="new-run">
             <Play size={15} /> New run
           </Btn>
         </>
@@ -185,6 +187,8 @@ function EvalsHome() {
                 <tr>
                   <th className={thCls}>Name</th>
                   <th className={cx(thCls, 'text-right')}>Questions</th>
+                  <th className={cx(thCls, 'text-right')}>Dev</th>
+                  <th className={cx(thCls, 'text-right')}>Held-out</th>
                   <th className={cx(thCls, 'text-right')}>Runs</th>
                   <th className={thCls}>Updated</th>
                   <th className={thCls} />
@@ -194,12 +198,14 @@ function EvalsHome() {
                 {sets.data.map((s) => (
                   <tr key={s.id} data-testid="set-row">
                     <td className={tdCls}>
-                      <button type="button" className="text-left font-medium hover:underline" onClick={() => setView(s)}>
+                      <Link to={`/admin/evals/set/${enc(s.id)}`} className="font-medium hover:underline">
                         {s.name}
-                      </button>
+                      </Link>
                       {s.description && <div className="max-w-xl truncate text-xs text-muted">{s.description}</div>}
                     </td>
                     <td className={cx(tdCls, 'text-right')}>{s.case_count}</td>
+                    <td className={cx(tdCls, 'text-right')}>{choices.data?.find((c) => c.id === s.id)?.dev ?? '–'}</td>
+                    <td className={cx(tdCls, 'text-right')}>{choices.data?.find((c) => c.id === s.id)?.test ?? '–'}</td>
                     <td className={cx(tdCls, 'text-right')}>{s.run_count}</td>
                     <td className={tdCls}>{ago(s.updated_at)}</td>
                     <td className={cx(tdCls, 'text-right')}>
@@ -215,9 +221,7 @@ function EvalsHome() {
         )}
       </Card>
 
-      <NewRunDialog open={dialog === 'run'} sets={sets.data ?? []} onClose={() => setDialog(null)} onStarted={async (id) => { await refresh(); nav(`/admin/evals/run/${id}`) }} />
-      <SetDialog set={view} onClose={() => setView(null)} onEdit={(id) => (setView(null), setEditing(id))} />
-      <Confirm
+            <Confirm
         open={!!deleting}
         title={deleting?.kind === 'set' ? 'Delete this set?' : 'Delete this run?'}
         body={deleting?.kind === 'set' ? `“${deleting?.name}” and its questions are removed. A set with runs cannot be deleted.` : `The run of “${deleting?.name}” and all its answers are removed.`}
@@ -289,105 +293,3 @@ function Score({ run, runs, of }: { run: EvalRun; runs: EvalRun[]; of: 'facts' |
     </td>
   )
 }
-
-function NewRunDialog({ open, sets, onClose, onStarted }: { open: boolean; sets: EvalSet[]; onClose: () => void; onStarted: (id: string) => Promise<void> }) {
-  const models = useModels()
-  const [setId, setSetId] = useState('')
-  const [modelId, setModelId] = useState('')
-  const [repeats, setRepeats] = useState(1)
-  const [judge, setJudge] = useState(false)
-  const [judgeModel, setJudgeModel] = useState('')
-  const [busy, setBusy] = useState(false)
-  const chat = useMemo(() => (models.data ?? []).filter((m) => !m.kind || m.kind === 'chat'), [models.data])
-  const set = sets.find((s) => s.id === (setId || sets[0]?.id))
-  const calls = plannedCalls(set?.case_count ?? 0, repeats, judge)
-  const start = async () => {
-    if (!set) return
-    setBusy(true)
-    let id = ''
-    const ok = await attempt(async () => {
-      id = (await api<EvalRun>('/api/v1/evals/runs', { method: 'POST', json: { set_id: set.id, model_id: modelId || chat[0]?.id, repeats, judge, judge_model: judgeModel.trim() } })).id
-    })
-    setBusy(false)
-    if (ok) {
-      onClose()
-      await onStarted(id)
-    }
-  }
-  return (
-    <Dialog open={open} onClose={onClose} label="New eval run" className="w-[min(32rem,calc(100vw-2rem))]">
-      <DialogHeader title="New eval run" onClose={onClose} />
-      <div className="space-y-3 p-4">
-        <Field label="Set">
-          <Select value={set?.id ?? ''} onChange={setSetId} data-testid="run-set" aria-label="Set" options={sets.map((s) => ({ value: s.id, label: `${s.name} (${s.case_count} questions)` }))} />
-        </Field>
-        <Field label="Model or assistant" hint="The run goes through the same path as a chat from an API client, with this model's own prompt, knowledge and tools. Tools that may change things are not offered.">
-          <Select value={modelId || chat[0]?.id || ''} onChange={setModelId} data-testid="run-model" aria-label="Model or assistant" options={chat.map((m) => ({ value: m.id, label: m.name || m.id }))} />
-        </Field>
-        <Field label="Runs per question" hint="Repeating shows how much the answers vary.">
-          <Select value={String(repeats)} onChange={(v) => setRepeats(Number(v))} data-testid="run-repeats" aria-label="Runs per question" className="w-24" options={[1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) }))} />
-        </Field>
-        <Check checked={judge} onChange={setJudge}>
-          Grade each answer with a judge model
-        </Check>
-        {judge && (
-          <Field label="Judge model" hint="The judge is sent each question, reference and answer. Empty uses the task model (Settings > Tasks): the local one for a local model. Use a different model from the one under test.">
-            <input className={inputCls} value={judgeModel} onChange={(e) => setJudgeModel(e.target.value)} placeholder="task model" />
-          </Field>
-        )}
-        <p className="rounded-lg bg-surface-2 p-3 text-sm" data-testid="call-note">
-          This makes <b>{calls.answers}</b> answer runs{judge ? <> and <b>{calls.judges}</b> judge calls ({calls.total} model calls)</> : ''}. Only one run executes at a time; the others wait.
-        </p>
-        <div className="flex justify-end gap-2">
-          <Btn onClick={onClose}>Cancel</Btn>
-          <Btn variant="primary" disabled={busy || !set || !chat.length} onClick={() => void start()} data-testid="start-run">
-            Start run
-          </Btn>
-        </div>
-      </div>
-    </Dialog>
-  )
-}
-
-function SetDialog({ set, onClose, onEdit }: { set: EvalSet | null; onClose: () => void; onEdit: (id: string) => void }) {
-  const full = useQuery({ queryKey: [...SETS, set?.id], queryFn: () => api<EvalSet>(`/api/v1/evals/sets/${enc(set!.id)}`), enabled: !!set })
-  return (
-    <Dialog open={!!set} onClose={onClose} label="Eval set" className="w-[min(56rem,calc(100vw-2rem))]">
-      <DialogHeader title={set?.name ?? ''} onClose={onClose}>
-        <Btn onClick={() => set && onEdit(set.id)} data-testid="edit-set">Edit questions</Btn>
-      </DialogHeader>
-      <div className="max-h-[70vh] space-y-3 overflow-auto p-4">
-        <Loading q={full} />
-        {full.data?.system && <p className="text-xs text-muted">System prompt for a no-knowledge baseline: {full.data.system}</p>}
-        {full.data?.cases && (
-          <table className="w-full text-sm">
-            <thead className={theadCls}>
-              <tr>
-                <th className={thCls}>Id</th>
-                <th className={thCls}>Question</th>
-                <th className={thCls}>Kind</th>
-                <th className={cx(thCls, 'text-right')}>Facts</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {full.data.cases.map((c) => (
-                <tr key={c.id}>
-                  <td className={cx(tdCls, 'whitespace-nowrap font-mono text-xs')}>{c.id}</td>
-                  <td className={tdCls}>
-                    {c.q}
-                    <div className="text-xs text-muted">{c.ref}</div>
-                  </td>
-                  <td className={cx(tdCls, 'whitespace-nowrap text-xs text-muted')}>
-                    {[c.cat, c.split, c.answerable ? '' : 'should abstain'].filter(Boolean).join(' · ')}
-                  </td>
-                  <td className={cx(tdCls, 'text-right tabular-nums')}>{c.facts.length || '–'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </Dialog>
-  )
-}
-

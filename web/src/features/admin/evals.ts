@@ -154,6 +154,48 @@ export function progress(done: number, total: number): number {
 
 export type Tone = 'grey' | 'accent' | 'red' | 'amber' | 'green'
 
+/** What a set holds, for its page and its list. dev and test are the Improvement split; the rest have neither. */
+export function setStats(cases: EvalCase[]) {
+  const n = (f: (c: EvalCase) => boolean) => cases.filter(f).length
+  return {
+    questions: cases.length,
+    dev: n((c) => c.split === 'dev'),
+    test: n((c) => c.split === 'test'),
+    unsplit: n((c) => c.split !== 'dev' && c.split !== 'test'),
+    withFacts: n((c) => c.facts.length > 0),
+    abstain: n((c) => !c.answerable),
+    kinds: [...new Set(cases.map((c) => c.cat).filter((k): k is string => !!k))].sort(),
+  }
+}
+
+export type SplitKey = 'dev' | 'test' | 'none'
+export const splitOf = (c: Pick<EvalCase, 'split'>): SplitKey => (c.split === 'dev' ? 'dev' : c.split === 'test' ? 'test' : 'none')
+
+export interface CaseFilter {
+  search: string
+  splits: SplitKey[]
+  kinds: string[]
+  /** answerable questions, or ones whose right answer is "the knowledge base does not say" */
+  expects: ('answer' | 'abstain')[]
+}
+export const NO_FILTER: CaseFilter = { search: '', splits: [], kinds: [], expects: [] }
+export const filtering = (f: CaseFilter) => !!(f.search.trim() || f.splits.length || f.kinds.length || f.expects.length)
+
+/** Choices inside one group (split, kind, expectation) are alternatives; groups all have to hold. Search reads id, question and reference. */
+export function filterCases(cases: EvalCase[], f: CaseFilter): EvalCase[] {
+  const q = f.search.trim().toLowerCase()
+  return cases.filter(
+    (c) =>
+      (!f.splits.length || f.splits.includes(splitOf(c))) &&
+      (!f.kinds.length || f.kinds.includes(c.cat ?? '')) &&
+      (!f.expects.length || f.expects.includes(c.answerable ? 'answer' : 'abstain')) &&
+      (!q || `${c.id}\n${c.q}\n${c.ref}`.toLowerCase().includes(q)),
+  )
+}
+
+/** Adds or removes one choice of a group. */
+export const toggle = <T,>(list: T[], v: T): T[] => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v])
+
 /** What tells two runs of one set apart: which of its questions were asked, and of an Improvement round which version. */
 export function runTags(r: Pick<EvalRun, 'split' | 'version_id' | 'against' | 'proposal' | 'current'>): { text: string; tone: Tone; title: string }[] {
   const out: { text: string; tone: Tone; title: string }[] = []

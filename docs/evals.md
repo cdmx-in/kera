@@ -56,7 +56,9 @@ a model or a knowledge base can be judged by numbers instead of impressions. It 
   tools a good run calls first (used for the "first tool as expected" figure).
 - A question can also be written as a list `[question, reference, facts]`, and a bare list of questions is accepted when you give the
   set a name.
-- Sets are created from **New set**, or `POST /api/v1/evals/sets`.
+- Sets are created from **New set**, or `POST /api/v1/evals/sets`. A set's name opens its page: counts of dev, held-out and
+  fact-carrying questions, search and combinable filters (dev, held-out, kind, "not in the KB"), and each question with
+  its reference answer and required facts.
 
 ## Writing a set in Kera
 
@@ -70,6 +72,12 @@ show (`cat`, `answerable`, `tools` and so on).
 
 Saving over a set keeps its runs' scores but shows them with the questions as saved; **Save as new set** leaves them
 untouched. A set that Improvement measures against can only be saved as a new one.
+
+## Starting a run
+
+**New run** (Evals page, or on a set's page) is a page: pick the set (one whose questions all have required facts), tick one or
+more assistants or models (each gets its own run, so they can be compared), the number of passes, and whether a judge grades.
+It states how many runs, answers and judge grades that makes before you start.
 
 ## Reading a run
 
@@ -141,7 +149,7 @@ All routes are under `/api/v1/evals` and need an admin session or key.
 ## Cautions
 
 - Answers, tool results and the reference answers can contain knowledge-base content. Only admins see them. Delete runs you no longer need.
-- A run spends model calls: questions x repeats answers, and the same number of judge calls when the judge is on. The new-run dialog states the count.
+- A run spends model calls: questions x repeats answers, and the same number of judge calls when the judge is on. The new-run page states the count.
 - Deleting a set that has runs is refused; delete the runs first.
 - A set that [Improvement](improver.md) measures against cannot be edited or deleted: make a new set and switch the target to it.
   Its scoring runs cannot be deleted either; they go when the target is removed.

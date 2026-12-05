@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, runTags, sortBy, statText, vsCurrent, passOf, type EvalRow, type EvalRun } from './evals'
+import { agreementText, agreementWord, groupCases, isLive, pct, plannedCalls, progress, rateText, runTags, sortBy, statText, vsCurrent, passOf, setStats, filterCases, toggle, NO_FILTER, type EvalCase, type EvalRow, type EvalRun } from './evals'
 
 const row = (id: string, i: number, rep: number, facts: number, extra: Partial<EvalRow> = {}): EvalRow => ({
   i, id, answerable: true, rep, q: `question ${id}`, ref: 'ref', ans: 'a', facts, evidence: null, seconds: null, usage: {}, sources: 0, tools: [],
@@ -117,5 +117,26 @@ describe('passOf', () => {
   it('says nothing for a lone run or one outside a round', () => {
     expect(passOf(run('d', 3, { split: 'dev' }), [run('d', 3, { split: 'dev' })])).toBeNull()
     expect(passOf(run('p', 1, { version_id: '', round_id: '' }), [run('p', 1, { version_id: '', round_id: '' })])).toBeNull()
+  })
+})
+
+describe('a set page', () => {
+  const c = (id: string, over: Partial<EvalCase> = {}): EvalCase => ({ id, q: `Question ${id}`, ref: `Reference ${id}`, facts: [['x']], answerable: true, ...over })
+  const cases = [c('a', { split: 'dev', cat: 'rare' }), c('b', { split: 'test', cat: 'rare', facts: [] }), c('c', { split: 'test', cat: 'abstain', answerable: false }), c('d')]
+  it('counts what the set holds', () => {
+    expect(setStats(cases)).toEqual({ questions: 4, dev: 1, test: 2, unsplit: 1, withFacts: 3, abstain: 1, kinds: ['abstain', 'rare'] })
+  })
+  it('keeps choices of one group as alternatives and groups together', () => {
+    const ids = (f: Partial<typeof NO_FILTER>) => filterCases(cases, { ...NO_FILTER, ...f }).map((x) => x.id)
+    expect(ids({})).toEqual(['a', 'b', 'c', 'd'])
+    expect(ids({ splits: ['dev', 'none'] })).toEqual(['a', 'd'])
+    expect(ids({ splits: ['test'], kinds: ['rare'] })).toEqual(['b'])
+    expect(ids({ expects: ['abstain'] })).toEqual(['c'])
+    expect(ids({ search: ' REFERENCE c ' })).toEqual(['c'])
+    expect(ids({ search: 'nothing like it' })).toEqual([])
+  })
+  it('toggles a choice on and off', () => {
+    expect(toggle(['dev'], 'test')).toEqual(['dev', 'test'])
+    expect(toggle(['dev', 'test'], 'dev')).toEqual(['test'])
   })
 })
