@@ -28,6 +28,16 @@ The [`skills/kera-evals`](../skills/kera-evals/SKILL.md) skill for Claude Code w
 | Approve, reject a proposed recipe | `POST /improver/rounds/{id}/recipe/approve`, `.../reject` |
 | Keep a rolled-back proposal anyway | `POST /improver/versions/{id}/keep` |
 | Distillation: create, start, review, finish, export | `/api/v1/distill/...` ([distillation.md](distillation.md)) |
+| Fine-tuning: students and presets, the private-data sentence | `GET /api/v1/finetune/new` |
+| Fine-tuning: list, read, create (remote trainer), cancel, delete | `GET/POST /api/v1/finetune/jobs`, `GET/DELETE /jobs/{id}`, `POST /jobs/{id}/cancel` |
+| Fine-tuning: ask the test questions again, deploy, follow the loss | `POST /jobs/{id}/evaluate`, `POST /jobs/{id}/deploy`, `GET /jobs/{id}/events?after=` |
+| Fine-tuning: a new trainer token and command | `POST /api/v1/finetune/jobs/{id}/token` |
 
 A round's status is one of `measuring`, `proposing`, `awaiting_version`, `evaluating`, `proposing_recipe`, `awaiting_recipe`
 (these two wait for an admin), `done`, `stopped`, `failed`.
+
+Fine-tuning ([finetuning.md](finetuning.md)): create and the new-token route answer with a `token` and a `command` once. They are
+secrets: anyone who has them can download the job's training data until the job ends or a day passes. The skill's script strips both
+from every answer and the person copies the command from the job page (Show a new command). The `/api/v1/trainer/jobs/{id}/...`
+routes are for the trainer container with the job's token, not for admin scripts. Creating a job for private data needs the exact
+`override_phrase` from `GET /new`; only one fine-tune can be open at a time.

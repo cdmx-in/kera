@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Small client for Kera's admin API: question sets, eval runs, judge checks, Improvement, Distillation.
+"""Small client for Kera's admin API: question sets, eval runs, judge checks, Improvement, Distillation, Fine-tuning.
 
 Reads KERA_URL and KERA_API_KEY from the environment (an admin API key). The key is only ever sent to the host of
 KERA_URL, never printed, and redirects are refused. Python 3 standard library only.
 
 Commands that spend tokens, change settings, delete things or export data do nothing without --yes: they print what
 they would do and exit 3. Pass --yes only after the person has agreed to exactly that.
+
+The trainer token and command that Fine-tuning shows once are secrets: every response is stripped of them before
+anything can print or store it (see scrub), so the person gets the command from the job page, never from here.
 
 Run `kera_api.py --help` for the commands. Output is JSON on stdout; progress and errors go to stderr.
 """
@@ -44,6 +47,17 @@ def _config():
     return u, key
 
 
+SECRET_KEYS = ("token", "command")  # a fine-tune's trainer token and the docker command that carries it: shown once, to a person only
+WITHHELD = "<token and command withheld: shown once>"
+
+
+def scrub(v):
+    """v without the secret fields at any depth. Applied to every parsed response inside call(), so no command can print or write them."""
+    if isinstance(v, dict):
+        return {k: WITHHELD if k.lower() in SECRET_KEYS else scrub(x) for k, x in v.items()}
+    return [scrub(x) for x in v] if isinstance(v, list) else v
+
+
 def call(method, path, body=None, query=None, raw=False):
     base, key = _config()
     if not path.startswith("/") or path.startswith("//"):
@@ -62,7 +76,7 @@ def call(method, path, body=None, query=None, raw=False):
     try:
         with urllib.request.build_opener(_NoRedirect).open(req, timeout=120) as r:
             out = r.read()
-            return out if raw else (json.loads(out) if out.strip() else None)
+            return out if raw else (scrub(json.loads(out)) if out.strip() else None)
     except urllib.error.HTTPError as e:
         text = e.read().decode("utf-8", "replace")
         try:
@@ -513,6 +527,127 @@ def c_distill_export(a):
     print(f"wrote {a.out} ({len(data.splitlines())} examples)", file=sys.stderr)
 
 
+# ---- Fine-tuning ----------------------------------------------------------------------------------------------
+
+FT = "/api/v1/finetune"
+FT_OPEN = ("waiting", "training", "uploading", "registering", "evaluating")
+FT_END = ("ready", "deployed", "failed", "cancelled")
+FT_NOTE = ("the trainer command is withheld (it is shown once, to a person): in Admin > Fine-tuning open the job and press "
+           "'Show a new command' (it makes a new token; the old one stops at once)")
+
+
+def c_finetune_new(a):
+    show(call("GET", FT + "/new"))
+
+
+def _ft_line(j):
+    return {k: j.get(k) for k in ("id", "name", "status", "student", "preset", "locality", "step", "total_steps", "verdict", "model_name", "created_at")}
+
+
+def c_finetune_jobs(a):
+    show([_ft_line(j) for j in call("GET", FT + "/jobs")])
+
+
+def c_finetune_get(a):
+    show(call("GET", f"{FT}/jobs/{a.id}"))
+
+
+def c_finetune_create(a):
+    """Read what the server will check, print each rule as ok or PROBLEM, and only then ask. The override is never filled in here."""
+    new, d, s, jobs = call("GET", FT + "/new"), call("GET", f"/api/v1/distill/jobs/{a.distill}"), call("GET", f"/api/v1/evals/sets/{a.eval_set}"), call("GET", FT + "/jobs")
+    m = {x["id"]: x for x in call("GET", "/api/models")["data"]}.get(a.assistant)
+    stu = next((x for x in new["students"] if x["id"] == a.student), None)
+    private, phrase = d["locality"] == "private", new["override_phrase"]
+    tests = [c for c in s["cases"] if c.get("split") == "test"]
+    bare = [c["id"] for c in tests if not c.get("facts")]
+    open_ = [j["name"] for j in jobs if j["status"] in FT_OPEN]
+    rules = [
+        (not open_, "no other fine-tune is open (only one at a time)" if not open_ else f"another fine-tune is open: {', '.join(open_)}"),
+        (d["status"] == "done", f"distillation job '{d['name']}' is {d['status']}" + ("" if d["status"] == "done" else " (finish its review first)")),
+        (bool(stu and stu["usable"]), f"student {a.student}" + ("" if stu and stu["usable"] else f" is not usable: {(stu or {}).get('reason') or 'not in the list'}")),
+        (any(p["id"] == a.preset for p in new["presets"]), f"preset {a.preset}" + ("" if any(p["id"] == a.preset for p in new["presets"]) else " is not one of " + ", ".join(p["id"] for p in new["presets"]))),
+        (bool(tests) and not bare, f"eval set '{s['name']}' has {len(tests)} test questions, all with required facts" if tests and not bare else
+         f"eval set '{s['name']}' needs test questions, each with required facts (test: {len(tests)}, without facts: {', '.join(bare) or 'none'})"),
+        (bool(m and (m.get("info") or {}).get("base_model_id")) and not (private and not m.get("local")),
+         f"assistant {a.assistant}" + ("" if m and (m.get("info") or {}).get("base_model_id") else " is not an assistant (a model with a base model)") +
+         (" runs on a hosted model, and this data is private" if m and private and not m.get("local") else "")),
+        (not private or a.override == phrase, "the data is public" if not private else
+         "private data: the person has typed the override" if a.override == phrase else
+         "private data goes to a machine outside this server: the person must read and pass the exact phrase with --override: \"" + phrase + "\""),
+    ]
+    for ok, text in rules:
+        print(("ok: " if ok else "PROBLEM: ") + text, file=sys.stderr)
+    kept = d["counts"]["kept"]
+    if kept < new["min_examples"]:
+        print(f"note: {kept} kept examples is under {new['min_examples']}: a smoke test, not enough to teach much", file=sys.stderr)
+    if not all(ok for ok, _ in rules):
+        die("not creating it: fix the problems above", 1)
+    need_yes(a, f"create fine-tune '{a.name}': train {a.student} ({a.preset}) on the {kept} kept examples of '{d['name']}' on a remote GPU machine the person starts; "
+                f"the trainer receives every question and answer of those examples as plain text" +
+             ("; THE DATA IS PRIVATE and the override means the trainer, outside this server, receives private data" if private else "") +
+             f"; tested in assistant {a.assistant} on the test questions of '{s['name']}'; nothing is visible to anyone until Deploy; {FT_NOTE}")
+    body = {"name": a.name, "distill_job_id": a.distill, "student": a.student, "preset": a.preset, "where": "remote", "assistant_id": a.assistant, "eval_set_id": a.eval_set}
+    if a.override:
+        body["override"] = a.override
+    show(call("POST", FT + "/jobs", body))
+    print(FT_NOTE, file=sys.stderr)
+
+
+def c_finetune_token(a):
+    j = call("GET", f"{FT}/jobs/{a.id}")
+    need_yes(a, f"make a new trainer token for '{j['name']}' ({j['status']}): the current command stops working at once. This script withholds the new command and cannot show it, "
+                "so use it only to revoke; to get a command the person can run, press 'Show a new command' on the job page instead")
+    call("POST", f"{FT}/jobs/{a.id}/token")
+    print("rotated. " + FT_NOTE, file=sys.stderr)
+
+
+def c_finetune_cancel(a):
+    j = call("GET", f"{FT}/jobs/{a.id}")
+    need_yes(a, f"cancel fine-tune '{j['name']}' ({j['status']}): the trainer is told to stop, the staged upload and a registered, not deployed model are removed")
+    show(call("POST", f"{FT}/jobs/{a.id}/cancel"))
+
+
+def c_finetune_evaluate(a):
+    j = call("GET", f"{FT}/jobs/{a.id}")
+    need_yes(a, f"evaluate '{j['name']}' ({j['status']}) again: every test question is asked twice of assistant {j['assistant_id']} as it is and twice with the tuned model "
+                "(model answers and judge grades spend tokens); the old verdict is cleared")
+    show(call("POST", f"{FT}/jobs/{a.id}/evaluate"))
+
+
+def c_finetune_deploy(a):
+    j = call("GET", f"{FT}/jobs/{a.id}")
+    sc = j.get("scores") or {}
+    need_yes(a, f"deploy '{j['name']}' ({j['status']}): un-hides model {j['model_name']} (verdict {j['verdict'] or 'none yet'}; test grade base {sc.get('base')} -> tuned {sc.get('tuned')}, "
+                f"{sc.get('n')} answers each); who may use it is then the model's access settings; it runs on this install's own Ollama" +
+             ("; the verdict is NOT 'better': say so" if j["verdict"] != "better" else ""))
+    show(call("POST", f"{FT}/jobs/{a.id}/deploy"))
+
+
+def c_finetune_delete(a):
+    j = call("GET", f"{FT}/jobs/{a.id}")
+    need_yes(a, f"delete fine-tune '{j['name']}' ({j['status']}) with its metrics" + ("; its deployed model stays" if j["status"] == "deployed" else "; a registered model that was not deployed is removed from Ollama"))
+    show(call("DELETE", f"{FT}/jobs/{a.id}"))
+
+
+def c_finetune_events(a):
+    show(call("GET", f"{FT}/jobs/{a.id}/events", query={"after": a.after}))
+
+
+def c_finetune_wait(a):
+    """Poll until the job ends (ready, deployed, failed, cancelled). Quiet unless the status changes; reads only the events after the last one it saw."""
+    seen = {"n": 0, "last": None, "count": 0}
+
+    def fetch():
+        j = call("GET", f"{FT}/jobs/{a.id}")
+        ev = call("GET", f"{FT}/jobs/{a.id}/events", query={"after": seen["n"]})
+        seen["n"], seen["count"] = ev["next"], seen["count"] + len(ev["items"])
+        seen["last"] = ev["items"][-1] if ev["items"] else seen["last"]
+        return j
+    j = _wait(fetch, lambda j: (j["status"], j["status"] in FT_END), "fine-tune", a.interval, a.max_wait)
+    e = seen["last"]
+    show({"job": _ft_line(j), "error": j["error"], "scores": j["scores"], "events": seen["count"], "last_event": e and {k: e[k] for k in ("phase", "step", "total_steps", "loss")}})
+
+
 # ---- escape hatch ---------------------------------------------------------------------------------------------
 
 def c_call(a):
@@ -590,6 +725,18 @@ def build():
     cmd("distill-example", c_distill_example, ID, ("--status", {"choices": ["kept", "dropped", "pending"]}), ("--answer", {}))
     cmd("distill-keep", c_distill_keep, ID, ("--flagged-too", {"action": "store_true"}))
     cmd("distill-export", c_distill_export, ID, ("--out", {"required": True}), yes=True)
+    cmd("finetune-new", c_finetune_new)
+    cmd("finetune-jobs", c_finetune_jobs)
+    cmd("finetune-get", c_finetune_get, ID)
+    cmd("finetune-create", c_finetune_create, ("--name", {"required": True}), ("--distill", {"required": True}), ("--student", {"required": True}), ("--preset", {"required": True}),
+        ("--assistant", {"required": True}), ("--eval-set", {"required": True}), ("--override", {"default": None, "help": "the exact phrase from finetune-new, typed by the person; never defaulted"}), yes=True)
+    cmd("finetune-token", c_finetune_token, ID, yes=True)
+    cmd("finetune-cancel", c_finetune_cancel, ID, yes=True)
+    cmd("finetune-evaluate", c_finetune_evaluate, ID, yes=True)
+    cmd("finetune-deploy", c_finetune_deploy, ID, yes=True)
+    cmd("finetune-delete", c_finetune_delete, ID, yes=True)
+    cmd("finetune-events", c_finetune_events, ID, ("--after", {"type": int, "default": 0}))
+    cmd("finetune-wait", c_finetune_wait, ID, ("--interval", {"type": int, "default": 30}), ("--max-wait", {"type": int, "default": 1800}))
     cmd("call", c_call, "method", "path", ("--file", {}), yes=True)
     return p
 

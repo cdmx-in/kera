@@ -1,13 +1,13 @@
 ---
 name: kera-evals
-description: Manage a Kera install's question sets, eval runs, judge checks, Improvement targets and rounds, and Distillation jobs through its admin HTTP API instead of the admin pages. Use when asked to "write an eval set", "run the evals", "score an assistant", "compare two runs", "check the judge", "kappa", "set up Improvement", "start an improvement round", "approve or reject a proposal", "keep a rolled-back version", or "distill a model" for Kera.
+description: Manage a Kera install's question sets, eval runs, judge checks, Improvement targets and rounds, Distillation jobs and Fine-tuning jobs through its admin HTTP API instead of the admin pages. Use when asked to "write an eval set", "run the evals", "score an assistant", "compare two runs", "check the judge", "kappa", "set up Improvement", "start an improvement round", "approve or reject a proposal", "keep a rolled-back version", "distill a model", "fine-tune a model", or "deploy the tuned model" for Kera.
 ---
 
-# Kera evals, Improvement and Distillation over the API
+# Kera evals, Improvement, Distillation and Fine-tuning over the API
 
 Everything here goes through `scripts/kera_api.py` (Python 3, standard library only) next to this file. It calls
 Kera's admin API with an admin API key. Route details and bodies are in `reference.md`; what the pages mean is in
-Kera's `docs/evals.md`, `docs/improver.md` and `docs/distillation.md`. Run `kera_api.py --help` for the commands.
+Kera's `docs/evals.md`, `docs/improver.md`, `docs/distillation.md` and `docs/finetuning.md`. Run `kera_api.py --help` for the commands.
 
 ## Before anything
 
@@ -20,7 +20,8 @@ Kera's `docs/evals.md`, `docs/improver.md` and `docs/distillation.md`. Run `kera
   said yes to that plan, never to get past the refusal.
 - Ask first for: starting a run, a round or a distillation job (answers and tokens are spent); approving a proposal or a
   recipe; keeping a rolled-back proposal anyway; deleting sets, runs, targets, jobs; changing a target's settings;
-  exporting distilled data.
+  exporting distilled data; creating, cancelling, re-evaluating, deploying or deleting a fine-tune, and making a new
+  trainer token.
 - Show the numbers the script gives: planned answers, the token estimate, the judge and the model. If it says "no
   token estimate", say so: there is no finished run to go by, and a round on an assistant that searches a lot can cost
   tens of thousands of tokens an answer. The default spending limit (3,000,000) may be too low.
@@ -148,8 +149,41 @@ A teacher model answers a list of questions; kept answers become a chat JSONL tr
 5. `distill-export JOB --out file.jsonl --yes` only after asking: it writes questions and answers, possibly private,
    to a local file (mode 600). Below about 200 examples a set is a smoke test, not enough to teach much.
 
-### Fine-tuning
-Fine-tuning: coming in a later Kera release; extend this skill when its API is released.
+### 9. Fine-tuning
+A small student model is trained on the kept examples of a finished distillation job by a **trainer container the person
+starts on a GPU machine**, registered hidden in Ollama, tested against the assistant as it is, and made visible only by
+Deploy. Read Kera's `docs/finetuning.md` first. **Say plainly that this was tested end to end with a stand-in trainer and
+not yet on a real GPU**: suggest a small student and the quick preset first.
+
+1. Ask first: which distillation job (`distill-jobs`: status `done`, what its `locality` is), which student and preset
+   (`finetune-new`), which assistant to test in (`models`: a visible assistant, local if the data is private) and which
+   eval set (`sets`: it needs `test` questions, every one with required facts; `set-validate` shows the split).
+2. Rules the server enforces, which `finetune-create` checks and prints first as `ok` or `PROBLEM`, so a refusal is no surprise:
+   - **One open fine-tune at a time**, install-wide (waiting, training, uploading, registering, evaluating).
+   - **Private data** (the distillation job's locality) goes to a machine outside the server only with the exact sentence
+     from `finetune-new` (`override_phrase`), and the test assistant and the judge must be local. Show the person the
+     sentence and what it means (the trainer receives every question and answer of the kept examples as plain text, and a
+     rented machine's owner could read it), and let them decide. **Never type or fill in the phrase yourself**:
+     pass `--override "<phrase>"` only with the words the person gave you.
+   - The trainer receives the training data (not the eval sets, assistants or knowledge). Held-out questions are
+     left out again when the job is made.
+3. `K finetune-create --name N --distill D --student S --preset P --assistant A --eval-set E [--override "..."]` prints the
+   rule checks and the plan and stops (exit 3); ask, then repeat with `--yes`.
+4. **The trainer command is a secret and is never shown here.** The create and rotate answers carry a `token` and a
+   `command` once; the script replaces them with `<token and command withheld: shown once>` everywhere (also in `call`).
+   Tell the person to open **Admin > Fine-tuning**, open the job and press **Show a new command**, copy it and
+   paste it on the GPU machine themselves (a new token each time; the old one stops at once; it lasts 24 hours). Do not
+   ask them to paste it to you. `finetune-token` only revokes (the new command is withheld too).
+5. `K finetune-wait JOB` polls every 30 s, quiet unless the status changes, until `ready`, `deployed`, `failed` or
+   `cancelled` (it can wait for the trainer for up to a day: run it again). `finetune-get` / `finetune-events JOB --after N`
+   give the step, loss and message. `failed` carries `error`; a restart fails a job that was training. `finetune-cancel` stops
+   an open job.
+6. Read the verdict from `finetune-get`: `verdict` (`better`, `worse`, `cant_tell`) and `scores` (base and tuned grade
+   0 to 100 with 95% intervals, on the test questions only). `cant_tell` is an honest answer with few test questions; do
+   not call it better. If the eval set gained test questions, or the evaluation failed, `finetune-evaluate JOB` asks again (spends tokens).
+7. **Deploy only after the person's yes**, shown the scores and verdict: `finetune-deploy JOB` (asks). It un-hides the
+   model; who may use it is still the model's access settings. A fine-tune that is not `ready` with a verdict cannot be deployed.
+8. `finetune-delete JOB` (asks) removes a job that is not open, and a registered model that was never deployed; a deployed model stays.
 
 ## Pitfalls
 
@@ -158,4 +192,5 @@ Fine-tuning: coming in a later Kera release; extend this skill when its API is r
   removes the target and adds it again (it deletes its scoring runs).
 - Answers and tool results can hold private knowledge-base text, and a hosted judge or improver receives it. If the
   assistant uses local models, keep judge and improver local.
-- `call METHOD PATH [--file body.json]` reaches any route; non-GET asks first.
+- `call METHOD PATH [--file body.json]` reaches any route; non-GET asks first. Fields named `token` and `command` are
+  withheld from every response. The trainer's own routes (`/api/v1/trainer/...`) are for the container, not for this skill.

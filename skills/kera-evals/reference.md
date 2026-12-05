@@ -81,3 +81,22 @@ Version status: `measured`, `proposed`, `approved`, `rejected`, `kept`, `rolled_
 | `GET /jobs/{id}/examples?status=&flagged=1&answered=1&offset=&limit=` | `{items: [{id, question, answer, reference, judge_score, status: pending\|kept\|dropped, edited, split, flags}], total}` [`distill-examples`] |
 | `PATCH /examples/{id}` | `{status?, answer?}`; 409 unless the job is in review, failed or cancelled [`distill-example`, `distill-keep`] |
 | `GET /jobs/{id}/export` | NDJSON `{"messages": [...], "split"}`; header `X-Distill-Blocked` counts questions left out as held-out [`distill-export`] |
+
+## Fine-tuning (`/api/v1/finetune`)
+
+Admin only. The routes under `/api/v1/trainer/jobs/{id}` are the trainer container's (job token), not covered here.
+
+| Route | |
+|---|---|
+| `GET /new` | `{students: [{id, name, params_b, vram_gb, note, usable, reason}], presets: [{id, label, ...}], kera_url, trainer_image, min_examples, override_phrase}` [`finetune-new`] |
+| `GET /jobs`, `GET /jobs/{id}` | job: `{id, name, status, phase, message, distill_job_id, student, preset, where, locality, private_override, examples: {train, val}, blocked, assistant_id, eval_set_id, trainer: {connected, gpu, vram_gb, last_seen}, step, total_steps, loss, eta_seconds, model_name, adapter_only, verdict, scores: {base, tuned, ci_base, ci_tuned, n}, eval_run_ids, error}` [`finetune-jobs`, `finetune-get`] |
+| `POST /jobs` | `{name, distill_job_id, student, preset, where: "remote", assistant_id, eval_set_id, override?}`; 201 the job **plus `token` and `command`, shown once (secrets: withheld by the script)**; 400 with `field` (`override`, `eval_set_id`, `assistant_id`, `student`, `distill_job_id`, ...); 409 another job is open [`finetune-create`] |
+| `POST /jobs/{id}/token` | new token and command, **secrets**; the old token stops at once; only while waiting, training or uploading; 409 otherwise [`finetune-token`] |
+| `POST /jobs/{id}/cancel` | an open job; 409 when it is not open [`finetune-cancel`] |
+| `POST /jobs/{id}/evaluate` | ask the test questions again: from `ready`, or `failed` while the model is still in Ollama; 400 `eval_set_id` without test questions [`finetune-evaluate`] |
+| `POST /jobs/{id}/deploy` | `ready` with a verdict only; 409 otherwise or when already deployed [`finetune-deploy`] |
+| `DELETE /jobs/{id}` | 409 while open (cancel first) [`finetune-delete`] |
+| `GET /jobs/{id}/events?after=` | `{items: [{n, at, phase, step, total_steps, loss, lr, message}], next}`, at most 1000 a call [`finetune-events`, `finetune-wait`] |
+
+Status: `waiting` (for the trainer), `training`, `uploading`, `registering`, `evaluating`, `ready`, `deployed`, `failed`, `cancelled`; the first five are open.
+Verdict: `better`, `worse`, `cant_tell` (empty until evaluated). Student and preset ids come from `GET /new`.
