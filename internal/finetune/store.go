@@ -176,15 +176,15 @@ type rec struct {
 	AdapterOnly                                                                                   bool
 	ArtifactKind, ArtifactSHA                                                                     string
 	ArtifactChunks, ArtifactGen                                                                   int
-	ModelName, ModelID, CreatedBy                                                                 string
+	ModelName, ModelID, CreatedBy, Error, ErrorCode                                               string
 }
 
 func (s *Service) getRec(ctx context.Context, id string) (rec, error) {
 	var r rec
 	err := s.DB.QueryRow(ctx, `SELECT id, name, status, student, preset, locality, distill_job_id, assistant_id, COALESCE(eval_set_id, ''), judge_model,
-		token_hash, token_expires_at, adapter_only, artifact_kind, artifact_sha256, artifact_chunks, artifact_gen, model_name, model_id, COALESCE(created_by, '')
+		token_hash, token_expires_at, adapter_only, artifact_kind, artifact_sha256, artifact_chunks, artifact_gen, model_name, model_id, COALESCE(created_by, ''), error, error_code
 		FROM finetune_job WHERE id = $1`, id).Scan(&r.ID, &r.Name, &r.Status, &r.Student, &r.Preset, &r.Locality, &r.DistillJobID, &r.AssistantID, &r.EvalSetID,
-		&r.JudgeModel, &r.TokenHash, &r.TokenExpires, &r.AdapterOnly, &r.ArtifactKind, &r.ArtifactSHA, &r.ArtifactChunks, &r.ArtifactGen, &r.ModelName, &r.ModelID, &r.CreatedBy)
+		&r.JudgeModel, &r.TokenHash, &r.TokenExpires, &r.AdapterOnly, &r.ArtifactKind, &r.ArtifactSHA, &r.ArtifactChunks, &r.ArtifactGen, &r.ModelName, &r.ModelID, &r.CreatedBy, &r.Error, &r.ErrorCode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return r, notFound("fine-tune")
 	}

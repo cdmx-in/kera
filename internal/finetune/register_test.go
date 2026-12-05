@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/models"
@@ -172,7 +171,8 @@ func TestRegisterAnAdapter(t *testing.T) {
 		_, _ = tw.Write([]byte(body))
 	}
 	_ = tw.Close()
-	if code, b := g.upload(c.ID, c.Token, "adapter", tarball.Bytes()); code != http.StatusOK {
+	// the answer depends on how fast the job gets to failing: ok if the poll comes first, bad_artifact if it comes after
+	if code, b := g.upload(c.ID, c.Token, "adapter", tarball.Bytes()); code != http.StatusOK && !(code == http.StatusUnprocessableEntity && strings.Contains(string(b), `"error":"bad_artifact"`)) {
 		t.Fatalf("%d %s", code, b)
 	}
 	// the archive with a path that climbs out is refused as a whole
@@ -254,20 +254,13 @@ func TestCancelWhileEvaluating(t *testing.T) {
 	if j.Status != "evaluating" {
 		t.Fatalf("%+v", j)
 	}
-	for range 500 { // both runs are on their way
-		if g.count(`SELECT count(*) FROM eval_run WHERE status = 'running'`) == 1 && g.count(`SELECT count(*) FROM eval_run`) == 2 {
-			break
-		}
-		sleep()
-	}
+	g.until("both runs are on their way", func() bool {
+		return g.count(`SELECT count(*) FROM eval_run WHERE status = 'running'`) == 1 && g.count(`SELECT count(*) FROM eval_run`) == 2
+	})
 	g.ok("POST", "/api/v1/finetune/jobs/"+c.ID+"/cancel", "", nil)
-	for range 500 {
-		if g.count(`SELECT count(*) FROM eval_run WHERE status IN ('queued', 'running')`) == 0 {
-			break
-		}
-		g.advance(0)
-		sleep()
-	}
+	g.until("the runs stop", func() bool {
+		return g.count(`SELECT count(*) FROM eval_run WHERE status IN ('queued', 'running')`) == 0
+	})
 	if n := g.count(`SELECT count(*) FROM eval_run WHERE status IN ('queued', 'running')`); n != 0 {
 		t.Fatalf("%d runs went on (job: %+v): %s", n, g.get(c.ID), g.str(`SELECT string_agg(status || ' ' || done::text || '/' || total::text, ', ') FROM eval_run`))
 	}
@@ -320,5 +313,3 @@ func TestHideWritesTheRowAndTheAllowlist(t *testing.T) {
 		t.Fatal("names")
 	}
 }
-
-func sleep() { time.Sleep(10 * time.Millisecond) }

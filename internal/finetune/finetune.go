@@ -98,15 +98,16 @@ type Service struct {
 	image string
 
 	// knobs the tests turn
-	now        func() time.Time
-	poll       time.Duration // how often a running evaluation is looked at
-	freeSpace  func(dir string) (uint64, error)
-	reserve    uint64 // free disk that must remain after a chunk
-	chunkBytes int64
-	maxAdapter int64
-	maxGGUF    int64
-	afterHash  func() // tests: called when the whole-file hash is done
-	copyChunk  func(dst io.Writer, src io.Reader) (int64, error)
+	now         func() time.Time
+	poll        time.Duration // how often a running evaluation is looked at
+	freeSpace   func(dir string) (uint64, error)
+	reserve     uint64 // free disk that must remain after a chunk
+	chunkBytes  int64
+	maxAdapter  int64
+	maxGGUF     int64
+	afterHash   func()        // tests: called when the whole-file hash is done
+	verifyDelay time.Duration // tests: the verification waits this long before it starts
+	copyChunk   func(dst io.Writer, src io.Reader) (int64, error)
 
 	base context.Context
 	wg   sync.WaitGroup

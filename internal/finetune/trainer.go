@@ -222,7 +222,13 @@ func (s *Service) trainerFail(w http.ResponseWriter, r *http.Request, j rec) {
 
 // fail ends a job that is in one of the given statuses; a job already over is left as it is.
 func (s *Service) fail(ctx context.Context, id, msg string, from ...string) error {
-	tag, err := s.DB.Exec(ctx, `UPDATE finetune_job SET status = 'failed', error = $2, finished_at = now(), updated_at = now() WHERE id = $1 AND status = ANY($3)`, id, sentence(msg), from)
+	return s.failWith(ctx, id, msg, "", from...)
+}
+
+// failWith is fail with a code that says why: "bad_artifact" when the upload itself was bad, which a trainer that asks for
+// the result of its upload (complete) is then told, with the message, every time it asks.
+func (s *Service) failWith(ctx context.Context, id, msg, code string, from ...string) error {
+	tag, err := s.DB.Exec(ctx, `UPDATE finetune_job SET status = 'failed', error = $2, error_code = $4, finished_at = now(), updated_at = now() WHERE id = $1 AND status = ANY($3)`, id, sentence(msg), from, code)
 	if err != nil {
 		return err
 	}

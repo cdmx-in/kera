@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/cdmx-in/kera/internal/api"
 )
@@ -48,6 +49,9 @@ func (s *Service) trainerChunk(w http.ResponseWriter, r *http.Request, j rec) {
 	if v != nil && !v.done {
 		fail(http.StatusUnprocessableEntity, "wrong_state", "the upload is being verified: no more chunks are taken")
 		return
+	}
+	if v != nil && v.bad { // a new upload after a bad one: forget the verdict on the old
+		s.forgetVerification(j.ID)
 	}
 	limit := s.maxArtifact(j.AdapterOnly)
 	if int64(total-1)*s.chunkBytes >= limit { // even with a one-byte last chunk
@@ -219,8 +223,7 @@ func (s *Service) trainerComplete(w http.ResponseWriter, r *http.Request, j rec)
 		s.mu.Unlock()
 		api.JSON(w, http.StatusAccepted, map[string]any{"verifying": true})
 		return
-	case v != nil && v.bad:
-		delete(s.verifying, j.ID) // said once; the chunks are gone, a new upload starts from nothing
+	case v != nil && v.bad: // said every time, until a chunk of a new upload is taken (the chunks are gone)
 		s.mu.Unlock()
 		fail(http.StatusUnprocessableEntity, "bad_artifact", "the file does not match its SHA-256: send every chunk again, or report the failure")
 		return
@@ -288,10 +291,18 @@ func (s *Service) forgetVerification(id string) {
 // verify hashes the uploaded file, and when it is what the trainer says moves the job to registering and goes on with
 // the registration and the evaluation. A file that does not match is wiped and remembered as bad, for the next complete call.
 func (s *Service) verify(ctx context.Context, id, want string) error {
+	if s.verifyDelay > 0 { // tests: make the verification slower than the trainer's next poll
+		select {
+		case <-time.After(s.verifyDelay):
+		case <-ctx.Done():
+			s.forgetVerification(id)
+			return ctx.Err()
+		}
+	}
 	sum, err := hashFile(ctx, s.artifactPath(id))
 	if err != nil {
 		s.forgetVerification(id)
-		return fmt.Errorf("the uploaded file could not be checked: %w", err)
+		return badArtifact(fmt.Errorf("the uploaded file could not be checked: %w", err))
 	}
 	if s.afterHash != nil {
 		s.afterHash()

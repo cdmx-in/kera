@@ -19,6 +19,20 @@ import (
 	"github.com/cdmx-in/kera/internal/provider"
 )
 
+// artifactError is a failure that is the upload's fault (not a GGUF, an archive that cannot be read or climbs out of its
+// directory, files missing): the job fails with the code bad_artifact.
+type artifactError struct{ err error }
+
+func (e *artifactError) Error() string { return e.err.Error() }
+func (e *artifactError) Unwrap() error { return e.err }
+
+func badArtifact(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &artifactError{err}
+}
+
 // errStopped is the end of work that a person stopped (cancel): the state is already written.
 var errStopped = errors.New("the fine-tune was stopped")
 
@@ -56,7 +70,12 @@ func (s *Service) background(id string, f func(ctx context.Context) error) {
 		case s.base.Err() != nil: // shutting down: the restart sweep marks the job failed
 		default:
 			slog.Warn("finetune: job failed", "job", id, "err", err)
-			if ferr := s.fail(context.WithoutCancel(ctx), id, clip(err.Error(), 500), stUploading, stRegistering, stEvaluating); ferr != nil {
+			code := ""
+			var ae *artifactError
+			if errors.As(err, &ae) {
+				code = "bad_artifact"
+			}
+			if ferr := s.failWith(context.WithoutCancel(ctx), id, clip(err.Error(), 500), code, stUploading, stRegistering, stEvaluating); ferr != nil {
 				slog.Warn("finetune: mark failed", "job", id, "err", ferr)
 			}
 		}
@@ -395,7 +414,7 @@ func (s *Service) blobs(ctx context.Context, ol *provider.OllamaAdmin, j rec) (m
 	file := s.artifactPath(j.ID)
 	if !j.AdapterOnly {
 		if err := checkMagic(file, "GGUF"); err != nil {
-			return nil, err
+			return nil, badArtifact(err)
 		}
 		d, err := ol.PushBlob(ctx, file, "sha256:"+j.ArtifactSHA)
 		if err != nil {
@@ -405,7 +424,7 @@ func (s *Service) blobs(ctx context.Context, ol *provider.OllamaAdmin, j rec) (m
 	}
 	dir := filepath.Join(s.stagingDir(j.ID), "adapter")
 	if err := untar(file, dir, s.maxAdapter); err != nil {
-		return nil, err
+		return nil, badArtifact(err)
 	}
 	out := map[string]string{}
 	entries, err := os.ReadDir(dir)
@@ -420,7 +439,7 @@ func (s *Service) blobs(ctx context.Context, ol *provider.OllamaAdmin, j rec) (m
 		out[e.Name()] = d
 	}
 	if out["adapter_config.json"] == "" || out["adapter_model.safetensors"] == "" {
-		return nil, errors.New("the adapter archive needs adapter_config.json and adapter_model.safetensors")
+		return nil, badArtifact(errors.New("the adapter archive needs adapter_config.json and adapter_model.safetensors"))
 	}
 	return out, nil
 }

@@ -557,3 +557,14 @@ func (f *fakeOllama) set(fn func(f *fakeOllama)) {
 }
 
 func jsonUnmarshal(b []byte, v any) error { return json.Unmarshal(b, v) }
+
+// until waits for a state, not for a time: it checks every 10 ms and fails after a minute, which only a real hang reaches.
+func (g *rig) until(what string, ok func() bool) {
+	g.t.Helper()
+	for end := time.Now().Add(time.Minute); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	g.t.Fatalf("never happened: %s", what)
+}

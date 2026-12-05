@@ -72,6 +72,11 @@ func (s *Service) trainerAuth(next trainerHandler, late bool) http.Handler {
 				return
 			}
 		default: // failed
+			if late && j.ErrorCode == "bad_artifact" {
+				// a trainer asking how its upload went is told what was wrong with it, whenever it asks
+				terr(w, http.StatusUnprocessableEntity, "bad_artifact", j.Error)
+				return
+			}
 			wrongState(w, j.Status)
 			return
 		}

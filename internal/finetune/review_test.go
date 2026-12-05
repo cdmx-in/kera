@@ -313,19 +313,10 @@ func TestOrphansAreRemoved(t *testing.T) {
 	c = g.create(nil)
 	g.upload(c.ID, c.Token, "gguf", gguf())
 	g.wait(c.ID, "evaluating", "failed")
-	for range 500 {
-		if g.count(`SELECT count(*) FROM eval_run`) == 2 {
-			break
-		}
-		sleep()
-	}
+	g.until("both runs exist", func() bool { return g.count(`SELECT count(*) FROM eval_run`) == 2 })
 	g.ok("POST", "/api/v1/finetune/jobs/"+c.ID+"/cancel", "", nil)
-	for range 500 { // the work stops, then removes the model, its row and its name
-		if g.str(`SELECT model_name FROM finetune_job`) == "" {
-			break
-		}
-		sleep()
-	}
+	// the work stops, then removes the model, its row and its name
+	g.until("the model is removed", func() bool { return g.str(`SELECT model_name FROM finetune_job`) == "" })
 	gone(g, "kera-my-tune-1")
 	if j := g.get(c.ID); j.Status != "cancelled" {
 		t.Fatalf("%+v", j)

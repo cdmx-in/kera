@@ -143,7 +143,7 @@ func (s *Service) evaluateJob(r *http.Request) (int, any, error) {
 		}
 	}
 	tag, err := s.DB.Exec(ctx, `UPDATE finetune_job SET status = 'evaluating', phase = 'evaluate', message = 'asking the test questions', error = '', verdict = '', scores = '{}',
-		eval_run_base = NULL, eval_run_tuned = NULL, finished_at = NULL, updated_at = now() WHERE id = $1 AND status = $2`, id, j.Status)
+		error_code = '', eval_run_base = NULL, eval_run_tuned = NULL, finished_at = NULL, updated_at = now() WHERE id = $1 AND status = $2`, id, j.Status)
 	if isUnique(err) {
 		return 0, nil, conflict(errOneOpen)
 	}
