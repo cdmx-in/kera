@@ -5,3 +5,5 @@ pypdf==7.1.1
 python-docx==1.2.0
 python-pptx==1.0.2
 odfpy==1.4.1
+# pinned: fastapi 0.165.0 calls opentelemetry _logs.get_logger() with the pre-1.46 signature; opentelemetry-api 1.46.0 changed it (every request raises TypeError). fastapi allows >=1.44.0. Drop this line once a fastapi release supports 1.46+.
+opentelemetry-api==1.45.3

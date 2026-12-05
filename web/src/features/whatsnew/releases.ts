@@ -39,6 +39,19 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '1.11.1',
+    date: '2026-12-05',
+    items: [
+      {
+        icon: ScrollText,
+        title: 'The published document reader works again',
+        text: 'The document reader image published with 1.11.0 failed on every request because of a newer release of a library it uses. This release pins that library, so the image works again. If you pulled the reader (kera-extract) at 1.11.0 or as latest, pull it again.',
+        for: 'admin',
+        limits: ['Kera itself is unchanged. If you build the rerank or desktop helper images yourself, rebuild them too.'],
+      },
+    ],
+  },
+  {
     version: '1.11.0',
     date: '2026-12-05',
     items: [
