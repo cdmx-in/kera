@@ -152,7 +152,20 @@ def export_gguf(spec: dict, adapter: str, out: str, events: Events) -> str:
 
 
 def run(spec: dict, data: str, out: str, events: Events) -> list[tuple[str, str]]:
-    """The heavy part: [(kind, file)] to upload."""
+    """The heavy part: [(kind, file)] to upload. KERA_TRAINER_BACKEND picks the training code: `trl` (default, this file) or
+    `unsloth` (train_unsloth.py, present only in the opt-in variant image)."""
+    backend = os.environ.get("KERA_TRAINER_BACKEND", "trl")
+    if backend == "unsloth":
+        sys.modules.setdefault("train", sys.modules[__name__])  # started as a script this module is __main__: let train_unsloth import it, not a copy
+        try:
+            import train_unsloth
+        except ImportError as e:
+            raise RuntimeError("KERA_TRAINER_BACKEND=unsloth needs the Unsloth variant of the trainer image; build it with "
+                               "`docker build -f sidecars/trainer/unsloth/Dockerfile -t kera-trainer-unsloth sidecars/trainer` "
+                               "(see sidecars/trainer/unsloth/README.md)") from e
+        return train_unsloth.run(spec, data, out, events)
+    if backend != "trl":
+        raise RuntimeError(f"unknown KERA_TRAINER_BACKEND {backend!r} (use trl or unsloth)")
     adapter = train_adapter(spec, data, out, events)
     if spec.get("adapter_only"):
         return [("adapter", tar_dir(adapter, os.path.join(out, "adapter.tar")))]

@@ -1,0 +1,8 @@
+# The GGUF converter stage only (`docker build --target converter`): what llama.cpp's convert_hf_to_gguf.py imports, CPU torch.
+# Versions match requirements.txt (transformers and numpy are the ones llama.cpp's own requirements pin).
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.14.0+cpu
+transformers==4.57.6
+numpy==2.2.6
+sentencepiece==0.2.3
+protobuf==7.36.2
