@@ -10,7 +10,7 @@ package audit
 // auth.login_link, apikey.create, apikey.revoke, user.create, user.role_change, user.rename, user.disable,
 // user.enable, user.delete, model.create, model.update, model.toggle, model.delete, knowledge.delete,
 // knowledge.file_remove, chat.share, chat.unshare, memory.clear, config.apply, config.export, audit.export,
-// guardrails.update, distill.export.
+// guardrails.update, distill.export, finetune.private_override.
 var actions = map[string]string{
 	// users, groups, access
 	"POST /api/v1/auths/add":                   "user.create",
@@ -72,6 +72,14 @@ var actions = map[string]string{
 	"POST /api/v1/distill/jobs/{id}/cancel": "distill.cancel",
 	"POST /api/v1/distill/jobs/{id}/finish": "distill.finish",
 	"PATCH /api/v1/distill/examples/{id}":   "distill.review",
+
+	// fine-tuning (the trainer's own routes are authenticated by their token, not by an admin, and are not audited)
+	"POST /api/v1/finetune/jobs":               "finetune.create",
+	"POST /api/v1/finetune/jobs/{id}/token":    "finetune.token",
+	"POST /api/v1/finetune/jobs/{id}/cancel":   "finetune.cancel",
+	"DELETE /api/v1/finetune/jobs/{id}":        "finetune.delete",
+	"POST /api/v1/finetune/jobs/{id}/deploy":   "finetune.deploy",
+	"POST /api/v1/finetune/jobs/{id}/evaluate": "finetune.evaluate",
 
 	"POST /api/v1/admin/pipelines/{name}/runs/{run}/cancel":                    "pipeline.run_cancel",
 	"POST /api/v1/admin/pipelines/{name}/runs/{run}/close":                     "pipeline.run_close",

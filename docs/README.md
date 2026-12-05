@@ -9,6 +9,7 @@
 | [evals.md](evals.md) | Score a model or assistant on your own questions (Admin > Evals), and compare two runs |
 | [improver.md](improver.md) | Measure an assistant or the Cowork prompt and keep a proposed change only by a fixed rule on held-out questions (Admin > Improvement) |
 | [distillation.md](distillation.md) | Have a teacher model answer questions, review the answers and export a training set, with held-out questions kept out and private questions sent only to local models (Admin > Distillation) |
+| [finetuning.md](finetuning.md) | Train a small model on the kept examples of a distillation job with a trainer container you start on any GPU machine, test it in an assistant, and deploy it only after the verdict (Admin > Fine-tuning) |
 | [pipelines.md](pipelines.md) | Keep a knowledge collection in sync with a folder, on a schedule, with a flow view of each run |
 | [how-it-answers.md](how-it-answers.md) | See how a question is answered, from guardrails to retrieval to the tool loop, as diagrams with the settings that steer each step and where to look when one misbehaves (also in Admin > Help) |
 | [guardrails.md](guardrails.md) | Set what is checked on every model call: personal data, prompt injection, blocklist, moderation |

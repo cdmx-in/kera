@@ -70,6 +70,15 @@ jobs:
       - name: rerank
         working-directory: sidecars/rerank
         run: pip install $(grep -E '^(fastapi|uvicorn)==' requirements.txt) -r requirements-dev.txt && python -m pytest -q
+      # the protocol and the tests need only the standard library and pytest; torch, trl and the rest are imported inside the GPU code
+      - name: trainer
+        working-directory: sidecars/trainer
+        run: pip install -r requirements-dev.txt && python -m pytest -q
+      # not the whole CUDA image (many GB): the stage that compiles llama.cpp's quantizer and proves the GGUF converter starts
+      # (its files, imports, pinned requirements and shared libraries), the part that otherwise fails only after a paid GPU run
+      - name: trainer image, converter stage
+        working-directory: sidecars/trainer
+        run: docker build --target converter -t kera-trainer-converter .
   image:
     runs-on: ubuntu-latest
     steps:

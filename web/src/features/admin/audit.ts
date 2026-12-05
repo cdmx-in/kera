@@ -175,6 +175,17 @@ export const catalogue: Record<string, Entry> = {
   'distill.finish': { say: 'finish the review of the distillation job {t}', extra: (m) => (typeof m.kept === 'number' ? ` (${m.kept} kept)` : '') },
   'distill.review': { say: 'review an example of a distillation job' },
   'distill.export': { say: 'export the distillation job {t}', extra: (m) => (typeof m.examples === 'number' ? ` (${plural(m.examples, 'example')})` : '') },
+  // fine-tuning
+  'finetune.create': {
+    say: 'start the fine-tune {t}',
+    extra: (m) => (typeof m.train === 'number' ? ` (${plural(m.train, 'training example')}${typeof m.blocked === 'number' && m.blocked > 0 ? `, ${m.blocked} held-out removed` : ''})` : ''),
+  },
+  'finetune.private_override': { say: 'send private data to a remote trainer for the fine-tune {t}', extra: (m) => (typeof m.train === 'number' ? ` (${plural(m.train, 'example')})` : '') },
+  'finetune.token': { say: 'make a new trainer command for the fine-tune {t}' },
+  'finetune.cancel': { say: 'cancel the fine-tune {t}' },
+  'finetune.delete': { say: 'delete the fine-tune {t}' },
+  'finetune.evaluate': { say: 'ask the test questions again for the fine-tune {t}' },
+  'finetune.deploy': { say: 'deploy the tuned model of the fine-tune {t}' },
   // data
   'knowledge.delete': { say: 'delete the knowledge collection {t}' },
   'knowledge.file_remove': { say: 'remove a file from the knowledge collection {t}' },

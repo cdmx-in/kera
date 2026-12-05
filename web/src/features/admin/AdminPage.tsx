@@ -6,6 +6,7 @@ import { AnalyticsPage } from './Analytics'
 import { AuditPage } from './Audit'
 import { DistillationPage } from './distill/Distill'
 import { EvalsPage } from './Evals'
+import { FinetunePage } from './finetune/Finetune'
 import { GroupsPage } from './Groups'
 import { HelpPage } from './help/Help'
 import { ImprovementPage } from './Improvement'
@@ -56,6 +57,7 @@ function sections(): [string, string][] {
     ['evals', 'Evals'],
     ['improvement', 'Improvement'],
     ['distillation', 'Distillation'],
+    ['finetune', 'Fine-tuning'],
     ['settings', 'Settings'],
     ['help', 'Help'],
   ]
@@ -79,6 +81,7 @@ export default function AdminPage() {
   else if (section === 'evals') body = <EvalsPage sub={sub} item={item} item2={item2} />
   else if (section === 'improvement') body = <ImprovementPage id={sub} />
   else if (section === 'distillation') body = <DistillationPage sub={sub} />
+  else if (section === 'finetune') body = <FinetunePage sub={sub} />
   else if (section === 'settings') {
     const tab = settingsTabs.find(([k]) => k === sub)
     if (!tab) return <Navigate to="/admin/settings/connections" replace />

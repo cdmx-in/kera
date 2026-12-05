@@ -284,8 +284,68 @@ const votes = new Map<string, { rating: number; comment: string; model: string; 
 
 const summary = (c: ReturnType<typeof chats.get> & object) => ({ id: c.id, title: c.title, updated_at: c.updated_at, created_at: c.created_at, pinned: c.pinned, folder_id: c.folder_id })
 
+
+// ---- Fine-tuning: one job that moves by the clock (waiting, training, upload, register, evaluate, ready), for building the pages ----
+const ftStudents = [
+  { id: 'small', name: 'Small 1B', hf_id: 'org/small-1b', ollama_base: 'small:1b', params_b: 1, vram_gb: 8, note: 'Quick to train.' },
+  { id: 'mid', name: 'Medium 3B', hf_id: 'org/mid-3b', ollama_base: 'mid:3b', params_b: 3, vram_gb: 16, note: 'Learns more, needs a bigger card.' },
+  { id: 'big', name: 'Large 7B', hf_id: 'org/big-7b', ollama_base: 'big:7b', params_b: 7, vram_gb: 24, note: '', usable: false, reason: 'needs the model big:7b but this server refuses to pull it' },
+]
+const ftPresets = [
+  { id: 'quick', label: 'Quick try', description: 'A short run to see the whole path work.', rank: 8, alpha: 16, epochs: 1, lr: 0.0002, max_seq_len: 1024 },
+  { id: 'balanced', label: 'Balanced', description: 'A good first real run.', rank: 16, alpha: 32, epochs: 3, lr: 0.0002, max_seq_len: 2048 },
+  { id: 'thorough', label: 'Thorough', description: 'More passes over the examples. Takes longer.', rank: 32, alpha: 64, epochs: 5, lr: 0.0001, max_seq_len: 2048 },
+]
+let ftJob: { id: string; name: string; t0: number; body: Json; deployed: boolean; cancelled: boolean } | null = null
+const ftLoss = (step: number) => Math.round((2.5 * Math.exp(-step / 40) + 0.4) * 100) / 100
+function ftView() {
+  const j = ftJob!
+  const t = (Date.now() - j.t0) / 1000
+  const step = Math.min(100, Math.max(0, Math.floor((t - 3) * 3)))
+  const status = j.cancelled ? 'cancelled' : j.deployed ? 'deployed' : t < 3 ? 'waiting' : step < 100 ? 'training' : t < 40 ? 'uploading' : t < 43 ? 'registering' : t < 48 ? 'evaluating' : 'ready'
+  const phase = { waiting: '', training: 'train', uploading: 'upload', registering: 'register', evaluating: 'evaluate', ready: 'evaluate', deployed: 'evaluate', cancelled: 'train' }[status]
+  const done = status === 'ready' || status === 'deployed'
+  return {
+    id: j.id, name: j.name, status, phase, distill_job_id: 'd1', distill_job_name: 'Support answers', student: j.body.student, preset: j.body.preset, where: 'remote', locality: 'public', private_override: false,
+    examples: { train: 270, val: 30 }, blocked: 2, assistant_id: j.body.assistant_id, eval_set_id: j.body.eval_set_id,
+    trainer: { connected: t >= 3 && !j.cancelled, gpu: 'NVIDIA RTX 4090', vram_gb: 24, last_seen: t >= 3 ? new Date().toISOString() : null },
+    step: status === 'waiting' ? 0 : step, total_steps: 100, loss: step > 0 ? ftLoss(step) : null, eta_seconds: status === 'training' ? Math.round((100 - step) / 3) : null,
+    message: status === 'registering' ? 'Adding the model to the model server' : status === 'evaluating' ? 'Question 5 of 12' : '', model_name: done ? 'kera-support-1' : '', adapter_only: true, verdict: done ? 'better' : '', scores: done ? { base: 50, tuned: 62, ci_base: [42, 58], ci_tuned: [54, 70], n: 12 } : { base: null, tuned: null, n: 0 },
+    eval_run_ids: { base: '', tuned: '' }, error: '', created_by: 'u1', created_at: new Date(j.t0).toISOString(), updated_at: new Date().toISOString(),
+  }
+}
+const ftCommand = () => `docker run --rm --gpus all -e KERA_URL=${location.origin} -e KERA_JOB=${ftJob!.id} -e KERA_TOKEN=${uid()}${uid()} ghcr.io/example/kera-trainer:v1.12.0`
+async function finetuneMock(method: string, url: URL, init?: RequestInit): Promise<Response | null> {
+  const p = url.pathname
+  let m: RegExpMatchArray | null
+  if (p === '/api/v1/distill/jobs')
+    return json([{ id: 'd1', name: 'Support answers', status: 'done', source: { kind: 'set' }, teacher_model: 'assistant', judge_model: '', locality: 'public', settings: { parallel: 4, drop_below: 0, spend_limit: 3000000, val_percent: 10 }, done: 40, total: 40, tokens: 1000, counts: { pending: 0, kept: 300, dropped: 4 }, flagged: 0, error: '', created_by: 'u1', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }])
+  if (p === '/api/v1/improver/sets') return json([{ id: 'set1', name: 'Support questions', questions: 36, dev: 24, test: 12, with_facts: 36, split_without_facts: 0, run_count: 0, in_use: false, problem: '' }])
+  if (p === '/api/v1/finetune/new') return json({ students: ftStudents, presets: ftPresets, kera_url: location.origin, trainer_image: 'ghcr.io/example/kera-trainer:v1.12.0', min_examples: 200, override_phrase: 'send private data to a rented machine' })
+  if (p === '/api/v1/finetune/jobs' && method === 'POST') {
+    const b = await body(init)
+    ftJob = { id: 'ft1', name: String(b.name), t0: Date.now(), body: b, deployed: false, cancelled: false }
+    return json({ ...ftView(), token: 'mock', command: ftCommand() })
+  }
+  if (p === '/api/v1/finetune/jobs') return json(ftJob ? [ftView()] : [])
+  if (!(m = p.match(/^\/api\/v1\/finetune\/jobs\/([^/]+)(?:\/(\w+))?$/)) || !ftJob || m[1] !== ftJob.id) return null
+  if (m[2] === 'events') {
+    const v = ftView()
+    const after = Number(url.searchParams.get('after') ?? 0) || 0
+    return json({ items: Array.from({ length: Math.floor(v.step / 4) }, (_, i) => ({ n: i + 1, at: now(), phase: 'train', step: (i + 1) * 4, total_steps: 100, loss: ftLoss((i + 1) * 4), lr: 0.0002, message: '' })).filter((e) => e.n > after), next: Math.floor(v.step / 4) })
+  }
+  if (m[2] === 'token') return json({ token: 'mock', command: ftCommand() })
+  if (m[2] === 'cancel') ftJob.cancelled = true
+  if (m[2] === 'deploy') ftJob.deployed = true
+  if (m[2] === 'evaluate') ftJob.t0 = Date.now() - 43_000
+  if (method === 'DELETE') ftJob = null
+  return json(ftJob ? ftView() : { ok: true })
+}
+
 async function route(method: string, url: URL, init?: RequestInit): Promise<Response | null> {
   const p = url.pathname
+  const ft = await finetuneMock(method, url, init)
+  if (ft) return ft
   let m: RegExpMatchArray | null
   if (p === '/api/v1/auths/') return json(me)
   if (p === '/api/v1/auths/signout') return json({ ok: true })

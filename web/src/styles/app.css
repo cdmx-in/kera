@@ -630,3 +630,53 @@ code {
     transition: none;
   }
 }
+
+/* Fine-tuning (features/admin/finetune). The loss line draws itself in once (pathLength is 1, so the dash is one whole
+   line whatever its length); the active node of the timeline glows; score bars grow from the left; a dot travels the
+   wire to the trainer while it is awaited (distill-fly, above, runs it). Nothing moves for people who asked for less
+   motion: the line is shown whole, the bars at once, and every state is also said in words. */
+.ft-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: ft-draw 1.4s ease-out forwards;
+}
+.ft-glow {
+  animation: ft-glow 1.8s ease-in-out infinite;
+}
+.ft-grow {
+  transform-origin: left center;
+  animation: ft-grow 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+.ft-back {
+  animation-direction: reverse;
+}
+@keyframes ft-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ft-glow {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklch, var(--accent) 40%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in oklch, var(--accent) 12%, transparent);
+  }
+}
+@keyframes ft-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ft-draw {
+    animation: none;
+    stroke-dasharray: none;
+    stroke-dashoffset: 0;
+  }
+  .ft-glow,
+  .ft-grow {
+    animation: none;
+  }
+}

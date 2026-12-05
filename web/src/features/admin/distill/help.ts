@@ -59,3 +59,15 @@ export const IMPORT_GLOSSARY: Term[] = [
   { term: 'Held-out question', meaning: 'A test question of an eval set. It is never used here: any question that matches one is removed, so a later test stays fair.' },
   { term: 'Private', meaning: IMPORT_PRIVATE_NOTE },
 ]
+
+/**
+ * Words the training pages need, said once here so the two modules explain them the same way. The Fine-tuning module
+ * builds its glossary from these; the Distillation glossary above stays as it was.
+ */
+export const TRAINING_TERMS: Term[] = [
+  { term: 'Student', meaning: 'The smaller model that is trained on the kept answers, so it can answer in the same style for less. The trained copy is a new model next to the original; the original is never changed.' },
+  { term: 'Adapter', meaning: 'A small add-on file with only what training changed, a few hundred megabytes instead of a whole model. Kera puts it on top of the student when it loads it. The trainer sends it back to Kera with its progress figures.' },
+  { term: 'LoRA', meaning: 'The way the training is done: instead of rewriting the whole student, it learns a small adapter. That is why a single rented graphics card is enough, and why it is quick.' },
+  { term: 'Epoch', meaning: 'One full pass over every training example. A few passes teach the style; too many make the student remember the examples word for word instead of learning from them.' },
+  { term: 'Loss', meaning: 'A score of how far the student still is from the answers it is being taught. It should fall as training goes on. A flat line means it has stopped learning; a falling line is a good sign, not proof that it answers well. The test says that.' },
+]
