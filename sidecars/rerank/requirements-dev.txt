@@ -1,4 +1,4 @@
 pytest==9.2.0
-httpx==0.28.1
+httpx==0.29.0
 # pinned: same as requirements.txt (CI installs only the fastapi and uvicorn lines of that file, so the pin is repeated here)
 opentelemetry-api==1.45.3
