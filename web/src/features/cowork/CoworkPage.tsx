@@ -74,8 +74,9 @@ function TaskList({ tabs }: { tabs: boolean }) {
     <div className="flex h-full flex-col">
       <TopBar>
         <h1 className="flex-1 text-[15px] font-semibold">Cowork</h1>
-        <Link to="/cowork/new" data-testid="new-task" className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-bright">
-          <Plus size={15} /> New task
+        <Link to="/cowork/new" data-testid="new-task" className={cx(btnPrimary, 'h-8')}>
+          <Plus size={15} aria-hidden />
+          <span className="optical">New task</span>
         </Link>
       </TopBar>
       {tabs && <CoworkTabs active="tasks" />}
@@ -92,8 +93,9 @@ function TaskList({ tabs }: { tabs: boolean }) {
               icon={ListChecks}
               title="No tasks yet"
               action={
-                <Link to="/cowork/new" className={btnPrimary}>
-                  <Plus size={15} /> New task
+                <Link to="/cowork/new" className={cx(btnPrimary, 'h-8')}>
+                  <Plus size={15} aria-hidden />
+                  <span className="optical">New task</span>
                 </Link>
               }
             >

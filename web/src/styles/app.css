@@ -680,3 +680,10 @@ code {
     animation: none;
   }
 }
+
+/* Optical centring for button and badge labels: trim the label box to cap height and baseline, so the letters are
+   centred instead of the line box (Segoe UI's line box sits its letters about 1px low). Where text-box is
+   unsupported (Firefox, Safari < 18.2) it is a no-op. */
+@utility optical {
+  text-box: trim-both cap alphabetic;
+}

@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, ListChecks, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { CalendarClock, CircleAlert, ListChecks, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/api/client'
 import { useMe, useModels } from '@/api/queries'
 import { cx } from '@/lib/format'
@@ -14,13 +14,25 @@ import { tabCls } from '@/features/admin/Frame'
 import { ModelIcon } from '@/features/header/ModelPicker'
 import { Empty, btn, btnPrimary } from '@/features/workspace/ui'
 import { StatusBadge, TopBar } from './TaskPage'
-import { scheduleText, type Schedule } from './lib'
+import { scheduleWhen, type Schedule } from './lib'
 
 const when = (sec: number) => new Date(sec * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const nextAt = (sec: number) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' })
+/** "in 14 hours", "tomorrow": how far off an epoch-seconds time is, in the largest whole unit. */
+const away = (sec: number) => {
+  const d = sec - Date.now() / 1000
+  const a = Math.abs(d)
+  return a < 3600 ? rtf.format(Math.round(d / 60), 'minute') : a < 86400 ? rtf.format(Math.round(d / 3600), 'hour') : rtf.format(Math.round(d / 86400), 'day')
+}
 
 /** Row grid shared by the header and the rows: Task, Schedule, Next run, Last run, actions. */
-const cols = 'sm:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_11rem_minmax(0,1.3fr)_14.5rem]'
-const head = 'text-xs font-medium text-muted'
+const cols = 'sm:grid-cols-[minmax(0,2fr)_minmax(0,1.3fr)_11rem_minmax(0,1.3fr)_14rem]'
+const head = 'text-[11px] font-semibold uppercase tracking-wider text-muted'
+/** Primary and secondary buttons of this tab: h-8 because the optical label is trimmed to cap height and no longer props the height up. */
+const primary = cx(btnPrimary, 'h-8')
+const secondary = cx(btn, 'h-8')
 
 /** Tasks | Scheduled with live counts: the Workspace/Admin tab strip, shown only to people who may schedule. */
 export function CoworkTabs({ active }: { active: 'tasks' | 'scheduled' }) {
@@ -100,19 +112,23 @@ export default function Scheduled() {
     <div className="flex h-full flex-col">
       <TopBar>
         <h1 className="flex-1 text-[15px] font-semibold">Cowork</h1>
-        <Link to="/cowork/new?when=daily" data-testid="new-scheduled-task" className="inline-flex items-center gap-1.5 rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-bright">
-          <Plus size={15} /> New scheduled task
+        <Link to="/cowork/new?when=daily" data-testid="new-scheduled-task" className={primary}>
+          <Plus size={15} aria-hidden />
+          <span className="optical">New scheduled task</span>
         </Link>
       </TopBar>
       <CoworkTabs active="scheduled" />
       <div className="min-h-0 flex-1 overflow-y-auto">
         <div className="mx-auto w-full max-w-[100rem] space-y-3 p-4 sm:p-6 lg:px-8">
-          {admin && (
-            <label className="flex items-center justify-end gap-2 text-sm text-muted">
-              All users
-              <Switch checked={all} onChange={setAll} label="Show every user's scheduled tasks" testId="schedules-all" />
-            </label>
-          )}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1">
+            <p className="text-sm text-muted">Tasks the assistant starts by itself. Each run appears under Tasks.</p>
+            {admin && (
+              <label className="flex items-center gap-2 text-sm text-muted">
+                All users
+                <Switch checked={all} onChange={setAll} label="Show every user's scheduled tasks" testId="schedules-all" />
+              </label>
+            )}
+          </div>
           {jobs.isPending ? (
             <div className="grid place-items-center py-10 text-muted">
               <Spinner size={20} />
@@ -125,8 +141,9 @@ export default function Scheduled() {
               title={all ? 'Nobody has scheduled a task yet' : 'No scheduled tasks yet'}
               action={
                 !all && (
-                  <Link to="/cowork/new?when=daily" className={btnPrimary}>
-                    <Plus size={15} /> New scheduled task
+                  <Link to="/cowork/new?when=daily" className={primary}>
+                    <Plus size={15} aria-hidden />
+                    <span className="optical">New scheduled task</span>
                   </Link>
                 )
               }
@@ -135,34 +152,63 @@ export default function Scheduled() {
             </Empty>
           ) : (
             <Card>
-              <div className={cx('hidden gap-x-4 border-b border-line bg-surface-2/40 px-4 py-2 sm:grid', cols)} aria-hidden>
+              <div className={cx('hidden gap-x-4 border-b border-line bg-surface-2/50 px-5 py-2.5 sm:grid', cols)} aria-hidden>
                 <span className={head}>Task</span>
                 <span className={head}>Schedule</span>
                 <span className={head}>Next run</span>
                 <span className={head}>Last run</span>
-                <span className={head}>Actions</span>
+                <span className={cx(head, 'text-right')}>Actions</span>
               </div>
               <ul className="divide-y divide-line">
                 {jobs.data.map((j) => {
                   const m = models.data?.find((x) => x.id === j.model_id)
                   return (
-                    <li key={j.id} data-testid="schedule-row" data-id={j.id} data-enabled={j.enabled} className={cx('grid gap-x-4 gap-y-1.5 px-4 py-3 sm:items-center', cols)}>
-                      <div className="flex min-w-0 items-center gap-3">
-                        {m ? <ModelIcon m={m} size="sm" /> : <span className="size-6 shrink-0" />}
+                    <li key={j.id} data-testid="schedule-row" data-id={j.id} data-enabled={j.enabled} className={cx('grid gap-x-4 gap-y-2.5 px-5 py-4 transition-colors hover:bg-surface-2/40 sm:items-center', cols)}>
+                      <div className={cx('flex min-w-0 items-center gap-3.5', !j.enabled && 'opacity-60')}>
+                        {m ? (
+                          <ModelIcon m={m} size="md" />
+                        ) : (
+                          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-muted">
+                            <CalendarClock size={16} aria-hidden />
+                          </span>
+                        )}
                         <span className="min-w-0">
-                          <span className="block truncate font-medium">{j.title}</span>
-                          <span className="block truncate text-xs text-muted">{[m?.name ?? j.model_id, j.owner && (j.owner.name || j.owner.email)].filter(Boolean).join(' · ')}</span>
+                          <span className="line-clamp-2 break-words font-medium leading-snug" title={j.title}>
+                            {j.title}
+                          </span>
+                          <span className="mt-0.5 block truncate text-xs text-muted">{[m?.name ?? j.model_id, j.owner && (j.owner.name || j.owner.email)].filter(Boolean).join(' · ')}</span>
                         </span>
                       </div>
-                      <span className="text-sm text-muted sm:text-fg">{scheduleText(j)}</span>
-                      <span className="text-sm">{j.enabled ? <span className="text-muted sm:text-fg">
-                          <span className="sm:hidden">Next </span>
-                          {when(j.next_run_at)}
-                        </span> : <span className="rounded-full bg-surface-2 px-2 py-0.5 text-xs font-medium text-muted">Paused</span>}</span>
+                      <div className={cx('min-w-0', !j.enabled && 'opacity-60')}>
+                        <span className="inline-flex h-6 items-center gap-1.5 rounded-full bg-surface-2 px-2.5 text-xs font-medium">
+                          <CalendarClock size={13} className="text-muted" aria-hidden />
+                          <span className="optical">{scheduleWhen(j)}</span>
+                        </span>
+                        <span className="mt-1 block truncate pl-1 text-xs text-muted">{j.timezone}</span>
+                      </div>
+                      <div className="text-sm">
+                        {j.enabled ? (
+                          <>
+                            <span className="block">
+                              <span className="text-muted sm:hidden">Next </span>
+                              {nextAt(j.next_run_at)}
+                            </span>
+                            <span className="block text-xs text-muted">{away(j.next_run_at)}</span>
+                          </>
+                        ) : (
+                          <span className="inline-flex h-6 items-center gap-1 rounded-full bg-amber-500/15 px-2.5 text-xs font-medium text-amber-700 dark:text-amber-400">
+                            <Pause size={12} aria-hidden />
+                            <span className="optical">Paused</span>
+                          </span>
+                        )}
+                      </div>
                       <div className="min-w-0 text-sm">
                         {j.last_chat_id && j.last_run_at ? (
-                          <Link to={`/cowork/${j.last_chat_id}`} data-testid="last-run" className="inline-flex flex-wrap items-center gap-2 text-muted hover:text-fg">
-                            {when(j.last_run_at)}
+                          <Link to={`/cowork/${j.last_chat_id}`} data-testid="last-run" className="inline-flex flex-wrap items-center gap-x-2 gap-y-1 text-muted hover:text-fg">
+                            <span>
+                              <span className="sm:hidden">Last run </span>
+                              {when(j.last_run_at)}
+                            </span>
                             {j.last_status && <StatusBadge status={j.last_status} />}
                           </Link>
                         ) : (
@@ -170,10 +216,11 @@ export default function Scheduled() {
                         )}
                       </div>
                       {!j.owner ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5 sm:justify-end">
                           <Switch checked={j.enabled} onChange={(v) => void toggle(j, v)} label={`${j.enabled ? 'Pause' : 'Resume'} ${j.title}`} testId="schedule-enabled" />
-                          <button type="button" className={btn} disabled={busy === j.id || j.last_status === 'running'} onClick={() => void runNow(j)} data-testid="run-now">
-                            <Play size={14} /> Run now
+                          <button type="button" className={cx(secondary, 'ml-1')} disabled={busy === j.id || j.last_status === 'running'} onClick={() => void runNow(j)} data-testid="run-now">
+                            <Play size={14} aria-hidden />
+                            <span className="optical">Run now</span>
                           </button>
                           <Link to={`/cowork/new?schedule=${j.id}`} aria-label={`Edit ${j.title}`} title="Edit" data-testid="edit-schedule" className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg">
                             <Pencil size={15} />
@@ -186,8 +233,9 @@ export default function Scheduled() {
                         <span />
                       )}
                       {j.last_error && (
-                        <p data-testid="last-error" className="break-words text-xs text-red-600 sm:col-span-full dark:text-red-400">
-                          {j.last_error}
+                        <p data-testid="last-error" className="flex items-start gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-xs text-red-700 sm:col-span-full dark:text-red-400">
+                          <CircleAlert size={14} className="mt-px shrink-0" aria-hidden />
+                          <span className="min-w-0 break-words">{j.last_error}</span>
                         </p>
                       )}
                     </li>

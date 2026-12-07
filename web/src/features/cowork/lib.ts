@@ -61,16 +61,18 @@ export const minutesOf = (hhmm: string) => {
   return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : 0
 }
 
-/** The schedule in words: "Every day at 02:30 (Asia/Kolkata)". */
-export function scheduleText(s: Pick<Schedule, 'frequency' | 'at_minute' | 'weekday' | 'timezone'>): string {
-  const when = {
+/** When the schedule fires, in words: "Every day at 02:30". */
+export function scheduleWhen(s: Pick<Schedule, 'frequency' | 'at_minute' | 'weekday'>): string {
+  return {
     hourly: `Every hour at :${pad(s.at_minute % 60)}`,
     daily: `Every day at ${clock(s.at_minute)}`,
     weekdays: `Weekdays at ${clock(s.at_minute)}`,
     weekly: `Every ${WEEKDAYS[s.weekday] ?? 'week'} at ${clock(s.at_minute)}`,
   }[s.frequency]
-  return `${when} (${s.timezone})`
 }
+
+/** The schedule in words with its zone: "Every day at 02:30 (Asia/Kolkata)". */
+export const scheduleText = (s: Pick<Schedule, 'frequency' | 'at_minute' | 'weekday' | 'timezone'>) => `${scheduleWhen(s)} (${s.timezone})`
 
 /**
  * Status of the open task from its active leaf. A sent turn puts its reply in the store at once,

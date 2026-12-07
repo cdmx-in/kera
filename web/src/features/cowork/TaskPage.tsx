@@ -32,8 +32,8 @@ export function TopBar({ children }: { children: React.ReactNode }) {
 
 export function StatusBadge({ status, testId }: { status: TaskStatus; testId?: string }) {
   return (
-    <span data-testid={testId} data-status={status} className={cx('inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-xs font-medium', STATUS_TONE[status])}>
-      {STATUS_LABEL[status]}
+    <span data-testid={testId} data-status={status} className={cx('inline-flex h-5 shrink-0 items-center rounded-full px-2 text-xs font-medium', STATUS_TONE[status])}>
+      <span className="optical">{STATUS_LABEL[status]}</span>
     </span>
   )
 }
