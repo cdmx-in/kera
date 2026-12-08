@@ -10,12 +10,12 @@ const kb = (id: string): FileRef => ({ id, name: id, type: 'collection' })
 const job = (over: Partial<Schedule> = {}): Schedule => ({
   id: 'j1', title: 'Nightly', prompt: 'update the sheet', model_id: 'm1', tool_ids: ['sheets'], features: { web_search: true },
   files: [file('f1'), kb('k1')], frequency: 'weekly', at_minute: 540, weekday: 3, timezone: 'Europe/Berlin', enabled: true, notes: 'row 12',
-  next_run_at: 0, last_run_at: null, last_chat_id: null, last_status: '', last_error: '', ...over,
+  next_run_at: 0, last_run_at: null, last_chat_id: null, last_status: '', last_error: '', share_runs: false, last_share_id: null, ...over,
 })
 
 describe('initialDraft', () => {
   it('starts a new task as a run now, with the old defaults (02:00, Monday, minute 0)', () => {
-    expect(blank()).toEqual({ title: '', goal: '', collections: [], kept: [], when: 'now', time: '02:00', minute: 0, weekday: 1, timezone: zone, notes: '' })
+    expect(blank()).toEqual({ title: '', goal: '', collections: [], kept: [], when: 'now', time: '02:00', minute: 0, weekday: 1, timezone: zone, notes: '', shareRuns: false })
   })
   it('preselects the schedule of ?when= only for people who may schedule', () => {
     expect(initialDraft({ zone, schedulable: true, when: 'daily' }).when).toBe('daily')
@@ -74,7 +74,7 @@ describe('taskBody', () => {
     const b = taskBody(d, picks, false)
     expect(b).toEqual({
       title: 'first line', prompt: 'first line\nsecond', model_id: 'm1', tool_ids: ['sheets'], features: { web_search: true },
-      files: [file('old'), kb('k1'), file('up')], frequency: 'daily', at_minute: 390, weekday: 1, timezone: zone,
+      files: [file('old'), kb('k1'), file('up')], frequency: 'daily', at_minute: 390, weekday: 1, timezone: zone, share_runs: false,
     })
   })
   it('cuts a title taken from the goal at 60 characters, and keeps a given one', () => {
@@ -86,6 +86,12 @@ describe('taskBody', () => {
     expect(taskBody(d, picks, false).at_minute).toBe(15)
     expect(taskBody(d, picks, false)).not.toHaveProperty('notes')
     expect(taskBody(d, picks, true)).toHaveProperty('notes', 'n')
+  })
+  it('sends share_runs only for a scheduled task, filled from the saved task when editing', () => {
+    expect(taskBody({ ...blank(), goal: 'x', when: 'daily', shareRuns: true }, picks, false).share_runs).toBe(true)
+    expect(taskBody({ ...blank(), goal: 'x', when: 'now', shareRuns: true }, picks, false).share_runs).toBe(false)
+    expect(taskBody({ ...blank(), goal: 'x', when: 'daily' }, picks, false).share_runs).toBe(false)
+    expect(initialDraft({ zone, schedulable: true, job: job({ share_runs: true }) }).shareRuns).toBe(true)
   })
 })
 

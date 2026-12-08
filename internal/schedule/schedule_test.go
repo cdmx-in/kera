@@ -208,6 +208,85 @@ func TestDueTaskRunsOnceAndAdvances(t *testing.T) {
 	}
 }
 
+// A run is shared only when the task asks for it, once it has finished, only if its owner may share, and never
+// again after the owner unshared it by hand.
+func TestShareRunsSharesFinishedRunsOnlyOnRequest(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	f.task(t, "plain", "u1", "do the thing")
+	f.task(t, "shared", "u1", "do the thing")
+	if _, err := f.pool.Exec(ctx, `UPDATE scheduled_task SET share_runs = true WHERE id = 'shared'`); err != nil {
+		t.Fatal(err)
+	}
+	f.s.tick(ctx, time.Now())
+	f.settle(t)
+	f.s.tick(ctx, time.Now().Add(time.Second)) // the sweep runs at the start of every tick
+	if n := f.count(t, `SELECT count(*) FROM shared_chat`); n != 1 {
+		t.Fatalf("%d shared chats, want 1 (only the task that asked)", n)
+	}
+	got, err := f.s.get(ctx, "shared", "u1")
+	if err != nil || got.LastShareID == nil || !got.ShareRuns {
+		t.Fatalf("shared task: %+v %v", got, err)
+	}
+	if p, _ := f.s.get(ctx, "plain", "u1"); p.LastShareID != nil || p.ShareRuns {
+		t.Fatalf("plain task was shared: %+v", p)
+	}
+	if n := f.count(t, `SELECT count(*) FROM shared_chat WHERE share_id = $1 AND user_id = 'u1'`, *got.LastShareID); n != 1 {
+		t.Fatal("the task's share id has no snapshot")
+	}
+	if n := f.count(t, `SELECT count(*) FROM audit_event WHERE action = 'chat.share' AND actor_kind = 'service' AND actor_id = 'u1'
+		AND meta->>'scheduled_task' = 'shared'`); n != 1 {
+		t.Fatalf("%d audit events for the automatic share, want 1", n)
+	}
+	// the owner unshares by hand: the next sweep leaves it alone
+	for _, q := range []string{`DELETE FROM shared_chat`, `UPDATE chat SET share_id = NULL`} {
+		if _, err := f.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.s.shareFinished(ctx)
+	if n := f.count(t, `SELECT count(*) FROM shared_chat`); n != 0 {
+		t.Fatalf("an unshared run was shared again (%d)", n)
+	}
+}
+
+func TestShareRunsNeedsTheOwnersSharePermissionAndAFinishedRun(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	f.task(t, "t", "u1", "do the thing")
+	f.s.tick(ctx, time.Now())
+	f.settle(t)
+	// hand the finished run to a user who may not share, and ask for sharing
+	for _, q := range []string{`UPDATE scheduled_task SET share_runs = true, user_id = 'u2' WHERE id = 't'`, `UPDATE chat SET user_id = 'u2'`} {
+		if _, err := f.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.s.a.Settings.Set(ctx, "user.permissions", json.RawMessage(`{"chat":{"share":false}}`), false); err != nil {
+		t.Fatal(err)
+	}
+	f.s.shareFinished(ctx)
+	if n := f.count(t, `SELECT count(*) FROM shared_chat`); n != 0 {
+		t.Fatalf("shared although the owner may not share (%d)", n)
+	}
+	if err := f.s.a.Settings.Set(ctx, "user.permissions", json.RawMessage(`{"chat":{"share":true}}`), false); err != nil {
+		t.Fatal(err)
+	}
+	// a run still streaming is not shared
+	if _, err := f.pool.Exec(ctx, `UPDATE message SET status = 'streaming' WHERE role = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	f.s.shareFinished(ctx)
+	if n := f.count(t, `SELECT count(*) FROM shared_chat`); n != 0 {
+		t.Fatalf("a running run was shared (%d)", n)
+	}
+	if _, err := f.pool.Exec(ctx, `UPDATE message SET status = 'done' WHERE role = 'assistant'`); err != nil {
+		t.Fatal(err)
+	}
+	f.s.shareFinished(ctx)
+	if n := f.count(t, `SELECT count(*) FROM shared_chat WHERE user_id = 'u2'`); n != 1 {
+		t.Fatalf("%d shared chats once finished and allowed, want 1", n)
+	}
+}
+
 func (f *fixture) title(t *testing.T, chatID string) string {
 	t.Helper()
 	var s string
@@ -372,6 +451,22 @@ func TestAPIValidationCapAndNotes(t *testing.T) {
 	}
 	if n := f.count(t, `SELECT count(*) FROM scheduled_task WHERE notes = ''`); n != 1 {
 		t.Fatal("notes kept across a change of assistant")
+	}
+
+	// sharing runs is off by default, turned on by an edit and kept by an unrelated one
+	if made.ShareRuns {
+		t.Fatal("share_runs is on by default")
+	}
+	for _, c := range []struct {
+		body string
+		want bool
+	}{{`{"share_runs":true}`, true}, {`{"title":"Sheet 3"}`, true}, {`{"share_runs":false}`, false}} {
+		w := f.call(t, f.s.update, ada, "PUT", "/api/v1/cowork/schedules/"+made.ID, c.body)
+		var got Task
+		_ = json.Unmarshal(w.Body.Bytes(), &got)
+		if w.Code != 200 || got.ShareRuns != c.want {
+			t.Fatalf("PUT %s: %d share_runs=%v, want %v", c.body, w.Code, got.ShareRuns, c.want)
+		}
 	}
 
 	// the per-user cap

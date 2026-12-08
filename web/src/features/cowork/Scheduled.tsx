@@ -2,11 +2,12 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarClock, CircleAlert, ListChecks, Pause, Pencil, Play, Plus, Trash2 } from 'lucide-react'
+import { CalendarClock, CircleAlert, ListChecks, Pause, Link2, Pencil, Play, Plus, Trash2 } from 'lucide-react'
 import { api } from '@/api/client'
 import { useMe, useModels } from '@/api/queries'
 import { cx } from '@/lib/format'
 import { toast } from '@/stores/toast'
+import { copyShareLink } from '@/features/chat/actions'
 import { IconButton } from '@/ui/Dialog'
 import { LoadFailed, Spinner, Switch } from '@/ui/misc'
 import { Card, Confirm } from '@/features/admin/ui'
@@ -213,6 +214,18 @@ export default function Scheduled() {
                           </Link>
                         ) : (
                           <span className="text-muted">Never run</span>
+                        )}
+                        {!j.owner && j.share_runs && (
+                          <div className="mt-1 text-xs">
+                            {j.last_share_id ? (
+                              <button type="button" data-testid="copy-share-link" onClick={() => void copyShareLink(j.last_share_id!)} className="inline-flex items-center gap-1 text-muted hover:text-fg">
+                                <Link2 size={12} aria-hidden />
+                                Copy share link
+                              </button>
+                            ) : (
+                              <span data-testid="share-pending" className="text-muted">Shared: the link appears after the next run finishes</span>
+                            )}
+                          </div>
                         )}
                       </div>
                       {!j.owner ? (

@@ -5,7 +5,7 @@ import { useChat, leafOf, siblingsOf } from '@/stores/chat'
 import { useComposer } from '@/stores/composer'
 import { toast } from '@/stores/toast'
 import { queryClient } from '@/app/query'
-import { newId } from '@/lib/format'
+import { copyText, newId } from '@/lib/format'
 import { startCompletion } from './stream'
 
 function userMessage(text: string, files: FileRef[], parentId: string | null): Message {
@@ -82,4 +82,20 @@ export function switchBranch(id: string, dir: -1 | 1) {
   if (st.chatId && !st.temporary && !st.chatId.startsWith('temp:')) {
     void api(`/api/v1/chats/${encodeURIComponent(st.chatId)}`, { method: 'POST', json: { chat: { history: { currentId: leaf } } } }).catch(() => undefined)
   }
+}
+
+/** Makes the chat's read-only share link (any signed-in user can open it) and copies it. */
+export async function shareChat(id: string) {
+  try {
+    const r = await api<{ share_id?: string; id?: string }>(`/api/v1/chats/${id}/share`, { method: 'POST' })
+    await copyShareLink(r.share_id ?? r.id ?? id)
+  } catch (e) {
+    toast((e as Error).message, 'error')
+  }
+}
+
+/** Copies `/s/<shareId>` as a full link, with the usual toast. */
+export async function copyShareLink(shareId: string) {
+  const url = `${location.origin}/s/${shareId}`
+  if (await copyText(url, `Share link (copy it by hand): ${url}`)) toast('Share link copied')
 }

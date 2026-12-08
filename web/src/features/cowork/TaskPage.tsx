@@ -2,8 +2,8 @@
 import { useCallback } from 'react'
 import { Link, useParams } from 'react-router'
 import { useShallow } from 'zustand/react/shallow'
-import { ArrowLeft } from 'lucide-react'
-import { useModels } from '@/api/queries'
+import { ArrowLeft, Share2 } from 'lucide-react'
+import { can, useMe, useModels } from '@/api/queries'
 import { branchIds, useChat } from '@/stores/chat'
 import { cx } from '@/lib/format'
 import { LoadFailed, Spinner } from '@/ui/misc'
@@ -15,7 +15,7 @@ import { FileChip } from '@/features/chat/messages/FileChip'
 import { Composer } from '@/features/chat/composer/Composer'
 import { AskUserCard } from '@/features/chat/AskUserCard'
 import { ConfirmDialog } from '@/features/chat/ConfirmDialog'
-import { sendMessage } from '@/features/chat/actions'
+import { sendMessage, shareChat } from '@/features/chat/actions'
 import { stopStream } from '@/features/chat/stream'
 import { DesktopPanel } from './DesktopPanel'
 import { STATUS_LABEL, STATUS_TONE, collectOutputs, taskStatus, type TaskStatus } from './lib'
@@ -46,6 +46,7 @@ export default function TaskPage() {
   useModelSetup([], taskId, [])
   const { pending, ask, confirm } = usePending()
   const models = useModels()
+  const me = useMe().data
   const title = useChat((s) => s.title)
   const status = useChat((s) => taskStatus(s.messages, s.currentId))
   const outputs = useChat(useShallow((s) => collectOutputs(s.messages, branchIds(s.messages, s.currentId))))
@@ -64,6 +65,12 @@ export default function TaskPage() {
         <div className="min-w-0 flex-1">
           <ModelPicker />
         </div>
+        {state === 'ready' && taskId && can(me, 'chat', 'share') && (
+          <button type="button" data-testid="share-task" onClick={() => void shareChat(taskId)} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-sm hover:bg-surface-2">
+            <Share2 size={14} aria-hidden />
+            Share
+          </button>
+        )}
         {active && (
           <button type="button" data-testid="cancel-task" onClick={() => void stopStream()} className="shrink-0 rounded-lg border border-line px-2.5 py-1 text-sm hover:bg-surface-2">
             Cancel

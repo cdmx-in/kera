@@ -241,6 +241,14 @@ describe('WhenStep', () => {
     expect(h).toContain('data-testid="schedule-preview"')
     expect(h).toContain('Nobody watches a scheduled run')
   })
+  it('offers "Share each run" as a checkbox only for a scheduled task, checked as the draft says', () => {
+    expect(html(draft())).not.toContain('Share each run when it finishes')
+    const off = html(draft({ when: 'daily' }))
+    expect(off).toContain('Share each run when it finishes')
+    expect(tag(off, 'share-runs')).toContain('<label')
+    expect(off).toMatch(/type="checkbox"(?![^>]*checked)/)
+    expect(html(draft({ when: 'daily', shareRuns: true }))).toMatch(/type="checkbox"[^>]*checked/)
+  })
   it('shows a timing error', () => {
     expect(html(draft({ when: 'daily', time: '' }), false, { time: 'Pick a time of day.' })).toContain('Pick a time of day.')
   })

@@ -15,7 +15,6 @@ import (
 	"github.com/cdmx-in/kera/internal/app"
 	"github.com/cdmx-in/kera/internal/audit"
 	"github.com/cdmx-in/kera/internal/auth"
-	"github.com/cdmx-in/kera/internal/ids"
 )
 
 func init() { app.Register("chats", Mount) }
@@ -527,49 +526,9 @@ func (h *handler) move(w http.ResponseWriter, r *http.Request) {
 
 // share snapshots the chat as it is now; sharing again refreshes the snapshot.
 func (h *handler) share(w http.ResponseWriter, r *http.Request) {
-	ctx, u := r.Context(), uid(r)
-	c, err := h.s.Get(ctx, u, r.PathValue("id"))
+	ctx := r.Context()
+	c, shareID, err := h.s.Share(ctx, uid(r), r.PathValue("id"))
 	if err != nil {
-		api.Fail(w, r, err)
-		return
-	}
-	msgs, err := h.s.Messages(ctx, c.ID)
-	if err != nil {
-		api.Fail(w, r, err)
-		return
-	}
-	entries := make([]Entry, 0, len(msgs))
-	for _, m := range msgs {
-		if m.Status != "streaming" {
-			entries = append(entries, EntryOf(m))
-		}
-	}
-	cur := ""
-	if c.CurrentMessageID != nil {
-		cur = *c.CurrentMessageID
-	}
-	snap := map[string]any{"title": c.Title, "currentId": cur, "messages": entries}
-	shareID := ids.New()
-	if c.ShareID != nil {
-		shareID = *c.ShareID
-	}
-	tx, err := h.s.DB.Begin(ctx)
-	if err != nil {
-		api.Fail(w, r, err)
-		return
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `INSERT INTO shared_chat (share_id, chat_id, user_id, title, snapshot) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (share_id) DO UPDATE SET title = EXCLUDED.title, snapshot = EXCLUDED.snapshot, updated_at = now()`,
-		shareID, c.ID, u, c.Title, snap); err != nil {
-		api.Fail(w, r, err)
-		return
-	}
-	if _, err := tx.Exec(ctx, `UPDATE chat SET share_id = $2 WHERE id = $1`, c.ID, shareID); err != nil {
-		api.Fail(w, r, err)
-		return
-	}
-	if err := tx.Commit(ctx); err != nil {
 		api.Fail(w, r, err)
 		return
 	}

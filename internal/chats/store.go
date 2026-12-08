@@ -501,3 +501,48 @@ func jsonOr(v any, empty string) []byte {
 	}
 	return b
 }
+
+// Share snapshots the chat of userID as it is now and returns it with its share id; sharing again keeps the
+// id and refreshes the snapshot. Anyone signed in who has the id can read the snapshot (GET /api/v1/chats/share/{id}).
+func (s *Store) Share(ctx context.Context, userID, id string) (Chat, string, error) {
+	c, err := s.Get(ctx, userID, id)
+	if err != nil {
+		return c, "", err
+	}
+	msgs, err := s.Messages(ctx, c.ID)
+	if err != nil {
+		return c, "", err
+	}
+	entries := make([]Entry, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Status != "streaming" {
+			entries = append(entries, EntryOf(m))
+		}
+	}
+	cur := ""
+	if c.CurrentMessageID != nil {
+		cur = *c.CurrentMessageID
+	}
+	snap := map[string]any{"title": c.Title, "currentId": cur, "messages": entries}
+	shareID := ids.New()
+	if c.ShareID != nil {
+		shareID = *c.ShareID
+	}
+	tx, err := s.DB.Begin(ctx)
+	if err != nil {
+		return c, "", err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `INSERT INTO shared_chat (share_id, chat_id, user_id, title, snapshot) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (share_id) DO UPDATE SET title = EXCLUDED.title, snapshot = EXCLUDED.snapshot, updated_at = now()`,
+		shareID, c.ID, c.UserID, c.Title, snap); err != nil {
+		return c, "", err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE chat SET share_id = $2 WHERE id = $1`, c.ID, shareID); err != nil {
+		return c, "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return c, "", err
+	}
+	return c, shareID, nil
+}

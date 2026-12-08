@@ -14,7 +14,7 @@ Every event has a time, an actor (a user, an API key, an integration, the `kera`
 - **Stored secrets**: `secret.create`, `secret.update` (which of value and description changed), `secret.delete`.
 - **Pipelines and runners**: `pipeline.create`, `.update`, `.delete`, `.run`, `.run_cancel`, `.run_close`, `.script_save`, `.schedule_change`, `.stages_update`, `.env_set` (variable name, whether it is write-only, which stored secret it points at), `.env_delete`, `.token_rotate`, `.override`, `.check`, the notebook actions, `runner.create`, `runner.token_rotate`, `runner.delete`.
 - **Settings and services**: `settings.update` (the names of the settings), `guardrails.update` (a save of guardrail settings only), tool servers, hook servers, sign-in providers, model connections, skills (by name; `skill.update` with the switches it turned on or off), brand images, `integration.run`, `model.create`, `.update`, `.toggle`, `.delete`, and `config.apply` (`kera apply`, with counts per change).
-- **Data**: `knowledge.delete`, `knowledge.file_remove`, `chat.share`, `chat.unshare`, `memory.clear`, `config.export` (`kera export`), `audit.export`.
+- **Data**: `knowledge.delete`, `knowledge.file_remove`, `chat.share` (also when a scheduled task shares its runs: actor kind `service`, the owner as actor, the task in the meta), `chat.unshare`, `memory.clear`, `config.export` (`kera export`), `audit.export`.
 
 The full list, with the sentence each one becomes, is in `web/src/features/admin/audit.ts`; the admin routes and their names are in `internal/audit/actions.go`.
 

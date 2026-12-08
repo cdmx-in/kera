@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/cdmx-in/kera/internal/audit"
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/chats"
 	"github.com/cdmx-in/kera/internal/engine"
@@ -162,4 +164,46 @@ func (n *notesTool) Execute(ctx context.Context, c tools.Call) (tools.Result, er
 		return tools.Result{Content: "Notes were not saved: the scheduled task no longer exists.", IsError: true}, nil
 	}
 	return tools.Result{Content: "Notes saved for the next run."}, nil
+}
+
+// ---- sharing finished runs ----------------------------------------------------------
+
+// shareFinished shares the latest run of every task with share_runs on, once that run has finished (the run is
+// started in the background, so the tick that notices it is the first place that can tell). The owner needs the
+// chat.share permission, as for sharing by hand. shared_chat_id remembers the run, so an owner who unshares it
+// is not overruled.
+func (s *scheduler) shareFinished(ctx context.Context) {
+	rows, err := s.a.DB.Query(ctx, `SELECT t.id, t.user_id, t.last_chat_id FROM scheduled_task t
+		JOIN chat c ON c.id = t.last_chat_id JOIN message m ON m.id = c.current_message_id AND m.chat_id = c.id
+		WHERE t.share_runs AND t.shared_chat_id IS DISTINCT FROM t.last_chat_id
+		AND m.role = 'assistant' AND m.status <> 'streaming' LIMIT 50`)
+	if err != nil {
+		slog.Error("schedule: list runs to share", "err", err)
+		return
+	}
+	type job struct{ task, user, chat string }
+	jobs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (j job, err error) {
+		err = r.Scan(&j.task, &j.user, &j.chat)
+		return
+	})
+	if err != nil {
+		slog.Error("schedule: read runs to share", "err", err)
+		return
+	}
+	for _, j := range jobs {
+		if u, err := s.a.Auth.LoadUser(ctx, j.user); err != nil || !u.Can("chat.share") {
+			continue // the owner cannot share (account off, or sharing not allowed): nothing is shared
+		}
+		_, shareID, err := s.chats.Share(ctx, j.user, j.chat)
+		if err != nil {
+			slog.Warn("schedule: share run", "task", j.task, "chat", j.chat, "err", err)
+			continue
+		}
+		if _, err := s.a.DB.Exec(ctx, `UPDATE scheduled_task SET shared_chat_id = $2 WHERE id = $1`, j.task, j.chat); err != nil {
+			slog.Error("schedule: record shared run", "task", j.task, "err", err)
+		}
+		audit.Record(audit.With(ctx, s.a.DB, audit.KindService, "Scheduled task"), audit.Event{Action: "chat.share", TargetID: j.chat,
+			ActorID: j.user, ActorKind: audit.KindService, ActorLabel: "Scheduled task",
+			Meta: map[string]any{"share_id": shareID, "scheduled_task": j.task}})
+	}
 }

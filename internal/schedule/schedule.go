@@ -39,25 +39,27 @@ var (
 // Task is one scheduled task. The JSON fields are the API shape; times are
 // epoch seconds.
 type Task struct {
-	ID         string          `json:"id"`
-	Title      string          `json:"title"`
-	Prompt     string          `json:"prompt,omitempty"`
-	ModelID    string          `json:"model_id"`
-	ToolIDs    []string        `json:"tool_ids"`
-	Features   json.RawMessage `json:"features"` // null = the assistant's defaults
-	Files      json.RawMessage `json:"files,omitempty"`
-	Frequency  string          `json:"frequency"` // hourly | daily | weekdays | weekly
-	AtMinute   int             `json:"at_minute"` // minutes after local midnight; hourly: minute of the hour
-	Weekday    int             `json:"weekday"`   // weekly only, 0 = Sunday
-	Timezone   string          `json:"timezone"`
-	Enabled    bool            `json:"enabled"`
-	Notes      string          `json:"notes,omitempty"`
-	NextRunAt  int64           `json:"next_run_at"`
-	LastRunAt  *int64          `json:"last_run_at"`
-	LastChatID *string         `json:"last_chat_id"`
-	LastStatus string          `json:"last_status"` // "" | running | done | stopped | error
-	LastError  string          `json:"last_error"`
-	Owner      *Owner          `json:"owner,omitempty"` // ?all=1 only
+	ID          string          `json:"id"`
+	Title       string          `json:"title"`
+	Prompt      string          `json:"prompt,omitempty"`
+	ModelID     string          `json:"model_id"`
+	ToolIDs     []string        `json:"tool_ids"`
+	Features    json.RawMessage `json:"features"` // null = the assistant's defaults
+	Files       json.RawMessage `json:"files,omitempty"`
+	Frequency   string          `json:"frequency"` // hourly | daily | weekdays | weekly
+	AtMinute    int             `json:"at_minute"` // minutes after local midnight; hourly: minute of the hour
+	Weekday     int             `json:"weekday"`   // weekly only, 0 = Sunday
+	Timezone    string          `json:"timezone"`
+	Enabled     bool            `json:"enabled"`
+	Notes       string          `json:"notes,omitempty"`
+	NextRunAt   int64           `json:"next_run_at"`
+	LastRunAt   *int64          `json:"last_run_at"`
+	LastChatID  *string         `json:"last_chat_id"`
+	LastStatus  string          `json:"last_status"` // "" | running | done | stopped | error
+	LastError   string          `json:"last_error"`
+	ShareRuns   bool            `json:"share_runs"`      // each finished run is shared as a read-only snapshot
+	LastShareID *string         `json:"last_share_id"`   // share id of the latest run's snapshot, once it exists
+	Owner       *Owner          `json:"owner,omitempty"` // ?all=1 only
 
 	UserID   string     `json:"-"`
 	next     time.Time  // next_run_at
@@ -223,6 +225,7 @@ func (s *scheduler) release(origin string) {
 // runs once now, not once per missed slot; a task still running from its last
 // slot skips this one.
 func (s *scheduler) tick(ctx context.Context, now time.Time) {
+	s.shareFinished(ctx)
 	rows, err := s.a.DB.Query(ctx, selectTask+` WHERE t.enabled AND t.next_run_at <= $1 ORDER BY t.next_run_at LIMIT 50`, now)
 	if err != nil {
 		slog.Error("schedule: list due tasks", "err", err)
@@ -264,7 +267,7 @@ func (s *scheduler) tick(ctx context.Context, now time.Time) {
 const selectTask = `SELECT t.id, t.user_id, u.name, u.email, t.title, t.prompt, t.model_id, t.tool_ids, t.features, t.files,
 	t.frequency, t.at_minute, t.weekday, t.timezone, t.enabled, t.notes, t.next_run_at, t.last_run_at, t.last_chat_id,
 	coalesce(CASE WHEN m.status = 'streaming' THEN 'running' ELSE m.status END, ''),
-	coalesce(nullif(t.last_error, ''), CASE WHEN m.status = 'error' THEN m.error END, '')
+	coalesce(nullif(t.last_error, ''), CASE WHEN m.status = 'error' THEN m.error END, ''), t.share_runs, c.share_id
 	FROM scheduled_task t JOIN "user" u ON u.id = t.user_id
 	LEFT JOIN chat c ON c.id = t.last_chat_id
 	LEFT JOIN message m ON m.id = c.current_message_id AND m.chat_id = c.id`
@@ -276,7 +279,7 @@ func scanTasks(rows pgx.Rows) ([]*Task, error) {
 		t := &Task{}
 		if err := rows.Scan(&t.ID, &t.UserID, &t.ownerRow.Name, &t.ownerRow.Email, &t.Title, &t.Prompt, &t.ModelID,
 			&t.ToolIDs, &t.Features, &t.Files, &t.Frequency, &t.AtMinute, &t.Weekday, &t.Timezone, &t.Enabled, &t.Notes,
-			&t.next, &t.lastRun, &t.LastChatID, &t.LastStatus, &t.LastError); err != nil {
+			&t.next, &t.lastRun, &t.LastChatID, &t.LastStatus, &t.LastError, &t.ShareRuns, &t.LastShareID); err != nil {
 			return nil, fmt.Errorf("scan scheduled task: %w", err)
 		}
 		t.ownerRow.ID = t.UserID
@@ -322,6 +325,7 @@ type form struct {
 	Timezone  *string         `json:"timezone"`
 	Enabled   *bool           `json:"enabled"`
 	Notes     *string         `json:"notes"`
+	ShareRuns *bool           `json:"share_runs"`
 }
 
 func (f *form) apply(t *Task) {
@@ -350,6 +354,9 @@ func (f *form) apply(t *Task) {
 	}
 	if f.Notes != nil {
 		t.Notes = cut(*f.Notes, maxNotes)
+	}
+	if f.ShareRuns != nil {
+		t.ShareRuns = *f.ShareRuns
 	}
 }
 
@@ -459,7 +466,7 @@ func (s *scheduler) list(w http.ResponseWriter, r *http.Request) {
 	if all { // schedule and status only: never other people's goals, notes or files
 		for _, t := range ts {
 			o := t.ownerRow
-			t.Owner, t.Prompt, t.Notes, t.Files = &o, "", "", nil
+			t.Owner, t.Prompt, t.Notes, t.Files, t.LastShareID = &o, "", "", nil, nil
 		}
 	}
 	api.JSON(w, http.StatusOK, ts)
@@ -489,10 +496,10 @@ func (s *scheduler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.a.DB.Exec(ctx, `INSERT INTO scheduled_task (id, user_id, title, prompt, model_id, tool_ids, features, files,
-		frequency, at_minute, weekday, timezone, enabled, next_run_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		frequency, at_minute, weekday, timezone, enabled, next_run_at, share_runs)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		t.ID, u.ID, t.Title, t.Prompt, t.ModelID, t.ToolIDs, nullJSON(t.Features), []byte(t.Files),
-		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.schedule(time.Now())); err != nil {
+		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.schedule(time.Now()), t.ShareRuns); err != nil {
 		api.Fail(w, r, fmt.Errorf("insert scheduled task: %w", err))
 		return
 	}
@@ -527,9 +534,9 @@ func (s *scheduler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.a.DB.Exec(ctx, `UPDATE scheduled_task SET title = $3, prompt = $4, model_id = $5, tool_ids = $6, features = $7,
 		files = $8, frequency = $9, at_minute = $10, weekday = $11, timezone = $12, enabled = $13, notes = $14, next_run_at = $15,
-		updated_at = now() WHERE id = $1 AND user_id = $2`,
+		share_runs = $16, updated_at = now() WHERE id = $1 AND user_id = $2`,
 		t.ID, u.ID, t.Title, t.Prompt, t.ModelID, t.ToolIDs, nullJSON(t.Features), []byte(t.Files),
-		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.Notes, nextRun); err != nil {
+		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.Notes, nextRun, t.ShareRuns); err != nil {
 		api.Fail(w, r, fmt.Errorf("update scheduled task: %w", err))
 		return
 	}

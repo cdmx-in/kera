@@ -24,6 +24,8 @@ export interface Draft {
   timezone: string
   /** a saved task's notes for its next run (edit only) */
   notes: string
+  /** scheduled only: share each finished run as a read-only snapshot */
+  shareRuns: boolean
 }
 
 export type Action =
@@ -67,6 +69,7 @@ export function initialDraft(o: { job?: Schedule; goal?: string; when?: When; zo
     weekday: job?.weekday ?? 1,
     timezone: job?.timezone || o.zone,
     notes: job?.notes ?? '',
+    shareRuns: job?.share_runs ?? false,
   }
 }
 
@@ -92,6 +95,7 @@ export function taskBody(d: Draft, p: Picks, edit: boolean) {
     at_minute: d.when === 'hourly' ? d.minute : minutesOf(d.time),
     weekday: d.weekday,
     timezone: d.timezone,
+    share_runs: d.when !== 'now' && !!d.shareRuns,
     ...(edit ? { notes: d.notes } : {}),
   }
 }

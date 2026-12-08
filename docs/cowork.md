@@ -22,6 +22,8 @@ An app that is switched on but cannot join the run (not connected, failing, loca
 
 A scheduled task is one saved instruction. At the due time the server starts an ordinary task as the owner, with the owner's connected apps. Nobody watches it: a question is refused at once, a step that needs a confirmation is skipped and reported, and a run fails and says why when a requested app is not connected. Each run keeps notes for the next one (the assistant saves them itself, and they are cleared when the assistant changes). Runs appear under **Tasks**; the **Scheduled** tab lists the timetables.
 
+**Sharing runs.** Runs are private to the owner. To let others read them, tick **Share each run when it finishes** on the When step. Each finished run is then shared as a read-only snapshot of the whole chat (tool results included), the same as the **Share** button on a task or in the sidebar: anyone signed in who has the link can open it, and the **Scheduled** tab shows **Copy share link** for the latest run. Ticking it also shares the latest finished run. It is off by default, needs the `chat.share` permission of the owner, and each share is recorded in the audit log with the actor kind `service`. Unsharing a run by hand sticks: it is not shared again. Runs already shared stay shared when the box is cleared, until the owner unshares them.
+
 | Setting | Default | Controls |
 |---|---|---|
 | `cowork.schedule.max_per_user` | `5` | Scheduled tasks one person may keep. |

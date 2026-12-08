@@ -126,7 +126,18 @@ export function WhenStep({ draft, dispatch, errors, edit }: { draft: Draft; disp
               )}
             </div>
           </div>
-          {scheduled && <p className="mt-3 border-t border-line pt-3 text-xs leading-relaxed text-muted">Nobody watches a scheduled run: it cannot ask you questions, and a step that needs a confirmation is skipped and reported.</p>}
+          {scheduled && (
+            <div className="mt-3 space-y-3 border-t border-line pt-3">
+              <p className="text-xs leading-relaxed text-muted">Nobody watches a scheduled run: it cannot ask you questions, and a step that needs a confirmation is skipped and reported.</p>
+              <label className="flex items-start gap-2.5" data-testid="share-runs">
+                <input type="checkbox" checked={!!draft.shareRuns} onChange={(e) => set({ shareRuns: e.target.checked })} className="mt-0.5 size-4 shrink-0 accent-[var(--accent)]" />
+                <span>
+                  <span className="block text-sm font-medium">Share each run when it finishes</span>
+                  <span className="block text-xs leading-snug text-muted">Anyone signed in to Kera who has the link can read a run (a read-only snapshot of the whole chat, including what the apps returned). Off by default. Turning it on also shares the latest finished run.</span>
+                </span>
+              </label>
+            </div>
+          )}
         </section>
       </div>
     </div>

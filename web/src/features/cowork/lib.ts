@@ -44,6 +44,10 @@ export interface Schedule {
   last_chat_id: string | null
   last_status: TaskStatus | ''
   last_error: string
+  /** every finished run is shared as a read-only snapshot */
+  share_runs: boolean
+  /** share id of the latest run's snapshot; null until one is shared */
+  last_share_id: string | null
   /** only in the admin list (?all=1) */
   owner?: { id: string; name: string; email: string }
 }

@@ -9,7 +9,7 @@ import { useChat } from '@/stores/chat'
 import { useUI } from '@/stores/ui'
 import { toast } from '@/stores/toast'
 import { uiConfig } from '@/lib/ui-config'
-import { copyText, cx } from '@/lib/format'
+import { cx } from '@/lib/format'
 import { IconButton } from '@/ui/Dialog'
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from '@/ui/Menu'
 import { SearchDialog } from './SearchDialog'
@@ -17,6 +17,7 @@ import { brandMark } from '@/features/brand/Splash'
 import { canCowork } from '@/features/cowork/lib'
 import { Confirm } from '@/features/admin/ui'
 import { normalizeHistory } from '@/stores/chat'
+import { shareChat } from '@/features/chat/actions'
 import { chatToMarkdown, download, exportName } from '@/features/chat/export'
 
 const DAY = 86_400_000
@@ -62,15 +63,7 @@ function useChatMutations() {
         toast((e as Error).message, 'error')
       }
     },
-    share: async (c: ChatSummary) => {
-      try {
-        const r = await api<{ share_id?: string; id?: string }>(`/api/v1/chats/${c.id}/share`, { method: 'POST' })
-        const url = `${location.origin}/s/${r.share_id ?? r.id}`
-        if (await copyText(url, `Share link (copy it by hand): ${url}`)) toast('Share link copied')
-      } catch (e) {
-        toast((e as Error).message, 'error')
-      }
-    },
+    share: (c: ChatSummary) => shareChat(c.id),
   }
 }
 
