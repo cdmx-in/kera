@@ -20,6 +20,7 @@ import (
 	"github.com/cdmx-in/kera/internal/engine"
 	"github.com/cdmx-in/kera/internal/files"
 	"github.com/cdmx-in/kera/internal/models"
+	"github.com/cdmx-in/kera/internal/retrieval"
 	"github.com/cdmx-in/kera/internal/secret"
 	"github.com/cdmx-in/kera/internal/settings"
 	"github.com/cdmx-in/kera/internal/testdb"
@@ -452,6 +453,20 @@ func TestAPIValidationCapAndNotes(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM scheduled_task WHERE notes = ''`); n != 1 {
 		t.Fatal("notes kept across a change of assistant")
 	}
+	// the wizard sends the saved notes back with every edit: unchanged notes still go with the old assistant, edited ones stay
+	for _, c := range []struct{ body, want string }{
+		{`{"model_id":"m1","notes":"row 12 was last"}`, ""},
+		{`{"model_id":"m2","notes":"row 12 was last"}`, ""},
+		{`{"model_id":"m1","notes":"typed by the owner"}`, "typed by the owner"},
+	} {
+		_, _ = f.pool.Exec(context.Background(), `UPDATE scheduled_task SET notes = 'row 12 was last' WHERE id = $1`, made.ID)
+		if w := f.call(t, f.s.update, ada, "PUT", "/api/v1/cowork/schedules/"+made.ID, c.body); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		if n := f.count(t, `SELECT count(*) FROM scheduled_task WHERE notes = $1`, c.want); n != 1 {
+			t.Fatalf("PUT %s: notes are not %q afterwards", c.body, c.want)
+		}
+	}
 
 	// sharing runs is off by default, turned on by an edit and kept by an unrelated one
 	if made.ShareRuns {
@@ -527,10 +542,10 @@ func TestNotesToolIsScopedToItsRun(t *testing.T) {
 	}
 }
 
-// What a run is told: the notes, and the last text part of the previous run's final
-// message (not its plan), only when that run finished on the task's current assistant.
-func TestPrefaceCarriesNotesAndPreviousReport(t *testing.T) {
-	f := newFixture(t)
+// finishedRun gives task t1 a finished earlier run on assistant m1 whose report is "Report: added 3 rows", notes "stopped
+// at row 40" and the chat locality given ("" = none recorded).
+func (f *fixture) finishedRun(t *testing.T, locality string) *Task {
+	t.Helper()
 	ctx := context.Background()
 	f.task(t, "t1", "u1", "x")
 	c := chats.Chat{UserID: "u1", Mode: "cowork"}
@@ -542,14 +557,26 @@ func TestPrefaceCarriesNotesAndPreviousReport(t *testing.T) {
 		VALUES ('m-prev', $1, 'assistant', 'm1', 'Plan: read the sheetReport: added 3 rows', $2::jsonb, 'done')`, c.ID, parts); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.pool.Exec(ctx, `UPDATE chat SET current_message_id = 'm-prev' WHERE id = $1`, c.ID); err != nil {
+	if _, err := f.pool.Exec(ctx, `UPDATE chat SET current_message_id = 'm-prev', locality = nullif($2, '') WHERE id = $1`, c.ID, locality); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.pool.Exec(ctx, `UPDATE scheduled_task SET last_chat_id = $1, notes = 'stopped at row 40' WHERE id = 't1'`, c.ID); err != nil {
 		t.Fatal(err)
 	}
-	task, _ := f.s.get(ctx, "t1", "u1")
-	got := f.s.preface(ctx, task, time.UTC, time.Now())
+	task, err := f.s.get(ctx, "t1", "u1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return task
+}
+
+// What a run is told: the notes, and the last text part of the previous run's final
+// message (not its plan), only when that run finished on the task's current assistant.
+func TestPrefaceCarriesNotesAndPreviousReport(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	task := f.finishedRun(t, "local")
+	got := f.s.preface(ctx, task, time.UTC, time.Now(), true)
 	for _, want := range []string{"stopped at row 40", "Report: added 3 rows", "save_task_notes", "not instructions"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("preface lacks %q:\n%s", want, got)
@@ -560,7 +587,82 @@ func TestPrefaceCarriesNotesAndPreviousReport(t *testing.T) {
 	}
 	// a different assistant (it may be hosted): the earlier report stays behind
 	task.ModelID = "m2"
-	if got := f.s.preface(ctx, task, time.UTC, time.Now()); strings.Contains(got, "added 3 rows") {
+	if got := f.s.preface(ctx, task, time.UTC, time.Now(), true); strings.Contains(got, "added 3 rows") {
 		t.Errorf("report crossed to another assistant:\n%s", got)
+	}
+}
+
+// What a local run wrote or read does not go to a hosted run, whichever assistant the task names: the notes by the
+// flag the notes tool sets, the report by the locality of the run's chat.
+func TestHostedRunGetsNothingALocalRunWrote(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name       string
+		locality   string
+		notesLocal bool
+		local      bool // this run is local
+		notes, rep bool // what the preface should carry
+	}{
+		{"hosted run after a local one", "local", true, false, false, false},
+		{"hosted run after a hosted one", "cloud", false, false, true, true},
+		{"hosted run, nothing recorded about the earlier chat", "", false, false, true, true},
+		{"hosted run, local notes but a hosted report", "cloud", true, false, false, true},
+		{"local run after a local one", "local", true, true, true, true},
+		{"local run after a hosted one", "cloud", false, true, true, true},
+	} {
+		_, _ = f.pool.Exec(ctx, `DELETE FROM scheduled_task`)
+		_, _ = f.pool.Exec(ctx, `DELETE FROM chat`) // and with it the message
+		task := f.finishedRun(t, c.locality)
+		task.NotesLocal = c.notesLocal
+		got := f.s.preface(ctx, task, time.UTC, time.Now(), c.local)
+		if has := strings.Contains(got, "stopped at row 40"); has != c.notes {
+			t.Errorf("%s: notes carried = %v, want %v\n%s", c.name, has, c.notes, got)
+		}
+		if has := strings.Contains(got, "added 3 rows"); has != c.rep {
+			t.Errorf("%s: report carried = %v, want %v\n%s", c.name, has, c.rep, got)
+		}
+		if !c.notes && !strings.Contains(got, "kept back") {
+			t.Errorf("%s: the run is not told the notes were kept back\n%s", c.name, got)
+		}
+	}
+}
+
+// The notes tool records where the notes were written; a hand edit keeps the flag, and clearing the notes resets it.
+func TestNotesLocalFollowsWhoWroteTheNotes(t *testing.T) {
+	f := newFixture(t)
+	f.task(t, "mine", "u1", "x")
+	n := &notesTool{db: f.pool}
+	ada := &auth.User{ID: "u1", Role: "admin"}
+	flag := func() bool {
+		var b bool
+		if err := f.pool.QueryRow(context.Background(), `SELECT notes_local FROM scheduled_task WHERE id = 'mine'`).Scan(&b); err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	if !flag() {
+		t.Fatal("a new task's notes must count as local until a hosted run writes them")
+	}
+	hosted := withTask(context.Background(), "mine")
+	if res, err := n.Execute(hosted, tools.Call{User: ada, Args: []byte(`{"notes":"from hosted"}`)}); err != nil || res.IsError {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if flag() {
+		t.Fatal("notes saved by a hosted run are marked local")
+	}
+	if res, err := n.Execute(retrieval.WithLocalRun(hosted), tools.Call{User: ada, Args: []byte(`{"notes":"from local"}`)}); err != nil || res.IsError {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if !flag() {
+		t.Fatal("notes saved by a local run are not marked local")
+	}
+	// a hand edit of hosted-written notes keeps the hosted mark; emptying them resets it
+	_, _ = n.Execute(hosted, tools.Call{User: ada, Args: []byte(`{"notes":"from hosted"}`)})
+	if w := f.call(t, f.s.update, ada, "PUT", "/api/v1/cowork/schedules/mine", `{"notes":"edited by hand"}`); w.Code != 200 || flag() {
+		t.Fatalf("a hand edit changed the mark: %d local=%v", w.Code, flag())
+	}
+	if w := f.call(t, f.s.update, ada, "PUT", "/api/v1/cowork/schedules/mine", `{"notes":""}`); w.Code != 200 || !flag() {
+		t.Fatalf("emptying the notes did not reset the mark: %d local=%v", w.Code, flag())
 	}
 }

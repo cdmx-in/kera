@@ -61,7 +61,9 @@ type Task struct {
 	LastShareID *string         `json:"last_share_id"`   // share id of the latest run's snapshot, once it exists
 	Owner       *Owner          `json:"owner,omitempty"` // ?all=1 only
 
-	UserID   string     `json:"-"`
+	UserID     string `json:"-"`
+	NotesLocal bool   `json:"-"` // a local run wrote the notes (or it is unknown): a hosted run is not given them
+
 	next     time.Time  // next_run_at
 	lastRun  *time.Time // last_run_at
 	ownerRow Owner
@@ -267,7 +269,7 @@ func (s *scheduler) tick(ctx context.Context, now time.Time) {
 const selectTask = `SELECT t.id, t.user_id, u.name, u.email, t.title, t.prompt, t.model_id, t.tool_ids, t.features, t.files,
 	t.frequency, t.at_minute, t.weekday, t.timezone, t.enabled, t.notes, t.next_run_at, t.last_run_at, t.last_chat_id,
 	coalesce(CASE WHEN m.status = 'streaming' THEN 'running' ELSE m.status END, ''),
-	coalesce(nullif(t.last_error, ''), CASE WHEN m.status = 'error' THEN m.error END, ''), t.share_runs, c.share_id
+	coalesce(nullif(t.last_error, ''), CASE WHEN m.status = 'error' THEN m.error END, ''), t.share_runs, c.share_id, t.notes_local
 	FROM scheduled_task t JOIN "user" u ON u.id = t.user_id
 	LEFT JOIN chat c ON c.id = t.last_chat_id
 	LEFT JOIN message m ON m.id = c.current_message_id AND m.chat_id = c.id`
@@ -279,7 +281,7 @@ func scanTasks(rows pgx.Rows) ([]*Task, error) {
 		t := &Task{}
 		if err := rows.Scan(&t.ID, &t.UserID, &t.ownerRow.Name, &t.ownerRow.Email, &t.Title, &t.Prompt, &t.ModelID,
 			&t.ToolIDs, &t.Features, &t.Files, &t.Frequency, &t.AtMinute, &t.Weekday, &t.Timezone, &t.Enabled, &t.Notes,
-			&t.next, &t.lastRun, &t.LastChatID, &t.LastStatus, &t.LastError, &t.ShareRuns, &t.LastShareID); err != nil {
+			&t.next, &t.lastRun, &t.LastChatID, &t.LastStatus, &t.LastError, &t.ShareRuns, &t.LastShareID, &t.NotesLocal); err != nil {
 			return nil, fmt.Errorf("scan scheduled task: %w", err)
 		}
 		t.ownerRow.ID = t.UserID
@@ -520,8 +522,11 @@ func (s *scheduler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	old := *t
 	f.apply(t)
-	if t.ModelID != old.ModelID && f.Notes == nil {
+	if t.ModelID != old.ModelID && t.Notes == old.Notes { // the edit form sends the saved notes back, so "unchanged" counts too
 		t.Notes = "" // notes written under one assistant never go to another (it may be hosted)
+	}
+	if t.Notes == "" {
+		t.NotesLocal = true // nothing left to trust: the next notes are judged by who writes them
 	}
 	if err := s.validate(ctx, u, t); err != nil {
 		api.Fail(w, r, err)
@@ -534,9 +539,9 @@ func (s *scheduler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := s.a.DB.Exec(ctx, `UPDATE scheduled_task SET title = $3, prompt = $4, model_id = $5, tool_ids = $6, features = $7,
 		files = $8, frequency = $9, at_minute = $10, weekday = $11, timezone = $12, enabled = $13, notes = $14, next_run_at = $15,
-		share_runs = $16, updated_at = now() WHERE id = $1 AND user_id = $2`,
+		share_runs = $16, notes_local = $17, updated_at = now() WHERE id = $1 AND user_id = $2`,
 		t.ID, u.ID, t.Title, t.Prompt, t.ModelID, t.ToolIDs, nullJSON(t.Features), []byte(t.Files),
-		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.Notes, nextRun, t.ShareRuns); err != nil {
+		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.Notes, nextRun, t.ShareRuns, t.NotesLocal); err != nil {
 		api.Fail(w, r, fmt.Errorf("update scheduled task: %w", err))
 		return
 	}

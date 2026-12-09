@@ -15,6 +15,7 @@ import (
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/chats"
 	"github.com/cdmx-in/kera/internal/engine"
+	"github.com/cdmx-in/kera/internal/retrieval"
 	"github.com/cdmx-in/kera/internal/tools"
 )
 
@@ -50,6 +51,10 @@ func (s *scheduler) run(ctx context.Context, t *Task, now time.Time) (chatID str
 			return "", fmt.Errorf("the saved feature switches are unreadable: %w", err)
 		}
 	}
+	m, err := s.e.Models.Resolve(ctx, u, t.ModelID) // Start resolves it again; here it tells whether this run is local
+	if err != nil {
+		return "", err
+	}
 	loc := location(t.Timezone)
 	c := &chats.Chat{UserID: t.UserID, ModelIDs: []string{t.ModelID}, Mode: "cowork",
 		Title: t.Title + " · " + now.In(loc).Format("2 Jan 15:04"), Meta: map[string]any{"scheduled_task": t.ID}}
@@ -58,7 +63,7 @@ func (s *scheduler) run(ctx context.Context, t *Task, now time.Time) (chatID str
 	}
 	req.ChatID = c.ID
 	req.UserMessage = &engine.UserMessage{Content: t.Prompt, Files: t.Files}
-	req.Preface = s.preface(ctx, t, loc, now)
+	req.Preface = s.preface(ctx, t, loc, now, m.Local)
 	if _, err = s.e.Start(ctx, u, req); err != nil {
 		if e := s.chats.Delete(ctx, t.UserID, c.ID); e != nil {
 			slog.Warn("delete the chat of a task that did not start", "chat", c.ID, "err", e)
@@ -70,8 +75,10 @@ func (s *scheduler) run(ctx context.Context, t *Task, now time.Time) (chatID str
 
 // previousReport is the closing report of the task's last run: the last text
 // part of its final message (the message's content starts with the plan), only
-// when that run finished and used the task's current assistant.
-func (s *scheduler) previousReport(ctx context.Context, t *Task) string {
+// when that run finished and used the task's current assistant. A run on a hosted
+// model is not given the report of a local run (what a local run read must not
+// reach a hosted provider); the chat's locality says whether that run was local.
+func (s *scheduler) previousReport(ctx context.Context, t *Task, local bool) string {
 	if t.LastChatID == nil {
 		return ""
 	}
@@ -80,7 +87,8 @@ func (s *scheduler) previousReport(ctx context.Context, t *Task) string {
 			CASE WHEN jsonb_typeof(m.parts) = 'array' THEN m.parts ELSE '[]'::jsonb END) WITH ORDINALITY x(p, i)
 			WHERE p->>'type' = 'text' ORDER BY i DESC LIMIT 1), '')
 		FROM chat c JOIN message m ON m.id = c.current_message_id
-		WHERE c.id = $1 AND m.role = 'assistant' AND m.status = 'done' AND m.model_id = $2`, *t.LastChatID, t.ModelID).Scan(&report)
+		WHERE c.id = $1 AND m.role = 'assistant' AND m.status = 'done' AND m.model_id = $2
+			AND ($3 OR c.locality IS DISTINCT FROM 'local')`, *t.LastChatID, t.ModelID, local).Scan(&report)
 	if err != nil {
 		return "" // no such run, or it did not finish: nothing to carry over
 	}
@@ -88,9 +96,13 @@ func (s *scheduler) previousReport(ctx context.Context, t *Task) string {
 }
 
 // preface is what the model is told before the goal: the saved notes and the
-// previous report, labelled as data from earlier runs.
-func (s *scheduler) preface(ctx context.Context, t *Task, loc *time.Location, now time.Time) string {
-	notes, report := strings.TrimSpace(t.Notes), s.previousReport(ctx, t)
+// previous report, labelled as data from earlier runs. local says the run is on a
+// local model; a hosted run is not given notes a local run wrote.
+func (s *scheduler) preface(ctx context.Context, t *Task, loc *time.Location, now time.Time, local bool) string {
+	notes, report := strings.TrimSpace(t.Notes), s.previousReport(ctx, t, local)
+	if notes != "" && t.NotesLocal && !local {
+		notes = "(kept back: a run on a local model wrote them and this run uses a hosted one; write fresh notes)"
+	}
 	if notes == "" {
 		notes = "(none yet; this may be the first run)"
 	}
@@ -156,7 +168,8 @@ func (n *notesTool) Execute(ctx context.Context, c tools.Call) (tools.Result, er
 		return tools.Result{Content: "Notes were not saved: this is not a scheduled run, or the arguments are unreadable.", IsError: true}, nil
 	}
 	notes := cut(strings.TrimSpace(a.Notes), maxNotes)
-	tag, err := n.db.Exec(ctx, `UPDATE scheduled_task SET notes = $3, updated_at = now() WHERE id = $1 AND user_id = $2`, id, c.User.ID, notes)
+	tag, err := n.db.Exec(ctx, `UPDATE scheduled_task SET notes = $3, notes_local = $4, updated_at = now() WHERE id = $1 AND user_id = $2`,
+		id, c.User.ID, notes, retrieval.IsLocalRun(ctx))
 	if err != nil {
 		return tools.Result{}, fmt.Errorf("save task notes: %w", err)
 	}
