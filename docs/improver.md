@@ -41,9 +41,11 @@ what the rule thinks of it. That is advice: nothing a person did is reverted.
 
 Then the round goes on:
 
-1. The improver reads the instructions, the scores, the wrong and weakest **dev** answers, what happened to earlier
-   proposals, the rule and the **recipe** (how to write proposals), and proposes new instructions and, if you allow it,
-   another base model or reasoning effort. A reply that cannot be used is refused and asked again; the third ends the round.
+1. The improver reads the instructions, the scores, the wrong and weakest **dev** answers with the tool calls behind
+   them (up to 8 an answer) and the tokens each used, the lines earlier proposals changed and how they did, the rule and
+   the **recipe** (how to write proposals), and proposes new instructions and, if you allow it, another base model or
+   reasoning effort. It is told that every added rule and tool call costs tokens, so it should make room as it adds.
+   A reply that cannot be used is refused and asked again; the third ends the round.
 2. You **approve** or **reject** the proposal. You cannot edit it. A rejection needs a reason, which the improver reads.
 3. An approved version is measured the same way: dev once, held-out twice. The rule alone keeps it or rolls it back; what
    the improver says about its own proposal changes nothing. Users keep the old version until it is kept.
@@ -85,7 +87,8 @@ tool servers) and, through the chat search tool, **its earlier chats**, also cha
 
 - The **judge** receives every question, reference answer and answer, the held-out ones too.
 - The **improver** receives the current instructions, and the dev questions with their reference answers, answers, judge
-  notes and error messages.
+  notes, error messages and tool calls: each tool's name and arguments (what was searched for) and the size of what it
+  returned, not the text. An argument that quotes a held-out question is left out.
 
 Answers can quote what the tools returned, so with a hosted judge or improver that text leaves your servers. Pick local
 ones, or run rounds from an account whose chats and connections hold nothing private. The answers and tool results are
@@ -150,8 +153,9 @@ prompt. A script that calls a Kera assistant is covered by that assistant's targ
 
 ## Models with a short context
 
-The improver's prompt holds up to 25 questions with answers, often 10,000 to 20,000 tokens. A local model that serves a
-shorter context cuts it off without an error: set `num_ctx` (Ollama) high enough on the model you use as improver.
+The improver's prompt holds up to 25 questions with answers and their tool calls, often 10,000 to 20,000 tokens and
+with long answers and many tool calls over 30,000. A local model that serves a shorter context cuts it off without an
+error: set `num_ctx` (Ollama) high enough on the model you use as improver.
 
 ## Local models
 

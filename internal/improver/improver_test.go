@@ -326,6 +326,9 @@ func TestEvaluationHasNoSideEffects(t *testing.T) {
 	if got := g.count(traces); got != before {
 		t.Fatalf("evaluating left %d rows behind", got-before)
 	}
+	if prompt := g.fake.improverCalls()[0].User; !strings.Contains(prompt, "1. app_tool {}: returned ") || strings.Contains(prompt, "a long tool result") {
+		t.Fatalf("the improver reads the call, not what it returned:\n%s", prompt)
+	}
 	for _, c := range g.fake.sent() {
 		if isImprover(c) && len(c.Tools) > 0 {
 			t.Fatal("the improver gets no tools")

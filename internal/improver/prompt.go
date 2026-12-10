@@ -21,15 +21,17 @@ import (
 
 const (
 	builtinRecipe = `- For each wrong answer, name the mistake and add one short rule that would have prevented it; merge duplicate rules.
-- Add a rule for a right but weak answer only when the weakness repeats.
-- Keep the earlier rules unless a round showed that one of them caused a mistake.
+- Add a rule for a right but weak answer only when the weakness repeats. Leave alone what the answers already get right.
+- When you add a rule, make room: merge or shorten others. Remove a rule when a round showed that it caused a mistake or changed nothing.
 - Change the model or the reasoning effort only when the scores point at the model, and only to an allowed one.
 - In the reason, say which mistake each change answers.`
 
-	proposalFraming = `You improve the instructions of an AI assistant. You are given its current instructions, its scores, its answers to a set of development questions and what happened to earlier proposals. Propose one better version. The proposal is measured on other questions that you never see, so write general rules: do not copy questions or reference answers into the instructions.
+	proposalFraming = `You improve the instructions of an AI assistant. You are given its current instructions, its scores, its answers to a set of development questions with the tool calls behind them, and what earlier proposals changed and how they did. Propose one better version. The proposal is measured on other questions that you never see, so write general rules: do not copy questions or reference answers into the instructions.
+
+Read the tool calls to find the step where an answer went wrong, and fix that step. The instructions cost tokens on every answer, and so does every tool call they ask for: when you add a rule, shorten, merge or remove others, so that the instructions do not only grow.
 
 Reply with exactly these four tags and nothing else:
-<reason>why, and which mistake each change answers</reason>
+<reason>why, and for each change the mistake it answers and the tool calls that show it, if any</reason>
 <model>the base model id</model>
 <effort>the reasoning effort: low, medium or high, or nothing for no setting</effort>
 <instructions>the complete new instructions, not only the change</instructions>`
@@ -46,6 +48,7 @@ Reply with exactly these two tags and nothing else:
 	maxInstructions     = 32 << 10
 	leftOut             = "(left out: it quotes a held-out question)"
 	clipQuestion, clipA = 2000, 1500
+	maxCalls, clipArgs  = 8, 200 // tool calls shown under one answer
 )
 
 var efforts = []string{"", "low", "medium", "high"}
@@ -143,7 +146,32 @@ func pickRows(rows []evals.Row) (wrong, weak []evals.Row) {
 	return wrong[:min(len(wrong), maxWrong)], weak[:min(len(weak), maxWeak)]
 }
 
-func writeRows(b *strings.Builder, title string, rows []evals.Row, facts map[string]int) {
+// writeCalls says what the assistant did on the way to an answer. What the tools returned is left out, only its size is
+// told: it is knowledge-base text, which can hold a held-out answer in other words.
+func writeCalls(b *strings.Builder, row evals.Row, cases []evals.Case) {
+	u := row.Usage
+	fmt.Fprintf(b, "Tokens used: %d. Tool calls: %d\n", max(u.TotalTokens, u.PromptTokens+u.CompletionTokens), len(row.Tools))
+	for i, c := range row.Tools {
+		if i == maxCalls {
+			fmt.Fprintf(b, "  and %d more\n", len(row.Tools)-maxCalls)
+			break
+		}
+		args := strings.Join(strings.Fields(string(c.Args)), " ")
+		if quotesHeldOut(args, cases) {
+			args = leftOut
+		}
+		got := fmt.Sprintf("returned %d characters", len(c.Result))
+		switch r := strings.TrimSpace(c.Result); {
+		case c.Error:
+			got = "failed"
+		case r == "" || r == "[]" || r == "{}":
+			got = "returned nothing"
+		}
+		fmt.Fprintf(b, "  %d. %s %s: %s\n", i+1, c.Name, clip(args, clipArgs), got)
+	}
+}
+
+func writeRows(b *strings.Builder, title string, rows []evals.Row, facts map[string]int, cases []evals.Case) {
 	if len(rows) == 0 {
 		return
 	}
@@ -160,6 +188,7 @@ func writeRows(b *strings.Builder, title string, rows []evals.Row, facts map[str
 		n := facts[row.CaseID]
 		fmt.Fprintf(b, "\nQuestion: %s\nReference answer: %s\nThe assistant's answer: %s\nJudge: %s (%s)\nRequired facts in the answer: %d of %d. In what the tools returned: %s\n",
 			clip(row.Q, clipQuestion), clip(row.Ref, clipA), clip(row.Answer, clipA), grade, row.JudgeNote, int(math.Round(row.Facts*float64(n))), n, evidence)
+		writeCalls(b, row, cases)
 		if row.Error != "" {
 			fmt.Fprintf(b, "The run failed: %s\n", clip(row.Error, 300))
 		}
@@ -193,12 +222,46 @@ func verdictLine(r *Result) string {
 	return r.Code + ": " + strings.Join(parts, "; ")
 }
 
+// changedLines lists the lines a proposal added to and removed from the instructions it started from.
+// ponytail: a set difference of lines, so a moved line is no change; instructions are lists of rules, not code.
+func changedLines(before, after string) string {
+	lines := func(s string) (out []string) {
+		for l := range strings.SplitSeq(s, "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				out = append(out, l)
+			}
+		}
+		return out
+	}
+	var b strings.Builder
+	only := func(mark string, in, notIn []string) {
+		for _, l := range in {
+			if !slices.Contains(notIn, l) {
+				fmt.Fprintf(&b, "    %s %s\n", mark, l)
+			}
+		}
+	}
+	was, now := lines(before), lines(after)
+	only("+", now, was)
+	only("-", was, now)
+	return strings.TrimRight(b.String(), "\n")
+}
+
 // history renders the proposals of the target's last five rounds.
 func (s *Service) history(ctx context.Context, t Target, cases []evals.Case) (string, error) {
 	vs, err := s.versionsWhere(ctx, `target_id = $1 AND origin = 'improver' AND round_id IN
 		(SELECT id FROM improver_round WHERE target_id = $1 ORDER BY created_at DESC LIMIT 5)`, t.ID)
 	if err != nil {
 		return "", err
+	}
+	// what each proposal started from, which can be older than those rounds
+	all, err := s.versionsWhere(ctx, `target_id = $1`, t.ID)
+	if err != nil {
+		return "", err
+	}
+	instructions := map[string]string{}
+	for _, v := range all {
+		instructions[v.ID] = v.Instructions
 	}
 	safe := func(text string) string {
 		if quotesHeldOut(text, cases) {
@@ -209,6 +272,11 @@ func (s *Service) history(ctx context.Context, t Target, cases []evals.Case) (st
 	var b strings.Builder
 	for _, v := range slices.Backward(vs) { // oldest first
 		fmt.Fprintf(&b, "- Proposal (%s, model %s, effort %q): %s\n  Result: %s\n", v.Status, safe(v.Model), safe(v.Effort), safe(v.Reason), verdictLine(v.Verdict))
+		if before, ok := instructions[v.ParentID]; ok && v.Status != "refused" {
+			if d := changedLines(before, v.Instructions); d != "" {
+				fmt.Fprintf(&b, "  Lines it changed:\n%s\n", safe(d))
+			}
+		}
 		switch {
 		case v.Note == "":
 		case v.Status == "refused":
@@ -278,8 +346,8 @@ func (s *Service) proposalPrompt(ctx context.Context, r *Round, t Target, cur Ve
 	}
 	b.WriteString("\n## Answers to the development questions\n")
 	wrong, weak := pickRows(rows)
-	writeRows(&b, "Wrong answers", wrong, facts)
-	writeRows(&b, "Right answers that stand on the least", weak, facts)
+	writeRows(&b, "Wrong answers", wrong, facts, set.Cases)
+	writeRows(&b, "Right answers that stand on the least", weak, facts, set.Cases)
 	return proposalFraming, b.String(), nil
 }
 

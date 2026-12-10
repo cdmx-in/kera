@@ -314,7 +314,8 @@ func TestImproverNeverSeesHeldOut(t *testing.T) {
 			t.Fatalf("call %d saw held-out text:\n%s", i, c.User)
 		}
 	}
-	for _, want := range []string{"Held-out questions (you only get these numbers): judge 25.0", "q-dev-2", "too vague for me", "say more about format", "judge 25 -> 100"} {
+	for _, want := range []string{"Held-out questions (you only get these numbers): judge 25.0", "q-dev-2", "too vague for me", "say more about format", "judge 25 -> 100",
+		"Lines it changed:\n    + You help. BETTER", "Tokens used: "} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no prompt has %q: the test would prove nothing", want)
 		}
