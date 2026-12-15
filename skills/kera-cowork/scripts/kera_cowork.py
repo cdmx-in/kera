@@ -101,6 +101,8 @@ def call(method, path, body=None, auth=True, base=None, timeout=60):
         die("refusing: the request host differs from the Kera address")
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method=method)
+    # Cloudflare answers 403 to urllib's default agent ("Python-urllib/3.x"), so a Kera behind it needs a name of our own.
+    req.add_header("User-Agent", f"kera-cowork-skill/{local_version()}")
     if auth and key:
         req.add_header("Authorization", "Bearer " + key)
     if data is not None:
@@ -239,7 +241,11 @@ def c_whoami(a):
 
 
 def _unpack(blob, dest):
-    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+    try:
+        z = zipfile.ZipFile(io.BytesIO(blob))
+    except zipfile.BadZipFile:  # an older Kera answers this path with its web page (status 200); a proxy may send a challenge page
+        die("refusing the update: the server did not send a zip (is this Kera new enough to offer the skill?)")
+    with z:
         for n in z.namelist():
             p = Path(n)
             if p.is_absolute() or ".." in p.parts or p.parts[:1] != ("kera-cowork",):

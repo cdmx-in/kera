@@ -33,12 +33,13 @@ class Fake:
     """routes: {(METHOD, path): (status, obj | bytes)}; log: [(METHOD, path, authorization)]."""
 
     def __init__(self):
-        self.routes, self.log = {}, []
+        self.routes, self.log, self.agents = {}, [], []
         fake = self
 
         class H(BaseHTTPRequestHandler):
             def _do(self):
                 fake.log.append((self.command, self.path, self.headers.get("Authorization")))
+                fake.agents.append(self.headers.get("User-Agent"))
                 n = int(self.headers.get("Content-Length") or 0)
                 if n:
                     fake.last_body = json.loads(self.rfile.read(n))
@@ -160,6 +161,19 @@ class T(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertNotIn("elsewhere", out)
         self.assertNotIn(KEY, out + err)
+
+    def test_every_request_names_itself_so_cloudflare_does_not_refuse_it(self):
+        # a Kera behind Cloudflare answers 403 to urllib's default "Python-urllib/3.x"
+        self.fake.routes[("GET", "/api/v1/cowork/schedules")] = (200, [])
+        self.fake.routes[("GET", "/api/version")] = (200, {"version": "v1"})
+        self.fake.routes[("GET", "/downloads/kera-cowork-skill.zip")] = (200, zip_of(
+            {"kera-cowork/SKILL.md": "new", "kera-cowork/VERSION": "v2.0.0", "kera-cowork/scripts/kera_cowork.py": "# new"}))
+        self._installed("v1.0.0")
+        run("tasks")
+        run("version")
+        run("update", "--yes")  # public routes too: the zip and the version
+        self.assertGreaterEqual(len(self.fake.agents), 4)
+        self.assertTrue(all(a and a.startswith("kera-cowork-skill/") for a in self.fake.agents), self.fake.agents)
 
     def test_only_one_of_the_two_env_vars_is_refused(self):
         del os.environ["KERA_API_KEY"]
@@ -285,6 +299,16 @@ class T(unittest.TestCase):
             self.assertIn("refusing the update", err)
             self.assertEqual((d / "VERSION").read_text(), "v1.0.0")
             self.assertFalse((d.parent.parent / "evil.txt").exists())
+
+    def test_update_says_so_when_the_server_sends_a_page_and_not_a_zip(self):
+        d = self._installed("v1.0.0")
+        self.fake.routes[("GET", "/api/version")] = (200, {"version": "v2.0.0"})
+        self.fake.routes[("GET", "/downloads/kera-cowork-skill.zip")] = (200, b"<!doctype html><title>Kera</title>")
+        code, _, err = run("update", "--yes")
+        self.assertNotEqual(code, 0)
+        self.assertIn("did not send a zip", err)
+        self.assertNotIn("Traceback", err)
+        self.assertEqual((d / "VERSION").read_text(), "v1.0.0")
 
     def test_version_hint_is_printed_once_a_day(self):
         self._installed("v1.0.0")
