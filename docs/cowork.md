@@ -48,3 +48,25 @@ On the Review step, **Run a test** runs the task once, now, with exactly the set
 | `POST /api/v1/cowork/schedules/preview` | `features.cowork_schedule` | Body `{frequency, at_minute, weekday, timezone}`; answers `{runs: [epoch seconds, ...]}`, the next three runs. |
 | `POST /api/v1/cowork/test-run` | `features.cowork` | Body as for a schedule (`prompt`, `model_id`, `tool_ids`, `features`, `files`, optional `title`); starts a read-only test and answers `{chat_id}`. |
 | `GET /api/v1/cowork` | `features.cowork` | The task list; a test run has `"test": true`. |
+
+## Build and tune tasks with Claude Code
+
+A person can give Claude Code the **kera-cowork** skill, which drafts a scheduled task from a goal, tests it, reads how the last runs went (tool calls, failures, repeated calls, tokens) and proposes a better instruction. It works with the person's own API key, so it can only see and change that person's tasks, and it needs `features.api_keys`, `features.cowork` and, to save tasks, `features.cowork_schedule`.
+
+Every install serves the skill that matches the version it runs, as a zip built into the server: `GET /downloads/kera-cowork-skill.zip` (public, no key; it holds nothing of this install). **Settings > Account** shows the commands with this server's address filled in. By hand:
+
+```sh
+# install or update (macOS, Linux); for one project only, use -d .claude/skills/
+curl -fsSL https://kera.example.com/downloads/kera-cowork-skill.zip -o /tmp/kera-cowork-skill.zip && unzip -qo /tmp/kera-cowork-skill.zip -d ~/.claude/skills/
+# connect: the person types the key (hidden); it is saved with mode 600 under ~/.config/kera-cowork
+python3 ~/.claude/skills/kera-cowork/scripts/kera_cowork.py setup --url https://kera.example.com
+# later: update from inside the skill (also removes dropped files), or check versions
+python3 ~/.claude/skills/kera-cowork/scripts/kera_cowork.py update
+python3 ~/.claude/skills/kera-cowork/scripts/kera_cowork.py version
+```
+
+- It calls only the Cowork routes in the table above, `GET /api/models`, `GET /api/v1/tools/`, `GET /api/v1/auths/` and `GET /api/v1/chats/{id}`, as the key's owner. An API key has no scopes: it can do what its owner can, so treat it like a password and revoke it under Settings > Account.
+- Anything that saves, runs, pauses, shares or deletes a task needs the person's yes, which the script enforces (`--yes`). A plain test run is read-only but reads the person's connected apps for real.
+- **Local assistants.** Runs of an on-server assistant may have read data of local-only apps, so the skill shows Claude only their structure (tool names, counts, sizes, tokens, time), never a tool result, report, note or error text. An assistant it cannot find in the model list counts as local. Runs of a hosted assistant are shown in full.
+- The skill checks once a day whether the server's version differs from its own and prints one line saying so; `update` replaces the skill's files from the server it is connected to (it asks first when Claude runs it).
+- The skill's source is `skills/kera-cowork/` in the repository; its tests run with `python3 -I skills/kera-cowork/scripts/test_kera_cowork.py`.

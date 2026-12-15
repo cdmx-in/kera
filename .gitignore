@@ -13,3 +13,4 @@ coverage.html
 /web/test-results/
 /web/playwright-report/
 web/.vitest/
+__pycache__/

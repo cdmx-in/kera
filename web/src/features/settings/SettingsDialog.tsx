@@ -3,7 +3,7 @@ import { Tabs } from 'radix-ui'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { KeyRound, Trash2 } from 'lucide-react'
 import { api } from '@/api/client'
-import { can, useApiKeys, useMe, useUserSettings, type UserSettings } from '@/api/queries'
+import { can, useApiKeys, useMe, useUserSettings, useVersion, type UserSettings } from '@/api/queries'
 import type { ApiKey } from '@/api/types'
 import { useUI } from '@/stores/ui'
 import { toast } from '@/stores/toast'
@@ -15,6 +15,7 @@ import { Switch } from '@/ui/misc'
 import { Confirm } from '@/features/admin/ui'
 import { Avatar } from '@/features/header/Header'
 import { ChangePassword } from './ChangePassword'
+import { ClaudeSkill } from './ClaudeSkill'
 import { IntegrationSlots, useHasSlot } from '@/features/integrations/registry'
 
 const tabCls = 'whitespace-nowrap rounded-lg px-3 py-1.5 text-left text-sm text-muted data-[state=active]:bg-surface-2 data-[state=active]:text-fg hover:text-fg'
@@ -225,8 +226,15 @@ function Account() {
       {me.has_password && me.password_login && <ChangePassword me={me} keysBelow={allowKeys} />}
       {/* no session-token copy: scripts use revocable API keys, never the browser's sign-in token */}
       {allowKeys && <ApiKeys />}
+      {allowKeys && can(me, 'features', 'cowork') && <SkillBlock />}
     </div>
   )
+}
+
+function SkillBlock() {
+  const version = useVersion().data?.version
+  const windows = typeof navigator !== 'undefined' && /^Win/i.test(navigator.platform)
+  return <ClaudeSkill origin={window.location.origin} version={version} initialShell={windows ? 'windows' : 'unix'} />
 }
 
 function ApiKeys() {

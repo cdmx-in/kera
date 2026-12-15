@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Workflow } from 'lucide-react'
+import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Terminal, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -38,6 +38,19 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '1.13.0',
+    items: [
+      {
+        icon: Terminal,
+        title: 'Let Claude Code build and tune your scheduled tasks',
+        text: 'Settings, Account now has a Claude Code skill that you install with one command. With your own API key it can draft a scheduled task from a goal, test it, read how your last runs went and suggest a cheaper or steadier instruction. It only sees and changes your own tasks, and it asks you before it saves, runs, pauses or deletes anything. Runs of an on-server assistant are shown to it as counts and tool names only, never their text.',
+        for: 'schedule',
+        examples: ['Build a task that runs every weekday at 9:00 and ...', 'Look at the last 5 runs of my scheduled task and make it cheaper'],
+        limits: ['Needs Claude Code and an API key from your account settings.', 'A test run only reads your apps, so a task that writes to them cannot be fully proven by a test.'],
+      },
+    ],
+  },
   {
     version: '1.12.1',
     date: '2026-12-05',
