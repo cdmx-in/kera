@@ -49,6 +49,12 @@ export const RELEASES: Release[] = [
         examples: ['Build a task that runs every weekday at 9:00 and ...', 'Look at the last 5 runs of my scheduled task and make it cheaper'],
         limits: ['Needs Claude Code and an API key from your account settings.', 'A test run only reads your apps, so a task that writes to them cannot be fully proven by a test.'],
       },
+      {
+        icon: Cpu,
+        title: 'Fine-tuning: the trainer can reach Kera through Cloudflare',
+        text: 'A trainer on a rented or remote machine could not fetch its job when Kera sits behind Cloudflare, which turned it away. The trainer now introduces itself, so the job starts. If you use the Cloudflare-protected address, pull the new trainer image: the command on the job page already names it.',
+        for: 'admin',
+      },
     ],
   },
   {

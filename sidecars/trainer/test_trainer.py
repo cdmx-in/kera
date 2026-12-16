@@ -126,6 +126,16 @@ def test_spec_and_dataset(fake, tmp_path):
     assert all(c_[1] == "Bearer " + TOKEN for c_ in fake.calls)
 
 
+def test_every_request_names_itself(fake, tmp_path):
+    # Kera is usually behind Cloudflare, which answers 403 to urllib's default "Python-urllib/3.x": a trainer on a rented
+    # machine could not even fetch its spec
+    c = client(fake)
+    c.spec()
+    c.dataset(str(tmp_path / "d.jsonl"))
+    agents = [{k.lower(): v for k, v in h.items()}.get("user-agent", "") for _, _, h in fake.calls]
+    assert len(agents) >= 2 and all(a.startswith("kera-trainer") for a in agents), agents
+
+
 def test_retry_with_backoff_then_success(fake):
     fake.plan["GET /spec"] = [503, "drop", 500]
     c = client(fake)

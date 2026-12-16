@@ -22,6 +22,7 @@ def log(*parts) -> None:
 
 
 BAD_CHUNK_RESENDS = 5  # a 422 bad_chunk (corrupted in transit) is re-sent this many times before the job fails
+USER_AGENT = "kera-trainer"  # Kera is usually behind Cloudflare, which answers 403 to urllib's default "Python-urllib/3.x"
 
 
 class Cancelled(Exception):
@@ -69,6 +70,7 @@ class Client:
         n = disk_n = net_waited = bad = 0
         while True:
             req = urllib.request.Request(self.root + path, data=body, method=method)
+            req.add_header("User-Agent", USER_AGENT)
             req.add_header("Authorization", "Bearer " + self.token)
             for k, v in (headers or {}).items():
                 req.add_header(k, v)
