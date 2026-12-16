@@ -146,7 +146,8 @@ func TestRunScoresAnswersAndSummarises(t *testing.T) {
 	}
 	var run RunRow
 	g.ok("POST", "/api/v1/evals/runs", `{"set_id":"`+set.ID+`","model_id":"m1","repeats":2,"judge":true,"judge_model":"j1"}`, &run)
-	if run.Status != "queued" || run.Total != 6 || run.JudgeModel != "j1" {
+	// the runner may pick the run up before the response is read back (CI saw "running" once)
+	if (run.Status != "queued" && run.Status != "running") || run.Total != 6 || run.JudgeModel != "j1" {
 		t.Fatalf("created %+v", run)
 	}
 	run = g.waitRun(run.ID, "done", "failed")

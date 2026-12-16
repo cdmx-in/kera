@@ -19,7 +19,8 @@ jobs:
       - uses: actions/checkout@v7
       # latest 1.26 patch, as the Dockerfile's golang:1.26-alpine (go.mod's "go 1.26.0" would pin an old stdlib)
       - uses: actions/setup-go@v7
-        with: {go-version: 1.26.x}
+        # check-latest: the runner image caches an older 1.26 patch, whose standard library govulncheck then flags
+        with: {go-version: 1.26.x, check-latest: true}
       - uses: pnpm/action-setup@v4
         with: {version: 11}
       - uses: actions/setup-node@v7
