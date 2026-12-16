@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Terminal, Workflow } from 'lucide-react'
+import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Lock, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Server, Share2, Terminal, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -40,6 +40,7 @@ export interface Release {
 export const RELEASES: Release[] = [
   {
     version: '1.13.0',
+    date: '2026-12-16',
     items: [
       {
         icon: Terminal,
@@ -53,6 +54,40 @@ export const RELEASES: Release[] = [
         icon: Cpu,
         title: 'Fine-tuning: the trainer can reach Kera through Cloudflare',
         text: 'A trainer on a rented or remote machine could not fetch its job when Kera sits behind Cloudflare, which turned it away. The trainer now introduces itself, so the job starts. If you use the Cloudflare-protected address, pull the new trainer image: the command on the job page already names it.',
+        for: 'admin',
+      },
+      {
+        icon: Share2,
+        title: 'Scheduled tasks: share each run',
+        text: 'A scheduled task can now share every finished run as a read-only copy, so others can read the result without opening your chats. Turn it on in the task, under When. Copy the link from the Scheduled tab. It is off by default.',
+        for: 'schedule',
+        limits: ['Needs the permission to share chats.', 'A run you stop sharing by hand is not shared again.', 'Adds a small database migration that Kera applies when it starts.'],
+      },
+      {
+        icon: Lock,
+        title: 'Scheduled tasks: what an on-server run wrote stays on the server',
+        text: 'A task keeps notes and the last report for its next run. When a run on your own server wrote them, a run on a hosted assistant is no longer given them, because they may repeat private mail or documents. The hosted run is told that notes were held back.',
+        for: 'schedule',
+        limits: ['Existing notes count as written on the server, so a task on a hosted assistant starts its next run without them and writes new ones.', 'Adds a small database migration that Kera applies when it starts.'],
+      },
+      {
+        icon: Server,
+        title: 'Use a vLLM or llama.cpp server for models',
+        text: 'In Admin, Connections, "Start from" now lists vLLM and llama.cpp next to Ollama. Kera reads the context window from the server and sends the settings these servers understand. A server you host yourself can be marked as on-server, like Ollama. Optional Compose profiles start either server next to Kera.',
+        for: 'admin',
+        limits: ['Tested against stand-ins built from the vendors\' documentation, not yet against a real vLLM or llama.cpp server.', 'A fine-tuned model is still registered in Ollama only.'],
+      },
+      {
+        icon: Cpu,
+        title: 'Fine-tuning: an optional Unsloth trainer you build yourself',
+        text: 'The trainer that Kera publishes is unchanged. If you want Unsloth, there is now a variant to build yourself and select with one setting. Kera does not publish an image of it, because parts of Unsloth carry a licence you should read first; the variant\'s README lists them.',
+        for: 'admin',
+        limits: ['Not yet run on a GPU.'],
+      },
+      {
+        icon: ListChecks,
+        title: 'Improvement: the proposer sees how answers were reached',
+        text: 'When it suggests a change, the proposer now sees how many tokens each dev answer used, which tools were called with what arguments and how large each result was (never the result text), and which lines earlier proposals added and removed. It is also told to make room when it adds a rule, so an instruction does not only grow.',
         for: 'admin',
       },
     ],
