@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 
 PLAIN_HTTP_OK = {"localhost", "127.0.0.1", "::1"}
+USER_AGENT = "kera-evals-skill"
 
 
 def die(msg, code=1):
@@ -70,6 +71,8 @@ def call(method, path, body=None, query=None, raw=False):
         die("refusing: the request host differs from KERA_URL")
     data = None if body is None else (body if isinstance(body, bytes) else json.dumps(body).encode())
     req = urllib.request.Request(url, data=data, method=method)
+    # A Kera behind Cloudflare answers 403 to urllib's default agent ("Python-urllib/3.x"), so name ourselves.
+    req.add_header("User-Agent", USER_AGENT)
     req.add_header("Authorization", "Bearer " + key)
     if data is not None:
         req.add_header("Content-Type", "application/json")

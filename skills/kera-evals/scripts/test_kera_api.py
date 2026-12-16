@@ -43,6 +43,19 @@ class Guards(unittest.TestCase):
         self.assertEqual(seen["auth"], "Bearer sk-test")
         self.assertIsNone(k._NoRedirect().redirect_request())
 
+    def test_requests_carry_our_own_user_agent(self):
+        # Cloudflare answers 403 to urllib's default "Python-urllib/3.x"
+        seen = {}
+
+        class Op:
+            def open(self, req, timeout=0):
+                seen["agent"] = req.get_header("User-agent")
+                raise SystemExit(0)
+        with self.env("https://kera.example.com"), mock.patch.object(k.urllib.request, "build_opener", return_value=Op()):
+            with self.assertRaises(SystemExit):
+                k.call("GET", "/api/models")
+        self.assertEqual(seen["agent"], "kera-evals-skill")
+
     def test_spending_commands_need_yes(self):
         a = k.build().parse_args(["version-keep", "v1"])
         with self.assertRaises(SystemExit) as e:
