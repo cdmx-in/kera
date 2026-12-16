@@ -21,7 +21,7 @@ jobs:
       - uses: actions/setup-go@v7
         # check-latest: the runner image caches an older 1.26 patch, whose standard library govulncheck then flags
         with: {go-version: 1.26.x, check-latest: true}
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with: {version: 11}
       - uses: actions/setup-node@v7
         with: {node-version: 24, cache: pnpm, cache-dependency-path: web/pnpm-lock.yaml}
