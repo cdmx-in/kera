@@ -1,6 +1,7 @@
 // The test run: the task, once, now, with what the wizard holds, and its result in place. It runs the way a
 // scheduled run goes (nobody answers questions) but read-only: tools that may change data are not offered, so a
-// test cannot write to a connected app. Nothing is scheduled; the run is kept as a task marked Test.
+// test cannot write to a connected app unless "Let this test make changes" is ticked. Nothing is scheduled; the
+// run is kept as a task marked Test.
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -21,6 +22,8 @@ import { Pill } from './ui'
 export interface LastTest {
   chatId?: string
   ranWith: string
+  /** the test was allowed to make changes */
+  wrote?: boolean
 }
 
 export function TestRun({ body, signature, last, onChange }: { body: () => object; signature: string; last: LastTest; onChange: (t: LastTest) => void }) {
@@ -28,6 +31,7 @@ export function TestRun({ body, signature, last, onChange }: { body: () => objec
   const models = useModels()
   const { chatId, ranWith } = last
   const [starting, setStarting] = useState(false)
+  const [writes, setWrites] = useState(false) // off again each time the step is opened
   const state = useOpenChat(chatId, 'cowork')
   const status = useChat((s) => taskStatus(s.messages, s.currentId))
   const running = useChat((s) => s.streamingId !== null && s.streamingId === s.currentId) && state === 'ready'
@@ -36,8 +40,8 @@ export function TestRun({ body, signature, last, onChange }: { body: () => objec
   const start = async () => {
     setStarting(true)
     try {
-      const r = await api<{ chat_id: string }>('/api/v1/cowork/test-run', { method: 'POST', json: body() })
-      onChange({ chatId: r.chat_id, ranWith: signature })
+      const r = await api<{ chat_id: string }>('/api/v1/cowork/test-run', { method: 'POST', json: { ...body(), allow_writes: writes } })
+      onChange({ chatId: r.chat_id, ranWith: signature, wrote: writes })
       void qc.invalidateQueries({ queryKey: ['chats', 'cowork'] })
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not start the test run', 'error')
@@ -68,6 +72,13 @@ export function TestRun({ body, signature, last, onChange }: { body: () => objec
           <p className="mt-0.5 text-sm leading-relaxed text-muted">
             Runs the task once, right now, with exactly these settings. A test is <strong className="font-medium text-fg">read-only</strong>: the assistant can read your connected apps and search, but tools that may change things are left out, and it says what it would have changed. It cannot ask you questions, as in a scheduled run. Nothing is scheduled or saved.
           </p>
+          <label className="mt-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" data-testid="test-writes" className="mt-1" checked={writes} disabled={busy} onChange={(e) => setWrites(e.target.checked)} />
+            <span>
+              Let this test make changes
+              <span className="block text-xs text-muted">It gets the same tools as a scheduled run, so what it creates or edits in your apps is real and stays.</span>
+            </span>
+          </label>
         </div>
         <button type="button" data-testid="run-test" disabled={busy} onClick={() => void start()} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-accent bg-surface px-3.5 py-2 text-sm font-medium text-accent-ink hover:bg-accent-soft disabled:opacity-50">
           {starting ? <Spinner size={14} /> : chatId ? <RotateCw size={14} aria-hidden /> : <Play size={14} aria-hidden />}
@@ -77,7 +88,7 @@ export function TestRun({ body, signature, last, onChange }: { body: () => objec
       {chatId && (
         <div data-testid="test-result" data-status={status} className="mt-4 overflow-hidden rounded-xl border border-line bg-surface">
           <div className="flex flex-wrap items-center gap-2 border-b border-line bg-surface-2/50 px-3 py-2">
-            <Pill tone="accent">Test, read-only</Pill>
+            <Pill tone="accent">{last.wrote ? 'Test, changes allowed' : 'Test, read-only'}</Pill>
             {state === 'ready' && <StatusBadge status={status} testId="test-status" />}
             <span className="flex-1" />
             {running && (

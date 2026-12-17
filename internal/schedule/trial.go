@@ -43,12 +43,16 @@ func (s *scheduler) preview(w http.ResponseWriter, r *http.Request) {
 
 // testRun answers POST /api/v1/cowork/test-run: it runs a task that is not saved, once, now, the way a
 // scheduled run goes (nobody answers questions) but read-only: only tools their server declares read-only
-// are offered (engine.Request.ReadOnly), so a trial cannot write to a connected app. The run is an ordinary
+// are offered (engine.Request.ReadOnly), so a trial cannot write to a connected app unless the caller asks for
+// it with allow_writes, which offers what a scheduled run would be offered. The run is an ordinary
 // cowork chat marked meta.test_run, titled "Test · <name>". It does not touch any scheduled task, its notes
 // or its timetable. A person has one test at a time; tests count against cowork.schedule.max_concurrent.
 func (s *scheduler) testRun(w http.ResponseWriter, r *http.Request) {
 	ctx, u := r.Context(), auth.FromContext(r.Context())
-	var f form
+	var f struct {
+		form
+		AllowWrites bool `json:"allow_writes"`
+	}
 	if err := api.Decode(r, &f); err != nil {
 		api.Fail(w, r, err)
 		return
@@ -71,7 +75,7 @@ func (s *scheduler) testRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.release(origin)
-	chatID, err := s.startTrial(ctx, u, t)
+	chatID, err := s.startTrial(ctx, u, t, f.AllowWrites)
 	if err != nil {
 		api.Fail(w, r, api.Errf(http.StatusConflict, "not_started", err.Error()))
 		return
@@ -79,8 +83,8 @@ func (s *scheduler) testRun(w http.ResponseWriter, r *http.Request) {
 	api.JSON(w, http.StatusOK, map[string]string{"chat_id": chatID})
 }
 
-func (s *scheduler) startTrial(ctx context.Context, u *auth.User, t *Task) (string, error) {
-	req := &engine.Request{Model: t.ModelID, Unattended: true, ReadOnly: true, ToolIDs: cleanIDs(t.ToolIDs), Origin: testOrigin + u.ID}
+func (s *scheduler) startTrial(ctx context.Context, u *auth.User, t *Task, writes bool) (string, error) {
+	req := &engine.Request{Model: t.ModelID, Unattended: true, ReadOnly: !writes, ToolIDs: cleanIDs(t.ToolIDs), Origin: testOrigin + u.ID}
 	if len(t.Features) > 0 {
 		if err := json.Unmarshal(t.Features, &req.Features); err != nil {
 			return "", fmt.Errorf("the feature switches are unreadable: %w", err)

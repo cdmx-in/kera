@@ -34,6 +34,7 @@ A scheduled task is one saved instruction. At the due time the server starts an 
 
 On the Review step, **Run a test** runs the task once, now, with exactly the settings in the wizard, and shows the result in place. It does not create a schedule, and it does not read or change any saved task's notes. A test is **read-only**:
 
+- to try the writes too, tick **Let this test make changes**: the test then gets what a scheduled run gets, and what it creates or edits in your apps is real. The box is off every time you open the step;
 - it runs the way a scheduled run goes (unattended: no questions), and the model is told it is a test and to say what it would have changed;
 - only tools their server declares read-only are offered: an MCP tool with the `readOnlyHint` annotation, an OpenAPI operation that is a `GET`, and the built-in web, knowledge, file, code-sandbox and skill tools. Anything else, including a tool that declares nothing, is left out, and the answer starts with a line naming what was left out. If your tool server does not annotate its read tools, a test cannot use them;
 - reading still happens for real: the test reads your connected apps, and a hosted assistant sees what it reads, exactly as in a normal run;
@@ -46,7 +47,7 @@ On the Review step, **Run a test** runs the task once, now, with exactly the set
 |---|---|---|
 | `GET/POST /api/v1/cowork/schedules`, `PUT/DELETE /api/v1/cowork/schedules/{id}`, `POST /api/v1/cowork/schedules/{id}/run` | `features.cowork_schedule` | List, create, change, delete and run now. |
 | `POST /api/v1/cowork/schedules/preview` | `features.cowork_schedule` | Body `{frequency, at_minute, weekday, timezone}`; answers `{runs: [epoch seconds, ...]}`, the next three runs. |
-| `POST /api/v1/cowork/test-run` | `features.cowork` | Body as for a schedule (`prompt`, `model_id`, `tool_ids`, `features`, `files`, optional `title`); starts a read-only test and answers `{chat_id}`. |
+| `POST /api/v1/cowork/test-run` | `features.cowork` | Body as for a schedule (`prompt`, `model_id`, `tool_ids`, `features`, `files`, optional `title`); starts a test and answers `{chat_id}`. Read-only unless `allow_writes: true`. |
 | `GET /api/v1/cowork` | `features.cowork` | The task list; a test run has `"test": true`. |
 
 ## Build and tune tasks with Claude Code

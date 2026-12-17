@@ -92,6 +92,27 @@ func TestTestRunIsMarkedReadOnlyAndSchedulesNothing(t *testing.T) {
 	}
 }
 
+func TestTestRunAllowsWritesOnlyWhenAsked(t *testing.T) {
+	f := newFixture(t)
+	ada := &auth.User{ID: "u1", Role: "admin"}
+	w := f.call(t, f.s.testRun, ada, "POST", "/api/v1/cowork/test-run", `{"prompt":"echo system","model_id":"m1","allow_writes":true}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("test run: %d %s", w.Code, w.Body)
+	}
+	var out struct {
+		ChatID string `json:"chat_id"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	f.settle(t)
+	var content string
+	if err := f.pool.QueryRow(context.Background(), `SELECT content FROM message WHERE chat_id = $1 AND role = 'assistant'`, out.ChatID).Scan(&content); err != nil {
+		t.Fatal(err)
+	}
+	if content != "test=false unattended=true" {
+		t.Errorf("the model was told %q", content)
+	}
+}
+
 func TestTestRunWaitsForTheLastOne(t *testing.T) {
 	f := newFixture(t)
 	ada := &auth.User{ID: "u1", Role: "admin"}
