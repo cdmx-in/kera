@@ -168,6 +168,15 @@ func (h *handler) settingValue(key string, v json.RawMessage, secret bool) (json
 			return nil, api.Errf(http.StatusBadRequest, "invalid_brand", err.Error())
 		}
 	}
+	if key == "artifacts.report_url" {
+		var s string
+		_ = json.Unmarshal(v, &s) // a string: the type check above passed
+		clean, err := settings.ReportURL(s)
+		if err != nil {
+			return nil, api.Errf(http.StatusBadRequest, "invalid_report_url", err.Error())
+		}
+		return json.Marshal(clean)
+	}
 	if got == "number" && apply.IntegerSettings()[key] && !isInt(v) {
 		return nil, api.Errf(http.StatusBadRequest, "bad_type", key+" must be a whole number")
 	}

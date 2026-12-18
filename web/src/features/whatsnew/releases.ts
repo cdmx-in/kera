@@ -66,7 +66,7 @@ export const RELEASES: Release[] = [
       {
         icon: Globe,
         title: 'Public links to a page',
-        text: 'If an administrator allows it (Settings > Chat > Links to pages), the owner of a link can switch on Anyone with the link, and the page then opens for anyone who has the address, without signing in. Switching it on shows a warning first. Turning the setting off makes every public link ask for sign-in again at once, and nothing is deleted.',
+        text: 'If an administrator allows it (Settings > Chat > Links to pages), the owner of a link can switch on Anyone with the link, and the page then opens for anyone who has the address, without signing in. Switching it on shows a warning first. Turning the setting off makes every public link ask for sign-in again at once, and nothing is deleted. The same place has a Report link setting: when an administrator fills in a mail or web address, the header of every page opened from a link shows a Report link to it.',
         limits: [
           'Treat a public page as published: people outside your company can open it, and the link can be passed on. Do not put anything private on it.',
           'A page can still look like a sign-in form. Never type a password into a page, and do not ask anyone to.',

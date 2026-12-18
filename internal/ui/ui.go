@@ -45,6 +45,9 @@ type Features struct {
 	// PublicLinks is the setting artifacts.public: the panel offers "Anyone with the link" only while it is on. Public
 	// route, so only this one boolean of the feature is sent.
 	PublicLinks bool `json:"publicLinks"`
+	// ReportURL is the setting artifacts.report_url (a mailto: or https: address, or ""): the viewer of a page shows a
+	// "Report" link to it. A stored value that fails settings.ReportURL is sent as "".
+	ReportURL string `json:"reportUrl"`
 }
 
 // cacheFor bounds how stale the shell may be after an admin change.
@@ -151,6 +154,7 @@ func load(ctx context.Context, st *settings.Store) (*Config, error) {
 		ToolDisplay: map[string]apply.ToolDisplay{}, Integrations: []apply.Integration{}}
 	var siteName, interpreter, search string
 	var memory, publicLinks bool
+	var reportURL string
 	errs := []error{
 		st.Get(ctx, "ui.brand", &cfg.Brand),
 		st.Get(ctx, "site.name", &siteName),
@@ -163,6 +167,7 @@ func load(ctx context.Context, st *settings.Store) (*Config, error) {
 		st.Get(ctx, "code_interpreter.engine", &interpreter),
 		st.Get(ctx, "web.search.engine", &search),
 		st.Get(ctx, "artifacts.public", &publicLinks),
+		st.Get(ctx, "artifacts.report_url", &reportURL),
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -175,7 +180,11 @@ func load(ctx context.Context, st *settings.Store) (*Config, error) {
 	}
 	// temporary chats and API keys are per-user permissions (features.temporary_chat,
 	// features.api_keys), read from /api/v1/auths/, not deployment switches
-	cfg.Features = Features{Memory: memory, CodeInterpreter: interpreter != "", WebSearch: search != "", PublicLinks: publicLinks}
+	reportURL, err := settings.ReportURL(reportURL)
+	if err != nil {
+		reportURL = "" // written by hand into the database: never a link the browser could run
+	}
+	cfg.Features = Features{Memory: memory, CodeInterpreter: interpreter != "", WebSearch: search != "", PublicLinks: publicLinks, ReportURL: reportURL}
 	return cfg, nil
 }
 

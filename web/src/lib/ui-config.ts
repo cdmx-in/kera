@@ -61,6 +61,8 @@ export interface UIConfig {
     webSearch?: boolean
     /** the admin setting artifacts.public: a link to a page may be made public (the only thing of it that is sent) */
     publicLinks?: boolean
+    /** the admin setting artifacts.report_url: a mailto: or https: address for the "Report" link on a page, "" for none */
+    reportUrl?: string
   }
   defaultModels: string[]
   modelOrder: string[]

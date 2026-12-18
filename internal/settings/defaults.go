@@ -98,6 +98,8 @@ var Defaults = map[string]json.RawMessage{
 	// a public link then opens without signing in. Off: every link needs sign-in, and public links already made stop
 	// opening for anyone signed out at once (they are not deleted or changed).
 	"artifacts.public": raw(`false`),
+	// Where the "Report" link on a page points: a mailto: or https: address, "" for no link (settings.ReportURL).
+	"artifacts.report_url": raw(`""`),
 
 	// Audit log (internal/audit): days an event is kept; 0 keeps every event. The purge runs daily.
 	"audit.retention_days": raw(`365`),

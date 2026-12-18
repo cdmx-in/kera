@@ -57,7 +57,7 @@ export function Reach({ visibility, allowed, busy, onChange }: { visibility: Vis
           </button>
         </>
       )}
-      <Confirm open={asking} title="Open this page to everyone with the link?" confirmLabel="Make public" body={<PublicWarning />} onClose={() => setAsking(false)} onConfirm={() => onChange('public')} />
+      <Confirm open={asking} title="Make this page public?" confirmLabel="Make public" body={<PublicWarning />} onClose={() => setAsking(false)} onConfirm={() => onChange('public')} />
     </div>
   )
 }

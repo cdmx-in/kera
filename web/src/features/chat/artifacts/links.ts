@@ -54,6 +54,15 @@ export const setVisibility = (id: string, visibility: Visibility) => api<LinkSum
 /** Whether the admin setting artifacts.public is on, as the page was served (the server checks it again). */
 export const publicLinksOn = () => uiConfig().features.publicLinks === true
 
+/**
+ * The "Report" link of the viewer: the setting artifacts.report_url as the page was served. The server accepts only
+ * mailto: and https: (and sends nothing else); the browser checks again, so no other kind of address is ever a link.
+ */
+export function reportLink(): { href: string; newTab: boolean } | null {
+  const href = (uiConfig().features.reportUrl ?? '').trim()
+  return /^(mailto:|https:\/\/)/i.test(href) ? { href, newTab: !/^mailto:/i.test(href) } : null
+}
+
 /** Takes the link down: its address answers "not available" from now on. */
 export const removePage = (id: string) => api<boolean>(one(id), { method: 'DELETE' })
 
