@@ -100,6 +100,12 @@ export function ChatTab() {
               'On: the owner of a link can make it public, and then anyone with the address can open the page without signing in, including people outside your company. A page can imitate a sign-in form on your own address, so leave this off unless you need it. Off: every link needs sign-in at once; public links already made are kept and open again when this is switched on.',
               'Allow public links',
             ),
+            f(
+              'artifacts.report_url',
+              'text',
+              'A mailto: or https: address. Empty: no Report link in the header of a page opened from a link.',
+              'Report link',
+            ),
           ],
         },
         {

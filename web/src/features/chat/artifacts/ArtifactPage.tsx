@@ -9,7 +9,7 @@ import { Spinner, Toaster, isMissing } from '@/ui/misc'
 import { Confirm } from '@/features/admin/ui'
 import { PageView } from './ArtifactPanel'
 import { copyLink } from './ArtifactLink'
-import { getLinked, removePage, type LinkedPage } from './links'
+import { getLinked, removePage, reportLink, type LinkedPage } from './links'
 
 /** What the page shows: waiting, the page, "not there for you", "sign in first", or a failure worth a retry. */
 export type View = { is: 'loading' } | { is: 'ready'; page: LinkedPage } | { is: 'missing' } | { is: 'signin' } | { is: 'failed' }
@@ -21,6 +21,7 @@ const note = 'grid flex-1 place-items-center px-4 text-center text-muted'
 export function ArtifactScreen({ id, view, onRemove }: { id: string; view: View; onRemove?: () => Promise<void> }) {
   const [removing, setRemoving] = useState(false)
   const page = view.is === 'ready' ? view.page : undefined
+  const report = reportLink()
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2">
@@ -35,6 +36,11 @@ export function ArtifactScreen({ id, view, onRemove }: { id: string; view: View;
               Do not enter passwords here
             </span>
             <span className="flex-1" />
+            {report && (
+              <a href={report.href} {...(report.newTab ? { target: '_blank' } : {})} rel="noopener noreferrer" className="text-xs text-link underline">
+                Report
+              </a>
+            )}
             {page.mine && onRemove && (
               <>
                 <button type="button" onClick={() => void copyLink(id)} className={btn}>

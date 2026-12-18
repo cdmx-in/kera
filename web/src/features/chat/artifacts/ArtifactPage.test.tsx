@@ -3,6 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { resetUIConfig } from '@/lib/ui-config'
 import { ArtifactScreen, type View } from './ArtifactPage'
 import type { LinkedPage } from './links'
 import routes from '@/app/router.tsx?raw'
@@ -12,7 +13,17 @@ const screen = (view: View, onRemove?: () => Promise<void>) => renderToStaticMar
 const ready = (o: Partial<LinkedPage> = {}, onRemove = async () => {}) => screen({ is: 'ready', page: page(o) }, onRemove)
 
 beforeEach(() => vi.stubGlobal('location', { origin: 'https://kera.test', pathname: '/a/k1', search: '' }))
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  resetUIConfig()
+})
+/** The page as the server served it: features.reportUrl is the admin setting artifacts.report_url. */
+const served = (reportUrl?: string) => {
+  vi.stubGlobal('location', { origin: 'https://kera.test', pathname: '/a/k1', search: '' })
+  vi.stubGlobal('window', { __UI__: { features: { reportUrl } } })
+  resetUIConfig()
+}
+const reportTag = (h: string) => /<a [^>]*>Report<\/a>/.exec(h)?.[0]
 
 describe('the header', () => {
   it('names the page and its owner and warns about passwords', () => {
@@ -27,8 +38,37 @@ describe('the header', () => {
     expect(h).not.toContain('<b>Eve')
     expect(h).toContain('&lt;img src=x onerror=alert(1)&gt;')
   })
-  it('has no Report link: there is nowhere for it to go yet', () => {
-    expect(ready({ mine: true })).not.toMatch(/report/i)
+  it('has no Report link while the setting is empty', () => {
+    for (const v of [undefined, '', '   ']) {
+      served(v)
+      expect(ready({ mine: true })).not.toMatch(/report/i)
+      expect(ready({ mine: undefined })).not.toMatch(/report/i)
+    }
+  })
+  it('has a Report link to an https address that opens in a new tab and keeps the opener to itself', () => {
+    served('https://example.com/report?page=1&x=2')
+    const a = reportTag(ready())!
+    expect(a).toContain('href="https://example.com/report?page=1&amp;x=2"')
+    expect(a).toContain('target="_blank"')
+    expect(a).toContain('rel="noopener noreferrer"')
+    expect(reportTag(ready({ mine: undefined }))).toBeDefined() // someone who is not signed in sees it too
+  })
+  it('has a Report link to a mailto address that stays in this tab', () => {
+    served('mailto:abuse@example.com')
+    const a = reportTag(ready())!
+    expect(a).toContain('href="mailto:abuse@example.com"')
+    expect(a).not.toContain('target=')
+    expect(a).toContain('rel="noopener noreferrer"')
+  })
+  it('never links any other kind of address, even one the server should not have sent', () => {
+    for (const v of ['javascript:alert(1)', 'JAVASCRIPT:alert(1)', 'data:text/html,x', 'http://example.com', '//example.com', '/report', 'https:example.com']) {
+      served(v)
+      expect(ready(), v).not.toMatch(/report/i)
+    }
+  })
+  it('is only in the header of a page that is shown', () => {
+    served('https://example.com/report')
+    for (const v of [{ is: 'loading' }, { is: 'missing' }, { is: 'signin' }, { is: 'failed' }] as View[]) expect(screen(v)).not.toMatch(/>Report</)
   })
 })
 

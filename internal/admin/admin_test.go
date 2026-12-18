@@ -179,6 +179,22 @@ func TestSettings(t *testing.T) {
 		t.Fatal("partial batch was written")
 	}
 
+	// artifacts.report_url takes only "", mailto: and https: addresses, trimmed; the rest is refused and nothing is written.
+	for _, bad := range []string{"javascript:alert(1)", "data:text/html,x", "http://example.com/report", "/report", "https://u:p@example.com/", "mailto:"} {
+		e.fails(400, "invalid_report_url", "POST", "/api/v1/configs/settings", map[string]any{"artifacts.report_url": bad})
+	}
+	e.fails(400, "bad_type", "POST", "/api/v1/configs/settings", map[string]any{"artifacts.report_url": 5})
+	var reported string
+	if err := e.a.Settings.Get(ctx, "artifacts.report_url", &reported); err != nil || reported != "" {
+		t.Fatalf("a refused report link was written: %q (%v)", reported, err)
+	}
+	for in, want := range map[string]string{"  https://example.com/report ": "https://example.com/report", "mailto:abuse@example.com": "mailto:abuse@example.com", "": ""} {
+		e.ok("POST", "/api/v1/configs/settings", map[string]any{"artifacts.report_url": in}, &list)
+		if s := findSetting(t, list, "artifacts.report_url"); string(s.Value) != `"`+want+`"` {
+			t.Fatalf("report link %q is stored as %s, want %q", in, s.Value, want)
+		}
+	}
+
 	// A key kera apply owns keeps its managed flag after a UI edit.
 	e.exec(`INSERT INTO config (key, value, managed) VALUES ('rag.top_k', '10', true)`)
 	_ = e.a.Settings.Get(ctx, "rag.top_k", new(int)) // warm the cache: the write must invalidate it

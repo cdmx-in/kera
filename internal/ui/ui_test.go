@@ -360,3 +360,25 @@ func TestPublicLinksFeature(t *testing.T) {
 		}
 	}
 }
+
+// The viewer of a page shows a Report link to artifacts.report_url: the public config sends that one string, only when it
+// is a mailto: or https: address (a stored value that is anything else, written around the admin API, is sent as "").
+func TestReportURLFeature(t *testing.T) {
+	st := settings.New(testdb.New(t))
+	ctx := context.Background()
+	for stored, want := range map[string]string{
+		"":                           "",
+		"https://example.com/report": "https://example.com/report",
+		" mailto:abuse@example.com ": "mailto:abuse@example.com",
+		"javascript:alert(1)":        "",
+		"data:text/html,x":           "",
+		"http://example.com":         "",
+	} {
+		must(t, st.Set(ctx, "artifacts.report_url", stored, false))
+		cfg, err := load(ctx, st)
+		must(t, err)
+		if cfg.Features.ReportURL != want {
+			t.Errorf("artifacts.report_url = %q: features.reportUrl = %q, want %q", stored, cfg.Features.ReportURL, want)
+		}
+	}
+}
