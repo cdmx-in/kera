@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, ListChecks, Lock, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Server, Share2, Terminal, Workflow } from 'lucide-react'
+import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Eye, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, Link2, ListChecks, Lock, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Server, Share2, Terminal, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -38,6 +38,33 @@ export interface Release {
 }
 
 export const RELEASES: Release[] = [
+  {
+    version: '1.14.0',
+    items: [
+      {
+        icon: Eye,
+        title: 'See a page the assistant wrote',
+        text: 'When an answer holds a web page or a picture (an html or svg block), a Preview button opens it beside the chat. You can look at its code, pick an earlier version after you asked for changes, and download it. An html file the assistant made opens the same way, and a Markdown document in an answer has a Download button.',
+        examples: ['Write a pomodoro timer as one html page', 'Make the buttons bigger and the background dark'],
+        limits: [
+          'A page cannot load anything from the internet, so outside libraries, fonts and pictures do not appear (the panel says what it blocked), and it cannot keep anything between visits.',
+          'A page cannot see anything else in Kera, and nothing opens by itself: you press Preview, and only on a finished answer.',
+          'A downloaded page is an ordinary file; opened from your computer it is no longer limited.',
+        ],
+      },
+      {
+        icon: Link2,
+        title: 'Give a colleague a link to a page',
+        text: 'In a saved chat, the preview of a page has a Get link button. The link opens that page for anyone signed in to Kera, under a note that it was made with AI and a reminder not to type a password into it. After you ask for changes, press Update link to show the new version at the same address, or Remove link to take it down for everyone.',
+        limits: [
+          'Only people who may share chats see the button, and not in a temporary chat.',
+          'Only people signed in to Kera can open a link. There are no public links yet.',
+          'A link keeps the version you chose; it does not follow the chat until you press Update link.',
+          'A page cannot do more on a link than in the preview: it cannot load anything from the internet.',
+        ],
+      },
+    ],
+  },
   {
     version: '1.13.0',
     date: '2026-12-16',

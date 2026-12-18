@@ -16,6 +16,7 @@ import { MessageList } from './messages/MessageList'
 import { Composer } from './composer/Composer'
 import { EmptyState } from './EmptyState'
 import { AskUserCard } from './AskUserCard'
+import { ArtifactHost } from './artifacts/ArtifactPanel'
 import { ConfirmDialog } from './ConfirmDialog'
 import { sendMessage } from './actions'
 import { defaultFeatures, defaultToolIds, nextModel } from './model-select'
@@ -207,33 +208,35 @@ export default function ChatPage() {
     <div className="relative isolate flex h-full min-w-0 flex-1 flex-col">
       {uiConfig().brand.background === 'aurora' && <Aurora />}
       <Header />
-      {state === 'loading' ? (
-        <div className="grid flex-1 place-items-center text-muted">
-          <Spinner size={20} />
+      <ArtifactHost owner>
+        {state === 'loading' ? (
+          <div className="grid flex-1 place-items-center text-muted">
+            <Spinner size={20} />
+          </div>
+        ) : state === 'failed' ? (
+          <LoadFailed what="chat" />
+        ) : state === 'missing' ? (
+          <div className="grid flex-1 place-items-center px-4 text-center text-muted">
+            <p>
+              This chat does not exist or you do not have access to it.{' '}
+              <button type="button" className="text-link underline" onClick={() => navigate('/')}>
+                Start a new chat
+              </button>
+            </p>
+          </div>
+        ) : hasMessages ? (
+          <MessageList modelName={modelName} />
+        ) : (
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            <EmptyState onPick={(t) => void onSend(t, [])} />
+          </div>
+        )}
+        <div className="mx-auto w-full max-w-3xl px-3 pb-3 sm:px-4 sm:pb-4">
+          {pending && ask && <AskUserCard key={ask.callId} messageId={pending.id} call={ask} />}
+          <Composer onSend={onSend} disabled={state !== 'ready'} />
+          <p className="mt-1.5 text-center text-xs text-muted">{temporary ? 'Temporary chat: it will not be saved.' : 'AI can make mistakes. Check important information.'}</p>
         </div>
-      ) : state === 'failed' ? (
-        <LoadFailed what="chat" />
-      ) : state === 'missing' ? (
-        <div className="grid flex-1 place-items-center px-4 text-center text-muted">
-          <p>
-            This chat does not exist or you do not have access to it.{' '}
-            <button type="button" className="text-link underline" onClick={() => navigate('/')}>
-              Start a new chat
-            </button>
-          </p>
-        </div>
-      ) : hasMessages ? (
-        <MessageList modelName={modelName} />
-      ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto">
-          <EmptyState onPick={(t) => void onSend(t, [])} />
-        </div>
-      )}
-      <div className="mx-auto w-full max-w-3xl px-3 pb-3 sm:px-4 sm:pb-4">
-        {pending && ask && <AskUserCard key={ask.callId} messageId={pending.id} call={ask} />}
-        <Composer onSend={onSend} disabled={state !== 'ready'} />
-        <p className="mt-1.5 text-center text-xs text-muted">{temporary ? 'Temporary chat: it will not be saved.' : 'AI can make mistakes. Check important information.'}</p>
-      </div>
+      </ArtifactHost>
       {pending && confirm && <ConfirmDialog key={confirm.callId} messageId={pending.id} call={confirm} />}
     </div>
   )

@@ -1,0 +1,94 @@
+// The page behind a link: the frame it runs in, who sees the owner's controls, and what a missing link shows.
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ArtifactScreen, type View } from './ArtifactPage'
+import type { LinkedPage } from './links'
+import routes from '@/app/router.tsx?raw'
+
+const page = (o: Partial<LinkedPage> = {}): LinkedPage => ({ id: 'k1', title: 'Timer', content: '<script>fetch("https://evil.test")</script><p>hi</p>', owner: 'Ann Lee', mine: false, updated_at: 't', ...o })
+const screen = (view: View, onRemove?: () => Promise<void>) => renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ArtifactScreen, { id: 'k1', view, onRemove })))
+const ready = (o: Partial<LinkedPage> = {}, onRemove = async () => {}) => screen({ is: 'ready', page: page(o) }, onRemove)
+
+beforeEach(() => vi.stubGlobal('location', { origin: 'https://kera.test', pathname: '/a/k1', search: '' }))
+afterEach(() => vi.unstubAllGlobals())
+
+describe('the header', () => {
+  it('names the page and its owner and warns about passwords', () => {
+    const h = ready()
+    expect(h).toContain('>Timer<')
+    expect(h).toContain('Made with AI by Ann Lee')
+    expect(h).toContain('Do not enter passwords here')
+  })
+  it('shows the title and owner as text, never as markup', () => {
+    const h = ready({ title: '<img src=x onerror=alert(1)>', owner: '<b>Eve</b>' })
+    expect(h).not.toContain('<img src=x')
+    expect(h).not.toContain('<b>Eve')
+    expect(h).toContain('&lt;img src=x onerror=alert(1)&gt;')
+  })
+  it('has no Report link: there is nowhere for it to go yet', () => {
+    expect(ready({ mine: true })).not.toMatch(/report/i)
+  })
+})
+
+describe('the frame', () => {
+  const frame = (h: string) => /<iframe[^>]*>/.exec(h)![0]
+  it('is the panel\'s frame: scripts and dialogs only, the page as text, no address', () => {
+    const f = frame(ready())
+    expect(/ sandbox="([^"]*)"/.exec(f)![1]).toBe('allow-scripts allow-modals')
+    expect(f).not.toContain('allow-same-origin')
+    expect(f).not.toMatch(/\sallow="/)
+    expect(f).toContain('referrerPolicy="no-referrer"')
+    expect(f).toContain('srcDoc="&lt;!doctype html&gt;&lt;meta http-equiv=&quot;Content-Security-Policy&quot;')
+    expect(f).not.toContain(' src=')
+  })
+  it('holds the page inside the policy, not beside it', () => {
+    expect(ready()).not.toContain('<script>fetch') // the stored script is only ever inside the escaped srcDoc
+    expect(frame(ready())).toContain('connect-src &#x27;none&#x27;')
+  })
+  it('is the only one on the page', () => {
+    expect(ready().match(/<iframe/g)).toHaveLength(1)
+  })
+  it('does not exist in the other states', () => {
+    for (const v of [{ is: 'loading' }, { is: 'missing' }, { is: 'signin' }, { is: 'failed' }] as View[]) expect(screen(v)).not.toContain('<iframe')
+  })
+})
+
+describe('the owner controls', () => {
+  it('are Copy link and Remove link, for the owner only', () => {
+    const own = ready({ mine: true })
+    expect(own).toContain('Copy link')
+    expect(own).toContain('Remove link')
+    const other = ready({ mine: false })
+    expect(other).not.toContain('Copy link')
+    expect(other).not.toContain('Remove link')
+  })
+  it('are not there without a way to remove the link', () => {
+    expect(screen({ is: 'ready', page: page({ mine: true }) })).not.toContain('Remove link')
+  })
+  it('ask before removing', () => {
+    expect(ready({ mine: true })).not.toContain('Anyone who has the link') // the dialog is closed until pressed
+  })
+})
+
+describe('when there is no page', () => {
+  it('a missing or removed link says it is not available', () => {
+    const h = screen({ is: 'missing' })
+    expect(h).toContain('This page is not available')
+    expect(h).not.toContain('Remove link')
+  })
+  it('a signed-out visitor is offered sign-in that comes back to the link', () => {
+    expect(screen({ is: 'signin' })).toContain('href="/auth?redirect=%2Fa%2Fk1"')
+  })
+  it('a failed load offers a reload', () => {
+    expect(screen({ is: 'failed' })).toContain('Reload')
+  })
+})
+
+describe('the route', () => {
+  it('/a/:id is a page of its own, outside the app shell, and a chunk loaded on demand', () => {
+    // top-level entries are indented two spaces; the shell's children four
+    expect(routes).toMatch(/^ {2}\{ path: '\/a\/:id', lazy: page\(\(\) => import\('@\/features\/chat\/artifacts\/ArtifactPage'\)\)/m)
+  })
+})

@@ -6,6 +6,7 @@ import { uiConfig } from '@/lib/ui-config'
 import { LoadFailed, Spinner, isMissing } from '@/ui/misc'
 import { MessageList } from '@/features/chat/messages/MessageList'
 import { loadChat } from '@/features/chat/ChatPage'
+import { ArtifactHost } from '@/features/chat/artifacts/ArtifactPanel'
 
 export default function SharePage() {
   const { shareId = '' } = useParams()
@@ -24,17 +25,19 @@ export default function SharePage() {
         </Link>
         <span className="truncate text-sm text-muted">{title}</span>
       </header>
-      {state === 'loading' ? (
-        <div className="grid flex-1 place-items-center text-muted">
-          <Spinner size={20} />
-        </div>
-      ) : state === 'failed' ? (
-        <LoadFailed what="shared chat" />
-      ) : state === 'missing' ? (
-        <p className="grid flex-1 place-items-center text-muted">This shared chat is not available.</p>
-      ) : (
-        <MessageList readOnly />
-      )}
+      <ArtifactHost>
+        {state === 'loading' ? (
+          <div className="grid flex-1 place-items-center text-muted">
+            <Spinner size={20} />
+          </div>
+        ) : state === 'failed' ? (
+          <LoadFailed what="shared chat" />
+        ) : state === 'missing' ? (
+          <p className="grid flex-1 place-items-center text-muted">This shared chat is not available.</p>
+        ) : (
+          <MessageList readOnly />
+        )}
+      </ArtifactHost>
     </div>
   )
 }

@@ -3,6 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- A page a model wrote runs in a frame inside this one (features/chat/artifacts). Its own policy lets it load
+         nothing, but a frame may still navigate itself, with whatever it holds in the address. The frames of this app
+         are all its own (the diagram frame, a PDF), and a srcdoc frame is not covered, so nothing else may load. -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src 'self'" />
     <!--kera:head-->
   </head>
   <body>
