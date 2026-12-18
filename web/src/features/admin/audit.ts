@@ -34,7 +34,7 @@ export const categories: { key: Exclude<Category, 'other'>; label: string; prefi
     label: 'Settings',
     prefixes: ['settings.', 'guardrails.', 'tool_server.', 'hook_server.', 'oauth_provider.', 'connection.', 'integration.', 'skill.', 'brand.', 'model.', 'config.apply', 'admin.'],
   },
-  { key: 'data', label: 'Data', prefixes: ['knowledge.', 'chat.', 'memory.', 'audit.', 'config.export'] },
+  { key: 'data', label: 'Data', prefixes: ['knowledge.', 'chat.', 'artifact.', 'memory.', 'audit.', 'config.export'] },
 ]
 
 export function categoryOf(action: string): Category {
@@ -191,6 +191,9 @@ export const catalogue: Record<string, Entry> = {
   'knowledge.file_remove': { say: 'remove a file from the knowledge collection {t}' },
   'chat.share': { say: 'share a chat' },
   'chat.unshare': { say: 'stop sharing a chat' },
+  'artifact.publish': { say: 'publish a page' },
+  'artifact.update': { say: 'update a published page' },
+  'artifact.unpublish': { say: 'unpublish a page' },
   'memory.clear': { say: 'clear their memories' },
   'config.export': { say: 'export the config' },
   'audit.export': { say: 'export the audit log', extra: (m) => (typeof m.rows === 'number' ? ` (${plural(m.rows, 'event')})` : '') },
