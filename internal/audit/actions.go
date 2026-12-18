@@ -9,8 +9,8 @@ package audit
 // named where they are recorded: auth.sign_in, auth.sign_in_failed, auth.sign_out, auth.password_change,
 // auth.login_link, apikey.create, apikey.revoke, user.create, user.role_change, user.rename, user.disable,
 // user.enable, user.delete, model.create, model.update, model.toggle, model.delete, knowledge.delete,
-// knowledge.file_remove, chat.share, chat.unshare, memory.clear, config.apply, config.export, audit.export,
-// guardrails.update, distill.export, finetune.private_override.
+// knowledge.file_remove, chat.share, chat.unshare, artifact.publish, artifact.update, artifact.unpublish,
+// memory.clear, config.apply, config.export, audit.export, guardrails.update, distill.export, finetune.private_override.
 var actions = map[string]string{
 	// users, groups, access
 	"POST /api/v1/auths/add":                   "user.create",
