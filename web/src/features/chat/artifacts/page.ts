@@ -97,6 +97,8 @@ export function fences(text: string): Fence[] {
 export interface Version {
   /** message id and place in it */
   id: string
+  /** the message the block is in (what a link is attached to) */
+  messageId: string
   /** "v3 · Title" (oldest is v1) */
   label: string
   code: string
@@ -121,7 +123,7 @@ export function versionsOf(messages: Record<string, Message>, currentId: string 
     if (m.status === 'streaming') continue
     fencesOf(m).forEach((f, i) => {
       if (f.lang !== kind) return
-      out.push({ id: `${id}:${i}`, label: `v${out.length + 1} · ${pageTitle(f.code) || (kind === 'svg' ? 'Picture' : 'Page')}`, code: f.code })
+      out.push({ id: `${id}:${i}`, messageId: id, label: `v${out.length + 1} · ${pageTitle(f.code) || (kind === 'svg' ? 'Picture' : 'Page')}`, code: f.code })
     })
   }
   return out.reverse()

@@ -21,6 +21,7 @@ const Splash = BrandSplash
 export const router = createBrowserRouter([
   { path: '/auth', lazy: page(() => import('@/features/auth/AuthPage')), HydrateFallback: Splash },
   { path: '/s/:shareId', lazy: page(() => import('@/features/share/SharePage')), HydrateFallback: Splash },
+  { path: '/a/:id', lazy: page(() => import('@/features/chat/artifacts/ArtifactPage')), HydrateFallback: Splash },
   {
     Component: Shell,
     HydrateFallback: Splash,

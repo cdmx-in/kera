@@ -5,6 +5,7 @@
 //	POST   /api/v1/artifacts/{id}  the owner replaces the title and/or content (chat.share)
 //	DELETE /api/v1/artifacts/{id}  the owner or an admin takes the link down
 //	GET    /api/v1/artifacts/{id}  any signed-in user: the snapshot as JSON
+//	GET    /api/v1/artifacts?chat_id=  the owner of that chat: its links as a list (no page text)
 //
 // The content is text inside JSON and nothing here ever serves it as a document: the web app shows it in a
 // sandboxed iframe (srcdoc). Serving model HTML from a Kera URL would be stored XSS on the company domain.
@@ -53,6 +54,7 @@ func Mount(a *app.App) error {
 	a.Server.Handle("POST /api/v1/artifacts/{id}", perm("chat.share", h.update))
 	a.Server.Handle("DELETE /api/v1/artifacts/{id}", user(h.unpublish))
 	a.Server.Handle("GET /api/v1/artifacts/{id}", user(h.get))
+	a.Server.Handle("GET /api/v1/artifacts", user(h.list))
 	return nil
 }
 
@@ -247,6 +249,52 @@ func (h *handler) get(w http.ResponseWriter, r *http.Request) {
 		api.Fail(w, r, errNotFound)
 		return
 	} else if err != nil {
+		api.Fail(w, r, err)
+		return
+	}
+	reply(w, out)
+}
+
+// list answers "which of my pages in this chat already have a link", so the chat can show the link after a
+// reload. Only the chat's owner may ask (anyone else is told the chat does not exist); the list holds no page text.
+func (h *handler) list(w http.ResponseWriter, r *http.Request) {
+	chatID := r.URL.Query().Get("chat_id")
+	if chatID == "" {
+		api.Fail(w, r, api.FieldErr("chat_id", "bad_request", "chat_id is required"))
+		return
+	}
+	ctx, u := r.Context(), uid(r)
+	var found bool
+	if err := h.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM chat WHERE id = $1 AND user_id = $2)`, chatID, u).Scan(&found); err != nil {
+		api.Fail(w, r, err)
+		return
+	} else if !found {
+		api.Fail(w, r, errChat)
+		return
+	}
+	rows, err := h.db.Query(ctx, `SELECT id, title, message_id, updated_at FROM artifact WHERE chat_id = $1 AND user_id = $2
+		ORDER BY updated_at DESC, id DESC`, chatID, u)
+	if err != nil {
+		api.Fail(w, r, err)
+		return
+	}
+	defer rows.Close()
+	type item struct {
+		ID        string    `json:"id"`
+		Title     string    `json:"title"`
+		MessageID string    `json:"message_id"`
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	out := []item{} // [] and not null when the chat has no link
+	for rows.Next() {
+		var it item
+		if err := rows.Scan(&it.ID, &it.Title, &it.MessageID, &it.UpdatedAt); err != nil {
+			api.Fail(w, r, err)
+			return
+		}
+		out = append(out, it)
+	}
+	if err := rows.Err(); err != nil {
 		api.Fail(w, r, err)
 		return
 	}

@@ -35,7 +35,8 @@ export function setToken(token: string) {
 
 /** Sends the user to the sign-in page, remembering where they were. */
 export function redirectToAuth() {
-  if (location.pathname.startsWith('/auth') || location.pathname.startsWith('/s/')) return
+  // a shared chat and a linked page say "not available" (or offer to sign in) themselves
+  if (['/auth', '/s/', '/a/'].some((p) => location.pathname.startsWith(p))) return
   setToken('')
   const back = location.pathname + location.search
   location.assign(`/auth?redirect=${encodeURIComponent(back)}`)

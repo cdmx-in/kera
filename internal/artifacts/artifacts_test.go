@@ -100,6 +100,13 @@ func (r *rig) status(user, method, path, body string) int {
 	return res.StatusCode
 }
 
+// mustHeader returns one response header of a GET as user.
+func (r *rig) mustHeader(user, path, name string) string {
+	r.t.Helper()
+	res, _ := r.call(user, "GET", path, "")
+	return res.Header.Get(name)
+}
+
 func pageBody(chat, msg, title, content string) string {
 	b, _ := json.Marshal(map[string]string{"chat_id": chat, "message_id": msg, "title": title, "content": content})
 	return string(b)
@@ -340,6 +347,110 @@ func TestUnpublish(t *testing.T) {
 	}
 	if c := r.status("bob", "GET", "/api/v1/artifacts/"+id, ""); c != 404 {
 		t.Errorf("GET after admin revoke = %d", c)
+	}
+}
+
+// The chat asks which of its messages already have a link (after a reload); only its owner may ask.
+func TestListForChat(t *testing.T) {
+	r := newRig(t, true)
+	ctx := context.Background()
+	if _, err := r.pool.Exec(ctx, `INSERT INTO message (id, chat_id, role) VALUES ('m1b', 'c1', 'assistant')`); err != nil {
+		t.Fatal(err)
+	}
+	type item struct {
+		ID        string    `json:"id"`
+		Title     string    `json:"title"`
+		MessageID string    `json:"message_id"`
+		UpdatedAt time.Time `json:"updated_at"`
+	}
+	list := func(user, chat string) (int, []item, []byte) {
+		t.Helper()
+		res, b := r.call(user, "GET", "/api/v1/artifacts?chat_id="+chat, "")
+		var out []item
+		if res.StatusCode == 200 {
+			if err := json.Unmarshal(b, &out); err != nil {
+				t.Fatalf("body is not a JSON list: %v\n%s", err, b)
+			}
+		}
+		return res.StatusCode, out, b
+	}
+
+	if c, got, b := list("ann", "c1"); c != 200 || len(got) != 0 || strings.TrimSpace(string(b)) != "[]" {
+		t.Fatalf("a chat without links: %d %s, want 200 []", c, b)
+	}
+	first := r.publish() // m1, "Hi"
+	res, b := r.call("ann", "POST", "/api/v1/artifacts", pageBody("c1", "m1b", "Second", page))
+	var s summary
+	if err := json.Unmarshal(b, &s); err != nil || res.StatusCode != 200 {
+		t.Fatalf("publish: %d %s", res.StatusCode, b)
+	}
+	if c := r.status("bob", "POST", "/api/v1/artifacts", pageBody("c2", "m2", "Bob's", page)); c != 200 {
+		t.Fatalf("bob publish = %d", c)
+	}
+
+	c, got, body := list("ann", "c1")
+	if c != 200 || len(got) != 2 {
+		t.Fatalf("list = %d %s", c, body)
+	}
+	if got[0].ID != s.ID || got[0].Title != "Second" || got[0].MessageID != "m1b" || got[1].ID != first || got[1].Title != "Hi" || got[1].MessageID != "m1" || got[0].UpdatedAt.IsZero() {
+		t.Errorf("list = %+v", got)
+	}
+	// a summary: no page text, and nothing about other chats' links
+	var raw []map[string]any
+	_ = json.Unmarshal(body, &raw)
+	for _, m := range raw {
+		if len(m) != 4 {
+			t.Errorf("fields = %v, want id, title, message_id, updated_at", m)
+		}
+	}
+	if strings.Contains(string(body), "script") || strings.Contains(string(body), "Bob's") {
+		t.Errorf("the list holds page text or another chat's link: %s", body)
+	}
+	if v := r.mustHeader("ann", "/api/v1/artifacts?chat_id=c1", "Cache-Control"); v != "private, no-store" {
+		t.Errorf("Cache-Control = %q", v)
+	}
+
+	// the most recently changed link comes first
+	if c := r.status("ann", "POST", "/api/v1/artifacts/"+first, `{"content":"<p>v2</p>"}`); c != 200 {
+		t.Fatalf("update = %d", c)
+	}
+	if _, got, _ := list("ann", "c1"); len(got) != 2 || got[0].ID != first {
+		t.Errorf("after updating the first link: %+v", got)
+	}
+
+	// only the chat's owner: another user, an admin, an unknown or temporary chat all get 404; nothing is leaked
+	for name, tc := range map[string]struct {
+		user, chat string
+		want       int
+	}{
+		"signed out":   {"", "c1", 401},
+		"another user": {"bob", "c1", 404},
+		"an admin":     {"root", "c1", 404},
+		"unknown chat": {"ann", "nope", 404},
+		"temporary":    {"ann", "temp:abc", 404},
+		"no chat_id":   {"ann", "", 400},
+		"bob's own":    {"bob", "c2", 200},
+		"ann on bob's": {"ann", "c2", 404},
+	} {
+		if got, _, b := list(tc.user, tc.chat); got != tc.want {
+			t.Errorf("%s: %d %s, want %d", name, got, b, tc.want)
+		}
+	}
+
+	// a taken-down link leaves the list
+	if c := r.status("ann", "DELETE", "/api/v1/artifacts/"+s.ID, ""); c != 200 {
+		t.Fatalf("revoke = %d", c)
+	}
+	if _, got, _ := list("ann", "c1"); len(got) != 1 || got[0].ID != first {
+		t.Errorf("after revoking the second link: %+v", got)
+	}
+}
+
+// Listing needs no chat.share: the permission is for making a link, and the chat has to show one it already has.
+func TestListNeedsNoChatShare(t *testing.T) {
+	r := newRig(t, false)
+	if c := r.status("ann", "GET", "/api/v1/artifacts?chat_id=c1", ""); c != 200 {
+		t.Errorf("list without chat.share = %d, want 200", c)
 	}
 }
 

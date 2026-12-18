@@ -208,7 +208,7 @@ export default function ChatPage() {
     <div className="relative isolate flex h-full min-w-0 flex-1 flex-col">
       {uiConfig().brand.background === 'aurora' && <Aurora />}
       <Header />
-      <ArtifactHost>
+      <ArtifactHost owner>
         {state === 'loading' ? (
           <div className="grid flex-1 place-items-center text-muted">
             <Spinner size={20} />

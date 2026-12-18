@@ -3,11 +3,14 @@
 // (page.ts has the policy); an SVG is drawn through <img>, so it runs no script, as Mermaid does.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Code2, Download as DownloadIcon, Eye, X } from 'lucide-react'
+import { useMe } from '@/api/queries'
 import { useChat } from '@/stores/chat'
 import { cx } from '@/lib/format'
 import { IconButton } from '@/ui/Dialog'
 import { CodeBlock } from '../markdown/CodeBlock'
 import { download } from '../export'
+import { LinkBar } from './ArtifactLink'
+import { canLink } from './links'
 import { blockedLabel, blockedNotice, pageDoc, pageFileName, pageTitle, svgFile, versionsOf, type Shown } from './page'
 
 const Show = createContext<((s: Shown) => void) | null>(null)
@@ -15,8 +18,11 @@ const Show = createContext<((s: Shown) => void) | null>(null)
 /** Opens the panel. Null where there is no panel (nothing offers a preview there). */
 export const useShowPage = () => useContext(Show)
 
-/** The chat area with the panel on its right (stacked below it on a small screen); closes when the chat changes. */
-export function ArtifactHost({ children }: { children: ReactNode }) {
+/**
+ * The chat area with the panel on its right (stacked below it on a small screen); closes when the chat changes.
+ * `owner` is the chat page of the chat's owner: only there can a page get a link (a shared chat's page cannot).
+ */
+export function ArtifactHost({ children, owner = false }: { children: ReactNode; owner?: boolean }) {
   const [shown, setShown] = useState<Shown | null>(null)
   const chatId = useChat((s) => s.chatId)
   useEffect(() => setShown(null), [chatId])
@@ -26,7 +32,7 @@ export function ArtifactHost({ children }: { children: ReactNode }) {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
         {shown && (
           <aside className="flex min-h-0 shrink-0 flex-col border-line max-lg:h-3/5 max-lg:border-t lg:w-[min(52%,50rem)] lg:border-l">
-            <ArtifactPanel shown={shown} onShow={setShown} onClose={() => setShown(null)} />
+            <ArtifactPanel shown={shown} onShow={setShown} onClose={() => setShown(null)} owner={owner} />
           </aside>
         )}
       </div>
@@ -87,7 +93,16 @@ export function PageView({ shown }: { shown: Shown }) {
   )
 }
 
-export function ArtifactPanel({ shown, onShow, onClose }: { shown: Shown; onShow: (s: Shown) => void; onClose: () => void }) {
+/** "Get link" for the page on screen; nothing where the person may not make one (see canLink). */
+function PageLink({ shown, messageId, lineage }: { shown: Shown; messageId: string | undefined; lineage: string[] }) {
+  const me = useMe().data
+  const chatId = useChat((s) => s.chatId)
+  const temporary = useChat((s) => s.temporary)
+  if (!chatId || !canLink({ me, chatId, temporary, shown, messageId })) return null
+  return <LinkBar chatId={chatId} messageId={messageId!} lineage={lineage} code={shown.code} />
+}
+
+export function ArtifactPanel({ shown, onShow, onClose, owner = false }: { shown: Shown; onShow: (s: Shown) => void; onClose: () => void; owner?: boolean }) {
   const [tab, setTab] = useState<'preview' | 'code'>('preview')
   const messages = useChat((s) => s.messages)
   const currentId = useChat((s) => s.currentId)
@@ -124,6 +139,7 @@ export function ArtifactPanel({ shown, onShow, onClose }: { shown: Shown; onShow
           <X size={16} />
         </IconButton>
       </div>
+      {owner && <PageLink shown={shown} messageId={at?.messageId} lineage={versions.map((v) => v.messageId)} />}
       <div role="tablist" className="flex gap-1 border-b border-line px-3 py-1.5">
         {tabBtn('preview', 'Preview', <Eye size={14} />)}
         {tabBtn('code', 'Code', <Code2 size={14} />)}
