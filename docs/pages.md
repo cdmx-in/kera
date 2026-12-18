@@ -13,22 +13,37 @@ Ask an assistant for a web page, a small tool or a picture, and Kera can show it
 
 ## Links to a page
 
-A link lets other people of your Kera open one page you made, without sharing the whole chat.
+A link lets other people open one page you made, without sharing the whole chat. By default they have to be signed in to your Kera. An admin can also allow **public** links (below), which open without signing in.
 
 - **Who can make one:** the owner of a saved chat who may share chats (the permission `chat.share`, the same one as sharing a chat). There is no **Get link** in a temporary chat, in a shared chat (`/s/...`), for a picture (`svg`) or for an `.html` file chip.
 - **Make it:** open the page's Preview and press **Get link**. The panel then shows the address (`/a/<id>`) with **Copy**, **Update link** and **Remove link**. The link belongs to the page, not to one version: the panel shows it on every version of that page in the chat (the versions list), and after you reload the chat it is still there.
 - **What it keeps:** a copy of the version on screen, up to 1 MiB. It does not follow the chat by itself: ask for changes, pick the new version in the panel and press **Update link**; the address stays the same and now shows that version. (Kera cannot tell a changed page from a different one: every `html` block of the chat is a version, so a chat has one link at a time (per branch, if you edited an earlier question). To link a different page, remove the link first or ask for it in a new chat.) Deleting the chat deletes its links.
-- **Who can open it:** anyone signed in to your Kera. Someone who is not signed in is asked to sign in and comes back to the page. If your Kera lets anyone create an account, that means anyone who does.
-- **Remove it:** **Remove link** in the panel, or on the page itself when you open your own link. From then on the address says "This page is not available" to everyone, including you, and the page stays in the chat. An admin can also remove a link, through the API. Making a link again gives a new address.
+- **Who can open it:** anyone signed in to your Kera. Someone who is not signed in is asked to sign in and comes back to the page. If your Kera lets anyone create an account, that means anyone who does. A [public link](#public-links) is the exception.
+- **Remove it:** **Remove link** in the panel, or on the page itself when you open your own link. From then on the address says "This page is not available" to everyone, including you, and the page stays in the chat. An admin can also revoke any link, from Admin > Page links. Making a link again gives a new address.
+- **The address:** 26 random lowercase letters and digits (128 bits from the operating system's random source), not a counter or a time. It cannot be guessed, but anyone who has it can pass it on.
 - **What people see:** a thin Kera header over the page, with its title, "Made with AI by {owner}" and "Do not enter passwords here". The page runs in the same frame as the preview (below): it has no network and cannot reach Kera. The address is only the app shell; the page's text comes as JSON and is handed to the frame as `srcdoc`. **No Kera address ever returns the page as a document**, so a link cannot become a script running on your Kera's own address.
-- **What the log records:** `artifact.publish`, `artifact.update` and `artifact.unpublish` (the link and the chat, never the page). See [audit.md](audit.md).
-- **The routes** (all need a signed-in user): `POST /api/v1/artifacts` (`chat_id`, `message_id`, `title`, `content`), `POST /api/v1/artifacts/{id}` (the owner replaces `title` and `content`), `DELETE /api/v1/artifacts/{id}` (the owner or an admin), `GET /api/v1/artifacts/{id}` (the page, for any signed-in user), `GET /api/v1/artifacts?chat_id=<id>` (the chat owner's links of that chat: `id`, `title`, `message_id`, `updated_at`). Making and updating need `chat.share`; reading and removing do not.
+- **What the log records:** `artifact.publish`, `artifact.update` and `artifact.unpublish` (the link and the chat, never the page). An update that changes who can open the link also carries `visibility` (`public` or `signed_in`), and the log reads "made a published page public". See [audit.md](audit.md).
+- **The routes:** `POST /api/v1/artifacts` (`chat_id`, `message_id`, `title`, `content`), `POST /api/v1/artifacts/{id}` (the owner replaces `title`, `content` and/or `visibility`), `DELETE /api/v1/artifacts/{id}` (the owner or an admin), `GET /api/v1/artifacts/{id}` (the page; a signed-in user, or anyone for a public link, see below), `GET /api/v1/artifacts?chat_id=<id>` (the chat owner's links of that chat: `id`, `title`, `message_id`, `visibility`, `updated_at`), `GET /api/v1/admin/artifacts` (admins: every link, below). All need a signed-in user except reading a public link. Making and updating need `chat.share`; reading and removing do not.
+
+## Public links
+
+A public link opens for **anyone who has the address, without signing in**, including people outside your company. It is off until an admin allows it and the owner chooses it for one link.
+
+- **Allow it (admin):** Settings > Chat > **Links to pages** > **Allow public links** (the setting `artifacts.public`, default off). `kera apply` has no key for it.
+- **Make one public (owner):** with the setting on, a link in the panel has a switch, **Anyone with the link**. Switching it on first shows a warning: anyone with the address can open the page without signing in, it may be passed on, nothing private belongs on it, and a page can still look like a sign-in form. Switching it off needs no question. Making a link public needs `chat.share` and a link of your own, like changing the page. With the setting off the switch is not shown, and the server answers 403 "Public links are switched off".
+- **What a signed-out visitor gets:** only the page (`GET /api/v1/artifacts/{id}` answers 200 with the title, the owner's name, the page text and the times). It has no `mine` and no `visibility`, and no other route opens without sign-in. Every other signed-out request, an unknown address and a link that is not public included, gets the same 401, so a visitor learns nothing about which addresses exist. The owner's name is shown to everyone who has the link: their display name, or the part of their address before the `@` when they have none.
+- **Switching the setting off** hides every public link at once: signed-out visitors get 401 and the page asks them to sign in; people who are signed in still open them as before. Nothing is deleted or changed, and switching it on again opens them again. An owner can always switch their own link back to signed-in only.
+- **Not indexed, not cached:** the answer carries `X-Robots-Tag: noindex, nofollow`, `Cache-Control: private, no-store`, `Content-Type: application/json` and `X-Content-Type-Options: nosniff`; the shell of `/a/...` carries `X-Robots-Tag: noindex, nofollow` too. Kera has no sitemap.
+- **No rate limit:** Kera limits sign-in attempts, but nothing limits how often an unauthenticated address is asked for. The address cannot be guessed (above); if you need a limit on a public link, put it in the reverse proxy (Cloudflare, nginx).
+- **The warning stays.** A public page is on your own address, so the header ("Made with AI by {owner}", "Do not enter passwords here") and the frame's limits (no network, no navigation, no popups) are what protect a visitor. A page can still show a believable sign-in form. Allow public links only where you accept that.
+
+### Admin > Page links
+
+Lists every link, newest change first (up to 500): the page title (opens it in a new tab), the owner, **who can open it** (Signed in, Public, or "Public (off)" for a link marked public while the setting is off) and when it changed. **Revoke** asks first, then takes the link down for everyone with the same call the owner uses (`DELETE /api/v1/artifacts/{id}`); the log records `artifact.unpublish` with you as the actor. The list holds no page text. A note above it says whether public links are on.
 
 What links do not do yet:
 
-- **There are no public links.** The link column allows a `public` value for a later stage, and nothing sets it. A page cannot be opened without signing in.
-- **No list for admins.** An admin who knows an address can remove it, but there is no page that lists every link.
-- **No "Report" link on the page.** It has nowhere to go until there is an admin list to receive it.
+- **No "Report" link on the page.** Kera has no support or contact address setting for it to send to. Revoke is the way to act on a page.
 - A page is one file, with no network and no `localStorage` (the table above). Allowing those safely needs a separate web address that serves only pages; that is not built.
 - A link to a picture (`svg`) and to a file is not offered.
 - The page on the link is what the owner chose, not a screen check: the header warning and the frame's limits are what protect people. A page can still show a believable sign-in form. Do not type a password into a page, on a link or not.

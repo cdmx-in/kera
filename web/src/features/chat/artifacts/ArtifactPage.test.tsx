@@ -55,6 +55,28 @@ describe('the frame', () => {
   })
 })
 
+describe('a public link opened by someone who is not signed in', () => {
+  // the server leaves mine and visibility out of a signed-out answer
+  const signedOut = () => ready({ mine: undefined, visibility: undefined })
+  it('shows the same page behind the same sandboxed frame, with the header warning', () => {
+    const h = signedOut()
+    expect(h).toContain('Made with AI by Ann Lee')
+    expect(h).toContain('Do not enter passwords here')
+    const f = /<iframe[^>]*>/.exec(h)![0]
+    expect(/ sandbox="([^"]*)"/.exec(f)![1]).toBe('allow-scripts allow-modals')
+    expect(h.match(/<iframe/g)).toHaveLength(1)
+  })
+  it('has none of the owner controls, and does not ask for a sign-in', () => {
+    const h = signedOut()
+    expect(h).not.toContain('Copy link')
+    expect(h).not.toContain('Remove link')
+    expect(h).not.toContain('Sign in to open this page')
+  })
+  it('still asks a visitor to sign in when the server says 401 (a link that is not public)', () => {
+    expect(screen({ is: 'signin' })).toContain('Sign in to open this page')
+  })
+})
+
 describe('the owner controls', () => {
   it('are Copy link and Remove link, for the owner only', () => {
     const own = ready({ mine: true })

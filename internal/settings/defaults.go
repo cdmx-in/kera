@@ -94,6 +94,11 @@ var Defaults = map[string]json.RawMessage{
 	"guardrails.moderation.model": raw(`"omni-moderation-latest"`),
 	"guardrails.local_exempt":     raw(`true`),
 
+	// Links to a page a model wrote (internal/artifacts, docs/pages.md): true lets the owner of a link make it public, and
+	// a public link then opens without signing in. Off: every link needs sign-in, and public links already made stop
+	// opening for anyone signed out at once (they are not deleted or changed).
+	"artifacts.public": raw(`false`),
+
 	// Audit log (internal/audit): days an event is kept; 0 keeps every event. The purge runs daily.
 	"audit.retention_days": raw(`365`),
 
