@@ -6,6 +6,8 @@ import { prettyFileName } from '@/lib/format'
 import { citeCount, citeSource } from '../citations'
 import { Favicon, SourceLink } from '../messages/Sources'
 import { CodeBlock } from './CodeBlock'
+import { useShowPage } from '../artifacts/ArtifactPanel'
+import { exportName } from '../export'
 import { Mermaid } from './Mermaid'
 import { mathPlugin, texDelimiters } from './math'
 
@@ -111,7 +113,7 @@ function Image({ src, alt, title }: { src?: unknown; alt?: string; title?: strin
   )
 }
 
-function components(sources: Source[], live: boolean): Components {
+function components(sources: Source[], live: boolean, show: ReturnType<typeof useShowPage>): Components {
   return {
     img: ({ src, alt, title }) => <Image src={src} alt={alt} title={title} />,
     pre({ children }) {
@@ -122,7 +124,11 @@ function components(sources: Source[], live: boolean): Components {
         // While streaming a diagram stays code, so a half-written one never flickers.
         if (lang.toLowerCase() === 'mermaid' && !live) return <Mermaid code={code} />
         if (lang === 'math') return <Formula tex={code} display />
-        return <CodeBlock code={code} lang={lang.toLowerCase()} />
+        const l = lang.toLowerCase()
+        // Only a finished block: half-streamed HTML never runs. Without a panel around (show is null) there is no button.
+        const preview = show && !live && (l === 'html' || l === 'svg') ? () => show({ kind: l, code }) : undefined
+        const save = !live && (l === 'markdown' || l === 'md') ? { name: exportName(/^#\s+(.+)$/m.exec(code)?.[1] ?? 'document'), type: 'text/markdown' } : undefined
+        return <CodeBlock code={code} lang={l} onPreview={preview} save={save} />
       }
       return <pre>{children}</pre>
     },
@@ -182,10 +188,11 @@ function useDrip(text: string, live: boolean): string {
 
 export const Markdown = memo(function Markdown({ text: full, sources = [], breaks = false, className = 'md', live = false }: { text: string; sources?: Source[]; breaks?: boolean; className?: string; live?: boolean }) {
   const text = useDrip(full, live)
+  const show = useShowPage()
   const md = inlineHtmlToMarkdown(breaks ? keepLineBreaks(text) : text)
   return (
     <div className={live ? `${className} md-live` : className}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, mathPlugin]} components={components(sources, live)} urlTransform={urlTransform}>
+      <ReactMarkdown remarkPlugins={[remarkGfm, mathPlugin]} components={components(sources, live, show)} urlTransform={urlTransform}>
         {linkCitations(texDelimiters(md), citeCount(sources))}
       </ReactMarkdown>
     </div>
