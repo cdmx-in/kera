@@ -192,7 +192,7 @@ export const catalogue: Record<string, Entry> = {
   'chat.share': { say: 'share a chat' },
   'chat.unshare': { say: 'stop sharing a chat' },
   'artifact.publish': { say: 'publish a page' },
-  'artifact.update': { say: 'update a published page' },
+  'artifact.update': { say: (m) => (m.visibility === 'public' ? 'make a published page public' : m.visibility === 'signed_in' ? 'make a published page signed-in only' : 'update a published page') },
   'artifact.unpublish': { say: 'unpublish a page' },
   'memory.clear': { say: 'clear their memories' },
   'config.export': { say: 'export the config' },

@@ -10,6 +10,7 @@ import { FinetunePage } from './finetune/Finetune'
 import { GroupsPage } from './Groups'
 import { HelpPage } from './help/Help'
 import { ImprovementPage } from './Improvement'
+import { PageLinksPage } from './PageLinks'
 import { PipelineDetail } from './PipelineRuns'
 import { RunnersPage } from './PipelineRunners'
 import { SecretsPage } from './Secrets'
@@ -52,6 +53,7 @@ function sections(): [string, string][] {
     ['analytics', 'Analytics'],
     ['spend', 'Spend'],
     ['audit', 'Audit'],
+    ['pages', 'Page links'],
     ['pipelines', 'Pipelines'],
     ['traces', 'Traces'],
     ['evals', 'Evals'],
@@ -75,6 +77,7 @@ export default function AdminPage() {
   else if (section === 'analytics') body = <AnalyticsPage />
   else if (section === 'spend') body = <SpendPage />
   else if (section === 'audit') body = <AuditPage />
+  else if (section === 'pages') body = <PageLinksPage />
   else if (section === 'pipelines') body = sub ? item === 'edit' ? <PipelineEditPage name={sub} /> : <PipelineDetail name={sub} run={item} /> : search.has('new') ? <PipelineEditPage name={null} /> : search.has('runners') ? <RunnersPage /> : search.has('secrets') ? <SecretsPage /> : <PipelinesPage />
   else if (section === 'traces') body = <TracesPage message={sub} />
   else if (section === 'help') body = <HelpPage />

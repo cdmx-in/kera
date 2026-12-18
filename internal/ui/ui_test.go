@@ -126,7 +126,7 @@ func TestConfigMapping(t *testing.T) {
 		t.Errorf("login/accent = %v", brand)
 	}
 	f := c["features"].(map[string]any)
-	if f["memory"] != true {
+	if f["memory"] != true || f["publicLinks"] != false {
 		t.Errorf("features = %v", f)
 	}
 	if got := c["defaultModels"].([]any); len(got) != 1 || got[0] != "assistant" {
@@ -343,5 +343,20 @@ func TestToolServerDisplayMerged(t *testing.T) {
 	}
 	if _, ok := td["gone"]; ok || td["search_kb"].Kind != "search" {
 		t.Errorf("toolDisplay %+v", td)
+	}
+}
+
+// The panel offers "Anyone with the link" only while the setting artifacts.public is on; the public config sends that
+// one boolean and nothing else of the feature.
+func TestPublicLinksFeature(t *testing.T) {
+	st := settings.New(testdb.New(t))
+	ctx := context.Background()
+	for _, want := range []bool{false, true, false} {
+		must(t, st.Set(ctx, "artifacts.public", want, false))
+		cfg, err := load(ctx, st)
+		must(t, err)
+		if cfg.Features.PublicLinks != want {
+			t.Errorf("artifacts.public = %v: features.publicLinks = %v", want, cfg.Features.PublicLinks)
+		}
 	}
 }

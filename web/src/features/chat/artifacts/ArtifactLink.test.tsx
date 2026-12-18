@@ -7,6 +7,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Me, Message } from '@/api/types'
 import { useChat } from '@/stores/chat'
 import { ArtifactHost, ArtifactPanel } from './ArtifactPanel'
+import { resetUIConfig } from '@/lib/ui-config'
+import { PublicWarning } from './ArtifactLink'
 import { linksKey, type LinkSummary } from './links'
 
 const CODE = '<title>Timer</title><p>hi</p>'
@@ -16,7 +18,8 @@ const user = (share: boolean, role: Me['role'] = 'user') => ({ id: 'u1', name: '
 const initial = useChat.getInitialState()
 const saved = { ...initial }
 const setStore = (patch: Partial<typeof initial>) => Object.assign(initial, patch)
-const link: LinkSummary = { id: 'k1', title: 'Timer', message_id: 'm1', updated_at: '2026-12-18T10:00:00Z' }
+const link: LinkSummary = { id: 'k1', title: 'Timer', message_id: 'm1', visibility: 'signed_in', updated_at: '2026-12-18T10:00:00Z' }
+const publicLink: LinkSummary = { ...link, visibility: 'public' }
 
 // m2 is the reply to "change the page": the same page, a second version
 const m2: Message = { ...message, id: 'm2', parentId: 'm1', parts: [{ type: 'text', text: '```html\n<title>Timer 2</title><p>v2</p>\n```' }] }
@@ -34,8 +37,14 @@ function panel(o: { me?: Me; owner?: boolean; temporary?: boolean; chatId?: stri
 beforeEach(() => vi.stubGlobal('location', { origin: 'https://kera.test', pathname: '/c/c1', search: '' }))
 afterEach(() => {
   vi.unstubAllGlobals()
+  resetUIConfig()
   setStore(saved)
 })
+/** The page as the server served it: the admin setting artifacts.public is what features.publicLinks says. */
+const served = (publicLinks: boolean) => {
+  vi.stubGlobal('window', { __UI__: { features: { publicLinks } } })
+  resetUIConfig()
+}
 
 describe('Get link', () => {
   it('is offered to the owner of a saved chat who may share', () => {
@@ -98,5 +107,64 @@ describe('a page that already has a link', () => {
   })
   it('asks before removing: the dialog holds nothing until it is opened', () => {
     expect(panel({ me: user(true), links: [link] })).not.toContain('Anyone who has the link')
+  })
+})
+
+describe('Anyone with the link', () => {
+  it('is not offered while the admin setting is off, whoever asks', () => {
+    served(false)
+    const h = panel({ me: user(true), links: [link] })
+    expect(h).not.toContain('Anyone with the link')
+    expect(h).not.toContain('artifact-public')
+    expect(panel({ me: user(false, 'admin'), links: [link] })).not.toContain('Anyone with the link')
+    // without a served config at all (dev server, tests) it is off too
+    resetUIConfig()
+    vi.unstubAllGlobals()
+    vi.stubGlobal('location', { origin: 'https://kera.test', pathname: '/c/c1', search: '' })
+    expect(panel({ me: user(true), links: [link] })).not.toContain('Anyone with the link')
+  })
+  it('is a switch, off, once the setting is on and the page has a link', () => {
+    served(true)
+    const h = panel({ me: user(true), links: [link] })
+    expect(h).toContain('data-testid="artifact-public"')
+    expect(h).toContain('role="switch"')
+    expect(h).toContain('aria-checked="false"')
+    expect(h).toContain('only people signed in to Kera can open it')
+  })
+  it('is not offered before there is a link to make public', () => {
+    served(true)
+    const h = panel({ me: user(true), links: [] })
+    expect(h).toContain('Get link')
+    expect(h).not.toContain('Anyone with the link')
+  })
+  it('is not offered to someone who cannot make a link at all', () => {
+    served(true)
+    expect(panel({ me: user(false), links: [publicLink] })).not.toContain('Anyone with the link')
+    expect(panel({ me: user(true), links: [publicLink], owner: false })).not.toContain('Anyone with the link')
+  })
+  it('shows a public link as on', () => {
+    served(true)
+    const h = panel({ me: user(true), links: [publicLink] })
+    expect(h).toContain('aria-checked="true"')
+    expect(h).toContain('Opens without signing in.')
+  })
+  it('says so when the link is public but the setting is off, and offers to close it', () => {
+    served(false)
+    const h = panel({ me: user(true), links: [publicLink] })
+    expect(h).toContain('public links are switched off')
+    expect(h).toContain('Make it signed-in only')
+    expect(h).not.toContain('role="switch"')
+  })
+  it('asks before opening the page to everyone: the warning is not on screen until the switch is pressed', () => {
+    served(true)
+    expect(panel({ me: user(true), links: [link] })).not.toContain('without signing in</strong>')
+  })
+  it('warns plainly, and says not to ask for a password', () => {
+    const h = renderToStaticMarkup(createElement(PublicWarning))
+    expect(h).toContain('Anyone who has the link can open this page without signing in')
+    expect(h).toContain('outside your company')
+    expect(h).toContain('Do not put anything private on it')
+    expect(h).toContain('Never ask anyone for a password')
+    expect(h).toContain('switch it off at any time')
   })
 })

@@ -91,6 +91,18 @@ export function ChatTab() {
           ],
         },
         {
+          title: 'Links to pages',
+          hint: 'A person who may share chats can make a link to a page an assistant wrote (docs/pages.md). By default only people signed in to Kera can open it. Admin > Page links lists every link and can revoke it.',
+          fields: [
+            f(
+              'artifacts.public',
+              'bool',
+              'On: the owner of a link can make it public, and then anyone with the address can open the page without signing in, including people outside your company. A page can imitate a sign-in form on your own address, so leave this off unless you need it. Off: every link needs sign-in at once; public links already made are kept and open again when this is switched on.',
+              'Allow public links',
+            ),
+          ],
+        },
+        {
           title: 'Memory',
           fields: [
             f('chat.memory.enable', 'bool', 'Let the assistant remember details across chats (users opt in).', 'Enable memory'),

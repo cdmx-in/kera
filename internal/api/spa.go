@@ -69,6 +69,9 @@ func (s *spa) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	if strings.HasPrefix(p, "a/") { // the viewer of a link to a page (it may be public): never indexed
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
+	}
 	if s.render != nil {
 		_, _ = w.Write(s.render(r))
 		return

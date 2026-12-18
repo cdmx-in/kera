@@ -1,12 +1,14 @@
 // The "Get link" strip of the page panel: makes a link to the page on screen, and once there is one shows its address with
-// Copy, Update link and Remove link. Anyone signed in to Kera can open the link; nothing here makes it public.
+// Copy, Update link and Remove link. Anyone signed in to Kera can open the link. While an admin allows public links
+// (the setting artifacts.public) the owner can also open it to anyone who has the address, after a warning.
 import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Copy, Link2, RefreshCw, Trash2 } from 'lucide-react'
 import { copyText } from '@/lib/format'
 import { toast } from '@/stores/toast'
+import { Switch } from '@/ui/misc'
 import { Confirm } from '@/features/admin/ui'
-import { linksKey, linkUrl, listLinks, publishPage, removePage, updatePage, type LinkSummary } from './links'
+import { linksKey, linkUrl, listLinks, publicLinksOn, publishPage, removePage, setVisibility, updatePage, type LinkSummary, type Visibility } from './links'
 import { pageTitle } from './page'
 
 const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2.5 py-1 text-sm hover:bg-surface-2 disabled:opacity-50'
@@ -14,6 +16,50 @@ const btn = 'inline-flex items-center gap-1.5 rounded-lg border border-line px-2
 export async function copyLink(id: string) {
   const url = linkUrl(id)
   if (await copyText(url, `Link (copy it by hand): ${url}`)) toast('Link copied')
+}
+
+/** What the owner is told before a page is opened to people who are not signed in. */
+export function PublicWarning() {
+  return (
+    <div className="space-y-2">
+      <p>
+        <strong>Anyone who has the link can open this page without signing in</strong>, including people outside your company, and the link can be passed on. Do not put anything private on it.
+      </p>
+      <p>The page shows a note that it was made with AI and cannot load anything from the internet, but a page can still look like a sign-in form. Never ask anyone for a password on it.</p>
+      <p>You can switch it off at any time, and an administrator can take any link down.</p>
+    </div>
+  )
+}
+
+/**
+ * Who can open the link. The switch is there only while an admin allows public links; a link that is already public when
+ * they are off says so instead (it needs sign-in until they are on again) and can still be closed.
+ */
+export function Reach({ visibility, allowed, busy, onChange }: { visibility: Visibility; allowed: boolean; busy: boolean; onChange: (v: Visibility) => Promise<void> }) {
+  const [asking, setAsking] = useState(false)
+  const open = visibility === 'public'
+  if (!allowed && !open) return null
+  return (
+    <div data-testid="artifact-reach" className="flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+      {allowed ? (
+        <>
+          <Switch checked={open} disabled={busy} label="Anyone with the link" testId="artifact-public" onChange={(on) => (on ? setAsking(true) : void onChange('signed_in'))} />
+          <span className="font-medium">Anyone with the link</span>
+          <span className="text-muted">{open ? 'Opens without signing in.' : 'Off: only people signed in to Kera can open it.'}</span>
+        </>
+      ) : (
+        <>
+          <span role="note" className="text-muted">
+            This link is public, but public links are switched off by an administrator, so it opens for people signed in to Kera only.
+          </span>
+          <button type="button" disabled={busy} onClick={() => void onChange('signed_in')} className="text-link underline">
+            Make it signed-in only
+          </button>
+        </>
+      )}
+      <Confirm open={asking} title="Open this page to everyone with the link?" confirmLabel="Make public" body={<PublicWarning />} onClose={() => setAsking(false)} onConfirm={() => onChange('public')} />
+    </div>
+  )
 }
 
 /**
@@ -43,6 +89,12 @@ export function LinkBar({ chatId, messageId, lineage, code }: { chatId: string; 
       setBusy(false)
     }
   }
+  const reach = (v: Visibility) =>
+    run(async () => {
+      if (!link) return
+      void put(await setVisibility(link.id, v))
+      toast(v === 'public' ? 'Anyone with the link can open this page' : 'Only people signed in can open this page')
+    })
   const get = () => run(async () => void put(await publishPage({ chat_id: chatId, message_id: messageId, title, content: code })))
   const update = () =>
     run(async () => {
@@ -66,6 +118,7 @@ export function LinkBar({ chatId, messageId, lineage, code }: { chatId: string; 
           <button type="button" disabled={busy} onClick={() => setRemoving(true)} className={btn}>
             <Trash2 size={14} /> Remove link
           </button>
+          <Reach visibility={link.visibility} allowed={publicLinksOn()} busy={busy} onChange={reach} />
           <Confirm
             open={removing}
             title="Remove link?"

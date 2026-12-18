@@ -4,13 +4,18 @@
 import { api } from '@/api/client'
 import { can } from '@/api/queries'
 import type { Me } from '@/api/types'
+import { uiConfig } from '@/lib/ui-config'
 import type { Shown } from './page'
 
-/** What the list route and publish/update answer with (publish and update also send chat_id, visibility and created_at). */
+/** Who can open a link: anyone signed in to Kera, or (when an admin allows it) anyone who has the address. */
+export type Visibility = 'signed_in' | 'public'
+
+/** What the list route and publish/update answer with (publish and update also send chat_id and created_at). */
 export interface LinkSummary {
   id: string
   title: string
   message_id: string
+  visibility: Visibility
   updated_at: string
 }
 
@@ -21,8 +26,10 @@ export interface LinkedPage {
   content: string
   /** the owner's name (or the part of the address before the @) */
   owner: string
-  /** true when the caller made the link: the viewer offers Copy link and Remove link */
-  mine: boolean
+  /** true when the caller made the link: the viewer offers Copy link and Remove link. Absent for someone who is not signed in. */
+  mine?: boolean
+  /** absent for someone who is not signed in: the owner's controls are not theirs */
+  visibility?: Visibility
   updated_at: string
 }
 
@@ -40,6 +47,12 @@ export const publishPage = (p: { chat_id: string; message_id: string; title: str
 
 /** Replaces what the link shows with `content` (the version now on screen); the same address keeps working. */
 export const updatePage = (id: string, p: { title: string; content: string }) => api<LinkSummary>(one(id), { method: 'POST', json: p })
+
+/** Chooses who can open the link. Public needs the admin setting and answers 403 without it; going back to signed_in always works. */
+export const setVisibility = (id: string, visibility: Visibility) => api<LinkSummary>(one(id), { method: 'POST', json: { visibility } })
+
+/** Whether the admin setting artifacts.public is on, as the page was served (the server checks it again). */
+export const publicLinksOn = () => uiConfig().features.publicLinks === true
 
 /** Takes the link down: its address answers "not available" from now on. */
 export const removePage = (id: string) => api<boolean>(one(id), { method: 'DELETE' })

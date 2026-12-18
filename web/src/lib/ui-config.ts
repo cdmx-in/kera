@@ -59,6 +59,8 @@ export interface UIConfig {
     memory?: boolean
     codeInterpreter?: boolean
     webSearch?: boolean
+    /** the admin setting artifacts.public: a link to a page may be made public (the only thing of it that is sent) */
+    publicLinks?: boolean
   }
   defaultModels: string[]
   modelOrder: string[]

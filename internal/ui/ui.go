@@ -42,6 +42,9 @@ type Features struct {
 	Memory          bool `json:"memory"`
 	CodeInterpreter bool `json:"codeInterpreter"`
 	WebSearch       bool `json:"webSearch"`
+	// PublicLinks is the setting artifacts.public: the panel offers "Anyone with the link" only while it is on. Public
+	// route, so only this one boolean of the feature is sent.
+	PublicLinks bool `json:"publicLinks"`
 }
 
 // cacheFor bounds how stale the shell may be after an admin change.
@@ -147,7 +150,7 @@ func load(ctx context.Context, st *settings.Store) (*Config, error) {
 	cfg := &Config{DefaultModels: []string{}, ModelOrder: []string{}, PromptSuggestions: []apply.Suggestion{},
 		ToolDisplay: map[string]apply.ToolDisplay{}, Integrations: []apply.Integration{}}
 	var siteName, interpreter, search string
-	var memory bool
+	var memory, publicLinks bool
 	errs := []error{
 		st.Get(ctx, "ui.brand", &cfg.Brand),
 		st.Get(ctx, "site.name", &siteName),
@@ -159,6 +162,7 @@ func load(ctx context.Context, st *settings.Store) (*Config, error) {
 		st.Get(ctx, "chat.memory.enable", &memory),
 		st.Get(ctx, "code_interpreter.engine", &interpreter),
 		st.Get(ctx, "web.search.engine", &search),
+		st.Get(ctx, "artifacts.public", &publicLinks),
 	}
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
@@ -171,7 +175,7 @@ func load(ctx context.Context, st *settings.Store) (*Config, error) {
 	}
 	// temporary chats and API keys are per-user permissions (features.temporary_chat,
 	// features.api_keys), read from /api/v1/auths/, not deployment switches
-	cfg.Features = Features{Memory: memory, CodeInterpreter: interpreter != "", WebSearch: search != ""}
+	cfg.Features = Features{Memory: memory, CodeInterpreter: interpreter != "", WebSearch: search != "", PublicLinks: publicLinks}
 	return cfg, nil
 }
 

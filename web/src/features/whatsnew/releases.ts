@@ -11,7 +11,7 @@
 // offered only to someone who may open that page (canOpen in lib.ts). Nothing specific to one
 // deployment: no company, host or app names that only one install has.
 import type { LucideIcon } from 'lucide-react'
-import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Eye, Gauge, GraduationCap, HelpCircle, ImageOff, KeyRound, Link2, ListChecks, Lock, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Server, Share2, Terminal, Workflow } from 'lucide-react'
+import { Activity, Braces, Cpu, CalendarClock, ClipboardCheck, Eye, Gauge, Globe, GraduationCap, HelpCircle, ImageOff, KeyRound, Link2, ListChecks, Lock, Repeat, ShieldAlert, RotateCcw, ScrollText, Search, SearchCheck, Server, Share2, Terminal, Workflow } from 'lucide-react'
 
 /** Who a note is for: admins, people with Cowork, people who may schedule. Everyone when absent. */
 export type Audience = 'admin' | 'cowork' | 'schedule'
@@ -58,10 +58,28 @@ export const RELEASES: Release[] = [
         text: 'In a saved chat, the preview of a page has a Get link button. The link opens that page for anyone signed in to Kera, under a note that it was made with AI and a reminder not to type a password into it. After you ask for changes, press Update link to show the new version at the same address, or Remove link to take it down for everyone.',
         limits: [
           'Only people who may share chats see the button, and not in a temporary chat.',
-          'Only people signed in to Kera can open a link. There are no public links yet.',
+          'By default only people signed in to Kera can open a link.',
           'A link keeps the version you chose; it does not follow the chat until you press Update link.',
           'A page cannot do more on a link than in the preview: it cannot load anything from the internet.',
         ],
+      },
+      {
+        icon: Globe,
+        title: 'Public links to a page',
+        text: 'If an administrator allows it (Settings > Chat > Links to pages), the owner of a link can switch on Anyone with the link, and the page then opens for anyone who has the address, without signing in. Switching it on shows a warning first. Turning the setting off makes every public link ask for sign-in again at once, and nothing is deleted.',
+        limits: [
+          'Treat a public page as published: people outside your company can open it, and the link can be passed on. Do not put anything private on it.',
+          'A page can still look like a sign-in form. Never type a password into a page, and do not ask anyone to.',
+          'Search engines are asked not to index it, but the address is the only protection, so share it with care.',
+        ],
+      },
+      {
+        icon: ShieldAlert,
+        title: 'See and revoke every link',
+        text: 'Admin > Page links lists every link to a page with its owner and whether it is public, opens it in a new tab, and has a Revoke button that takes it down for everyone. The audit log records who made a link public and who revoked one.',
+        limits: ['Public links need the setting Allow public links in Settings > Chat; it is off by default.', 'The list shows no page text.'],
+        for: 'admin',
+        link: { to: '/admin/pages', label: 'Open Page links' },
       },
     ],
   },

@@ -32,6 +32,13 @@ describe('sentence', () => {
     }
   })
 
+  it('says when a link to a page is made public or closed again', () => {
+    const e = (meta: AuditEvent['meta']) => sentence(ev({ action: 'artifact.update', target_type: 'artifact', meta }))
+    expect(e({ chat_id: 'c1', visibility: 'public' })).toBe('priya@example.com made a published page public')
+    expect(e({ chat_id: 'c1', visibility: 'signed_in' })).toBe('priya@example.com made a published page signed-in only')
+    expect(e({ chat_id: 'c1' })).toBe('priya@example.com updated a published page')
+  })
+
   it('says what changed, in words', () => {
     expect(sentence(ev({ meta: { changed: ['value'] } }))).toBe('priya@example.com replaced the value of the stored secret read-token')
     expect(sentence(ev({ meta: { changed: ['description'] } }))).toBe('priya@example.com edited the description of the stored secret read-token')

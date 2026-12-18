@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/fstest"
 )
 
 func TestRequestLog(t *testing.T) {
@@ -76,5 +77,17 @@ func TestSecurityHeaders(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest("GET", "/file", nil))
 	if got := rec.Header().Values("Content-Security-Policy"); len(got) != 1 || got[0] != "sandbox" {
 		t.Errorf("a handler's own CSP must replace the default, got %q", got)
+	}
+}
+
+// The viewer of a link to a page may be public, so its shell says it is not to be indexed; no other page does.
+func TestViewerShellIsNotIndexed(t *testing.T) {
+	s := &spa{files: fstest.MapFS{}, index: []byte("<html></html>")}
+	for path, want := range map[string]string{"/a/abc": "noindex, nofollow", "/": "", "/c/abc": "", "/admin/artifacts": "", "/aa/x": ""} {
+		rec := httptest.NewRecorder()
+		s.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
+		if got := rec.Header().Get("X-Robots-Tag"); got != want || rec.Code != 200 {
+			t.Errorf("%s: X-Robots-Tag %q (status %d), want %q", path, got, rec.Code, want)
+		}
 	}
 }
