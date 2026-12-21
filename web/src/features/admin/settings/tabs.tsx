@@ -1,18 +1,19 @@
 // Settings tabs that are plain forms over settings keys.
 import { useState } from 'react'
-import { ArrowDown, ArrowUp, GripVertical, Plus, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Cpu, FileDown, Folder, FolderSymlink, Gauge, GripVertical, KeyRound, Link2, Plus, ScrollText, SquareTerminal, Timer, X } from 'lucide-react'
 import { useAuthOptions, useModels } from '@/api/queries'
 import { IconButton } from '@/ui/Dialog'
 import { cx } from '@/lib/format'
 import { move } from '../lib'
 import { Btn, Card, Check, inputCls } from '../ui'
 import { ExtractorStatus } from './ExtractorStatus'
-import { SettingRow, SettingsForm, type Draft, type FieldSpec } from './form'
+import { SettingRow, SettingsForm, TestConnection, useSettingsTest, type Draft, type FieldSpec } from './form'
+export { SpendSourceTab } from './SpendSource'
 import { WEB_SEARCH_FIELDS } from './webSearchFields'
 import { Select } from '@/ui/Select'
 import { Switch } from '@/ui/misc'
 
-const f = (key: string, kind: FieldSpec['kind'], hint?: string, label?: string): FieldSpec => ({ key, kind, hint, label })
+const f = (key: string, kind: FieldSpec['kind'], hint?: string, label?: string, icon?: FieldSpec['icon']): FieldSpec => ({ key, kind, hint, label, icon })
 
 export function TasksTab() {
   return (
@@ -147,44 +148,48 @@ export function WebTab() {
 }
 
 export function CodeTab() {
+  const test = useSettingsTest('/api/v1/configs/code_interpreter/test')
+  // a typed value is tested before it is saved; untouched fields use the stored ones
+  const body = (d: Draft) => Object.fromEntries((['url', 'token'] as const).filter((k) => d.changed(`code_interpreter.${k}`)).map((k) => [k, String(d.get(`code_interpreter.${k}`) ?? '')]))
   return (
     <SettingsForm
+      single
       sections={[
         {
-          title: 'Code interpreter',
+          title: 'Connection',
+          icon: SquareTerminal,
+          hint: 'The Jupyter server that runs code for the execute_code tool. Off: the tool is not offered.',
           fields: [
-            f('code_interpreter.engine', { select: [['', 'Off'], ['jupyter', 'Jupyter']] }, undefined, 'Engine'),
-            f('code_interpreter.url', 'text', 'Jupyter server URL.', 'URL'),
-            f('code_interpreter.token', 'secret', 'Jupyter token (write-only).', 'Token'),
-            f('code_interpreter.timeout', 'int', 'Seconds per code run.', 'Timeout'),
-            f('code_interpreter.shared_dir', 'text', 'Directory shared with the kernel, as Kera sees it.', 'Shared directory'),
-            f('code_interpreter.kernel_dir', 'text', 'The same directory as the kernel sees it.', 'Kernel directory'),
-            f('code_interpreter.max_file_mb', 'int', 'Largest file harvested from a run.', 'Max file size (MB)'),
-            f('code_interpreter.prompt', 'textarea', 'Instructions added to the system prompt when the tool is on.', 'Prompt'),
+            f('code_interpreter.engine', { select: [['', 'Off'], ['jupyter', 'Jupyter']] }, 'What runs the code.', 'Engine', Cpu),
+            f('code_interpreter.url', 'text', 'Jupyter server URL, as Kera reaches it.', 'URL', Link2),
+            f('code_interpreter.token', 'secret', 'Jupyter token (write-only).', 'Token', KeyRound),
+          ],
+          footer: (d) => <TestConnection test={test} body={() => body(d)} disabled={d.get('code_interpreter.engine') !== 'jupyter'} />,
+        },
+        {
+          title: 'Limits and directories',
+          icon: Gauge,
+          hint: 'The shared directory is one directory under the path each side sees: files the code writes there come back to the chat.',
+          columns: true,
+          fields: [
+            f('code_interpreter.timeout', 'int', 'Seconds per code run.', 'Timeout', Timer),
+            f('code_interpreter.max_file_mb', 'int', 'Largest file harvested from a run.', 'Max file size (MB)', FileDown),
+            f('code_interpreter.shared_dir', 'text', 'As Kera sees it.', 'Shared directory', Folder),
+            f('code_interpreter.kernel_dir', 'text', 'As the kernel sees it.', 'Kernel directory', FolderSymlink),
+          ],
+        },
+        {
+          title: 'Instructions and languages',
+          icon: ScrollText,
+          fields: [
+            f('code_interpreter.prompt', 'textarea', 'Added to the system prompt when the tool is on.', 'Prompt'),
             f('code_interpreter.prelude', 'textarea', 'Python run before every snippet.', 'Prelude'),
             f(
               'code_interpreter.languages',
               'json',
-              'Languages execute_code can run: name -> {command: [argv with {file}], ext, aliases, label, check, fallback}. Python (no command) runs in the kernel; others run as a subprocess. Only languages whose program exists in the sandbox are offered.',
+              'What execute_code can run: name -> {command: [argv with {file}], ext, aliases, label, check, fallback}. Python (no command) runs in the kernel, others as a subprocess; only languages whose program exists in the sandbox are offered.',
               'Languages',
             ),
-          ],
-        },
-      ]}
-    />
-  )
-}
-
-export function SpendSourceTab() {
-  return (
-    <SettingsForm
-      sections={[
-        {
-          title: 'Spend source',
-          hint: "Admin > Spend reads LiteLLM's spend log from its database, e.g. postgres://user:password@host:5432/litellm. To name people, forward each user's email in the X-LiteLLM-Customer-Id header (Connections).",
-          fields: [
-            f('spend.source.kind', { select: [['', 'Off'], ['litellm_postgres', 'LiteLLM database (Postgres)']] }, undefined, 'Source'),
-            f('spend.source.dsn', 'secret', 'Write-only.', 'Database URL'),
           ],
         },
       ]}

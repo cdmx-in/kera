@@ -36,6 +36,7 @@ export function Select({
   tone = 'grey',
   className,
   id,
+  showIcon,
   'aria-label': ariaLabel,
   'aria-invalid': ariaInvalid,
   ...data
@@ -53,6 +54,8 @@ export function Select({
   className?: string
   /** For a <label htmlFor>. */
   id?: string
+  /** Show the chosen option's icon in the closed field too (e.g. a status dot). */
+  showIcon?: boolean
   'aria-label'?: string
   'aria-invalid'?: boolean
   [data: `data-${string}`]: string | undefined
@@ -103,9 +106,10 @@ export function Select({
                 disabled={o.disabled}
                 className="flex cursor-default select-none items-center gap-2 rounded-lg py-1.5 pl-2.5 pr-2 outline-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface-2"
               >
-                {o.icon && <span className="flex shrink-0 text-muted">{o.icon}</span>}
+                {o.icon && !showIcon && <span className="flex shrink-0 text-muted">{o.icon}</span>}
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-                  <RSelect.ItemText>{o.label}</RSelect.ItemText>
+                  {/* Radix copies ItemText into the closed field, so an icon inside it shows there as well */}
+                  <RSelect.ItemText>{showIcon && o.icon ? <span className="inline-flex items-center gap-2">{o.icon}{o.label}</span> : o.label}</RSelect.ItemText>
                   {o.description && <span className="block text-xs text-muted">{o.description}</span>}
                 </span>
                 <span className="flex size-4 shrink-0 items-center justify-center">

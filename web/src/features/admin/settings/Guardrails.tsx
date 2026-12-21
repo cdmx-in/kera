@@ -1,28 +1,77 @@
 // Guardrails: settings over guardrails.* plus the recent audit events.
 import { useState } from 'react'
+import { Ban, Bot, EyeOff, Gavel, HardDrive, IdCard, MessageSquareReply, MessageSquareText, Scale, Server, ShieldCheck, Syringe } from 'lucide-react'
+import { cx } from '@/lib/format'
 import { useAdmin } from '../api'
 import { Badge, Card, Loading, scrollCls, tdCls, theadCls, thCls } from '../ui'
-import { SettingsForm, type FieldSpec } from './form'
+import { SettingsForm, type Draft, type FieldSpec } from './form'
 import { Select } from '@/ui/Select'
 
-const f = (key: string, kind: FieldSpec['kind'], hint?: string, label?: string): FieldSpec => ({ key, kind, hint, label })
+const f = (key: string, kind: FieldSpec['kind'], hint?: string, label?: string, icon?: FieldSpec['icon'], placeholder?: string): FieldSpec => ({ key, kind, hint, label, icon, placeholder })
 
-const inputModes: [string, string][] = [
-  ['off', 'Off'],
-  ['log', 'Log only'],
-  ['redact', 'Redact'],
-  ['block', 'Block'],
-]
-const outputModes: [string, string][] = [
-  ['off', 'Off'],
-  ['log', 'Log only'],
-  ['redact', 'Redact'],
-]
-const blockModes: [string, string][] = [
-  ['off', 'Off'],
-  ['log', 'Log only'],
-  ['block', 'Block'],
-]
+const modeLabels: Record<string, string> = { off: 'Off', log: 'Log only', redact: 'Redact', block: 'Block' }
+
+/** off (or unset) = grey, log only = amber (sees but lets through), redact or block = green (protects). */
+export function modeTone(mode: unknown): 'grey' | 'amber' | 'green' {
+  return mode === 'log' ? 'amber' : mode === 'redact' || mode === 'block' ? 'green' : 'grey'
+}
+
+const dotCls = { grey: 'bg-muted/60', amber: 'bg-amber-500', green: 'bg-green-500' }
+const modeText = { grey: 'text-muted', amber: 'text-amber-700 dark:text-amber-300', green: 'text-green-700 dark:text-green-300' }
+
+function Dot({ tone }: { tone: keyof typeof dotCls }) {
+  return <span aria-hidden className={cx('inline-block size-2 shrink-0 rounded-full', dotCls[tone])} />
+}
+
+const modes = (...keys: string[]) => ({ select: keys.map((k): [string, string, React.ReactNode] => [k, modeLabels[k], <Dot key={k} tone={modeTone(k)} />]) })
+const inputModes = modes('off', 'log', 'redact', 'block')
+const outputModes = modes('off', 'log', 'redact')
+const blockModes = modes('off', 'log', 'block')
+
+/** The five protections with their current mode; a blocklist with entries counts as Block. */
+export function protections(get: (key: string) => unknown): { label: string; mode: string }[] {
+  const list = get('guardrails.blocklist')
+  const entries = (Array.isArray(list) ? list : String(list ?? '').split('\n')).filter((l) => String(l).trim()).length
+  return [
+    { label: 'Personal data', mode: String(get('guardrails.pii') || 'off') },
+    { label: 'Prompt injection', mode: String(get('guardrails.injection') || 'off') },
+    { label: entries ? `Blocklist (${entries})` : 'Blocklist', mode: entries ? 'block' : 'off' },
+    { label: 'Personal data in replies', mode: String(get('guardrails.output_pii') || 'off') },
+    { label: 'Moderation', mode: String(get('guardrails.moderation') || 'off') },
+  ]
+}
+
+function Summary({ d }: { d: Draft }) {
+  const list = protections(d.get)
+  const active = list.filter((p) => p.mode !== 'off').length
+  return (
+    <section aria-label="Guardrails at a glance" className="flex flex-col gap-4 rounded-2xl border border-line bg-surface p-4 shadow-[0_1px_2px_rgb(0_0_0/0.04)] sm:p-5 lg:flex-row lg:items-center" data-testid="guardrail-status">
+      <div className="flex items-center gap-3">
+        <span className={cx('grid size-11 shrink-0 place-items-center rounded-xl', active ? 'bg-accent-soft text-accent dark:text-accent-bright' : 'bg-surface-2 text-muted')} aria-hidden>
+          <ShieldCheck size={22} />
+        </span>
+        <div>
+          <p className="text-base font-semibold">
+            <span className="tabular-nums">{active}</span> of {list.length} protections on
+          </p>
+          <p className="text-xs text-muted">Block and Redact stop the data; Log only lets it through and records the hit.{d.get('guardrails.local_exempt') ? ' Local models are exempt.' : ''}</p>
+        </div>
+      </div>
+      <ul className="flex flex-wrap gap-2 lg:ml-auto lg:justify-end">
+        {list.map((p) => {
+          const tone = modeTone(p.mode)
+          return (
+            <li key={p.label} className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-2/40 px-2.5 py-1 text-xs">
+              <Dot tone={tone} />
+              <span className="font-medium">{p.label}</span>
+              <span className={modeText[tone]}>{modeLabels[p.mode] ?? p.mode}</span>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
 
 interface GuardEvent {
   id: number
@@ -75,31 +124,37 @@ export function GuardrailsTab() {
         sections={[
           {
             title: 'Input',
-            hint: 'Checked on every message and tool result sent to a model, including background tasks and embeddings. Redacted values are replaced by placeholders like [card]; a blocked call fails with "guardrail_blocked".',
+            icon: MessageSquareText,
+            hint: 'Everything sent to a model: messages, tool results, background tasks and embeddings. A blocked call fails with "guardrail_blocked".',
             fields: [
-              f('guardrails.pii', { select: inputModes }, 'Email addresses, phone numbers, card numbers (Luhn-checked), PAN, Aadhaar, IBAN and SSN.', 'Personal data'),
-              f('guardrails.injection', { select: blockModes }, 'Phrases that try to override the system prompt ("ignore previous instructions", "reveal your system prompt").', 'Prompt injection'),
-              f('guardrails.blocklist', 'lines', 'Case-insensitive regular expressions, one per line. A match in a user message always blocks the call.', 'Blocklist'),
+              f('guardrails.pii', inputModes, 'Email, phone, card number (Luhn-checked), PAN, Aadhaar, IBAN, SSN. Redact swaps each for a placeholder like [card].', 'Personal data', IdCard),
+              f('guardrails.injection', blockModes, 'Text that tries to override the system prompt, such as "ignore previous instructions".', 'Prompt injection', Syringe),
+              f('guardrails.blocklist', 'lines', 'Regular expressions, one per line, case-insensitive. A match in a user message always blocks it.', 'Blocklist', Ban, 'e.g. \\bproject\\s+falcon\\b'),
             ],
           },
           {
             title: 'Reply',
-            hint: 'Checked on the model\'s answer as it streams.',
-            fields: [f('guardrails.output_pii', { select: outputModes }, 'Redaction holds back a short tail of the stream so values split across chunks are still caught.', 'Personal data in replies')],
+            icon: MessageSquareReply,
+            hint: "The model's answer, checked as it streams.",
+            fields: [f('guardrails.output_pii', outputModes, 'Redact holds back a short tail of the stream, so a value split across chunks is still caught.', 'Personal data in replies', EyeOff)],
           },
           {
             title: 'Moderation',
-            hint: 'Classifies the latest user message with a moderation model on the same connection (OpenAI /v1/moderations, or a gateway that routes one). Local models have none.',
-            fields: [f('guardrails.moderation', { select: blockModes }, undefined, 'Moderation'), f('guardrails.moderation.model', 'text', undefined, 'Moderation model')],
+            icon: Scale,
+            hint: 'The latest user message, classified by a moderation model on the same connection (OpenAI /v1/moderations or a gateway that routes one). Local models have none.',
+            fields: [f('guardrails.moderation', blockModes, 'Act on messages the moderation model flags.', 'Moderation', Gavel), f('guardrails.moderation.model', 'text', 'Model name the connection serves for moderation.', 'Moderation model', Bot, 'omni-moderation-latest')],
           },
           {
             title: 'Scope',
+            icon: Server,
             hint: 'A model preset can override any of these with features.guardrails, e.g. {pii: off}.',
-            fields: [f('guardrails.local_exempt', 'bool', 'Skip every check for local (Ollama) models: nothing leaves the server.', 'Exempt local models')],
+            fields: [f('guardrails.local_exempt', 'bool', 'Skip every check for local (Ollama) models: nothing leaves the server.', 'Exempt local models', HardDrive)],
           },
         ]}
         single
-      />
+      >
+        {(d) => <Summary d={d} />}
+      </SettingsForm>
       <Events />
     </div>
   )
