@@ -112,7 +112,7 @@ export function ModelsTab() {
                   <IconButton label={`Who can use ${m.id}`} onClick={() => setAccess(m)}>
                     <Shield size={15} />
                   </IconButton>
-                  <Link to={`/workspace/models/${enc(m.id)}`} aria-label={`Edit ${m.id} in the workspace`} title="Edit in the workspace" className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg">
+                  <Link to={`/workspace/models/edit?id=${enc(m.id)}`} aria-label={`Edit ${m.id} in the workspace`} title="Edit in the workspace" className="inline-flex size-8 items-center justify-center rounded-lg text-muted hover:bg-surface-2 hover:text-fg">
                     <Pencil size={15} />
                   </Link>
                 </td>
