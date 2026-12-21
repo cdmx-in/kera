@@ -18,6 +18,9 @@ describe('toolStatus', () => {
     const s = toolStatus({ ...sheets, authenticated: false }, false)
     expect(s).toMatchObject({ state: 'connect', selectable: false, connect: 'Connect', label: 'Connect needed' })
   })
+  it('says the key was rejected when the server refuses a stored personal key', () => {
+    expect(toolStatus({ ...sheets, authenticated: false, rejected: true }, false)).toMatchObject({ state: 'connect', selectable: false, label: 'Key rejected', connect: 'Reconnect' })
+  })
   it('is unavailable when the server fails; a linked account can be reconnected, a shared tool cannot', () => {
     expect(toolStatus({ ...sheets, error: 'unavailable' }, false)).toMatchObject({ state: 'error', selectable: false, connect: 'Reconnect' })
     expect(toolStatus({ ...kb, error: 'unavailable' }, false)).toMatchObject({ state: 'error', selectable: false, connect: undefined })

@@ -169,6 +169,8 @@ export interface ToolServer {
   /** Joins only chats on a local (on-server) model. */
   local_only?: boolean
   connected_at?: number
+  /** A personal key is stored but the server refuses it (rotated or revoked): shown as not connected. */
+  rejected?: boolean
   functions?: string[]
   error?: string
 }

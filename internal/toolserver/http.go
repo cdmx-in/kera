@@ -33,6 +33,7 @@ type toolEntry struct {
 	AutoEnable    bool     `json:"auto_enable,omitempty"`
 	LocalOnly     bool     `json:"local_only,omitempty"`
 	ConnectedAt   int64    `json:"connected_at,omitempty"`
+	Rejected      bool     `json:"rejected,omitempty"` // a user_key server refused the stored key (rotated or revoked)
 	Functions     []string `json:"functions"`
 	Error         string   `json:"error,omitempty"`
 }
@@ -90,7 +91,11 @@ func (h *handler) entry(ctx context.Context, u *auth.User, p tools.Provider, con
 		}
 	}
 	specs, err := p.Tools(ctx, u)
-	if err != nil {
+	switch {
+	case errors.Is(err, errRejected) && e.AuthType == "user_key":
+		// the stored key is dead: not "Connected", the user pastes a new one
+		e.Authenticated, e.Rejected, e.ConnectedAt = false, true, 0
+	case err != nil:
 		slog.Warn("tool list", "server", p.ID(), "err", err)
 		e.Error = "unavailable"
 		if u.IsAdmin() { // the detail names internal hosts

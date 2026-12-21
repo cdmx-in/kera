@@ -61,7 +61,7 @@ export function OAuthPlusItem({ integration: i }: { integration: OAuthToolServer
     )
   return (
     <MenuItem onSelect={() => (server?.auth_type === 'user_key' ? askForKey(server) : location.assign(authorizeUrl(i, provider)))} testId={`integration-${i.id}`}>
-      <Icon size={15} /> {i.label} <span className="ml-auto pl-3 text-xs text-accent">Connect</span>
+      <Icon size={15} /> {i.label} <span className="ml-auto pl-3 text-xs text-accent">{server?.rejected ? 'Key rejected' : 'Connect'}</span>
     </MenuItem>
   )
 }
@@ -90,8 +90,8 @@ export function OAuthSettingsRow({ integration: i }: { integration: OAuthToolSer
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium">{i.label}</p>
         <p className="text-xs text-muted">
-          {loading ? 'Checking…' : connected ? (server?.connected_at ? `Connected since ${new Date(server.connected_at * 1000).toLocaleDateString()}` : 'Connected') : 'Not connected'}
-          {connected && server?.auth_type === 'user_key' && server.error && '. Not answering: if your key expired, disconnect and connect again.'}
+          {loading ? 'Checking…' : connected ? (server?.connected_at ? `Connected since ${new Date(server.connected_at * 1000).toLocaleDateString()}` : 'Connected') : server?.rejected ? 'Your key was rejected (rotated, revoked or expired). Connect again with the new key.' : 'Not connected'}
+          {connected && server?.error && '. Not answering right now.'}
         </p>
       </div>
       {connected ? (

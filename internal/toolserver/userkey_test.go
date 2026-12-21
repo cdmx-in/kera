@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/oauth2"
+
 	"github.com/cdmx-in/kera/internal/auth"
 	"github.com/cdmx-in/kera/internal/tools"
 )
@@ -181,5 +183,36 @@ func TestUserKeyMCP(t *testing.T) {
 	}
 	if _, _, h, _ := e.mcp.stats(); h.Get("Authorization") != "Bearer mcp-key" {
 		t.Fatalf("bearer %q", h.Get("Authorization"))
+	}
+}
+
+// A key the server no longer accepts (rotated or revoked) is listed as rejected,
+// not Connected, and a new key puts it right.
+func TestUserKeyRotated(t *testing.T) {
+	e := setup(t)
+	url, _ := fakeKeyAPI(t)
+	e.exec(`INSERT INTO tool_server (id, kind, name, url, auth) VALUES ('notes', 'openapi', 'Notes', $1, '{"type":"user_key"}')`, url)
+	e.exec(`INSERT INTO access_grant (id, resource_type, resource_id, principal_type, principal_id, permission)
+		VALUES ('k1', 'tool_server', 'notes', 'user', '*', 'read')`)
+	e.server("notes") // load the rows
+	if status, _ := e.putKey("u1", "notes", "good-key"); status != 200 {
+		t.Fatalf("put good key: %d", status)
+	}
+	if got := e.list("u1")["notes"]; !got.Authenticated || got.Rejected {
+		t.Fatalf("working key %+v", got)
+	}
+	// the owner rotates the key at the service: what we hold is now refused
+	if err := e.m.oauth.Save(context.Background(), "u1", "key:notes", &oauth2.Token{AccessToken: "old-key"}); err != nil {
+		t.Fatal(err)
+	}
+	e.m.forget("u1", "key:notes")
+	if got := e.list("u1")["notes"]; got.Authenticated || !got.Rejected || got.ConnectedAt != 0 || got.Error != "" {
+		t.Fatalf("rotated key %+v", got)
+	}
+	if status, _ := e.putKey("u1", "notes", "good-key"); status != 200 {
+		t.Fatalf("put new key: %d", status)
+	}
+	if got := e.list("u1")["notes"]; !got.Authenticated || got.Rejected {
+		t.Fatalf("new key %+v", got)
 	}
 }

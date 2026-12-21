@@ -27,6 +27,7 @@ const needsConnect = (s: ToolServer) => perUser(s) && !s.authenticated
 export function toolStatus(s: ToolServer, assistantLocal: boolean): ToolStatus {
   const localOnly = !!s.local_only && !assistantLocal
   if (needsConnect(s)) {
+    if (s.rejected) return { state: 'connect', selectable: false, label: 'Key rejected', connect: 'Reconnect', reason: 'Its server refuses your key (rotated or revoked). Paste the new one.' }
     return { state: 'connect', selectable: false, label: 'Connect needed', connect: 'Connect', reason: localOnly ? 'Link your account to use it. It also needs a local assistant.' : 'Link your account to use it.' }
   }
   if (s.error) {
