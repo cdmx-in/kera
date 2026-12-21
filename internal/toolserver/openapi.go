@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"regexp"
 	"slices"
@@ -17,6 +19,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/cdmx-in/kera/internal/files"
 	"github.com/cdmx-in/kera/internal/tools"
 )
 
@@ -24,8 +27,12 @@ import (
 // query and header parameters and the properties of a JSON object body are
 // flattened into one argument object; a body that is not an object (or
 // whose properties clash with a parameter) is passed as the "body" argument.
-// ponytail: JSON bodies only (no form/multipart), servers[] is ignored (calls
-// go to the configured URL), only document-local $refs are resolved.
+// A multipart/form-data body (only when the operation has no JSON one) is
+// flattened the same way; a property that is a binary string (a file upload)
+// becomes an argument naming a file of the run, whose bytes Kera sends.
+// ponytail: no urlencoded forms, one file per field, files are held in memory
+// (maxUpload), servers[] is ignored (calls go to the configured URL), only
+// document-local $refs are resolved.
 
 const maxResponse = 32 << 20
 
@@ -38,6 +45,8 @@ type operation struct {
 	Body      bool
 	BodyWhole bool     // the whole body is the "body" argument
 	BodyProps []string // body properties flattened into the arguments
+	Multipart bool     // the body is multipart/form-data: BodyProps are its fields
+	Files     []string // BodyProps that are file uploads: the argument names a file of the run
 }
 
 type opParam struct {
@@ -162,7 +171,11 @@ func (r resolver) operation(path, method string, item, raw map[string]any) (tool
 		op.Params = append(op.Params, opParam{Name: n, In: in})
 	}
 	if body, ok := r.resolve(raw["requestBody"]).(map[string]any); ok {
-		if schema := jsonSchema(body); schema != nil {
+		schema, form := jsonSchema(body), false
+		if schema == nil {
+			schema, form = formSchema(body), true
+		}
+		if schema != nil {
 			op.Body = true
 			bodyReq, _ := body["required"].(bool)
 			bp, isObj := schema["properties"].(map[string]any)
@@ -172,10 +185,16 @@ func (r resolver) operation(path, method string, item, raw map[string]any) (tool
 					clash = true
 				}
 			}
-			if isObj && !clash {
+			switch {
+			case isObj && !clash:
+				op.Multipart = form
 				for _, k := range sortedKeys(bp) {
 					props[k] = bp[k]
 					op.BodyProps = append(op.BodyProps, k)
+					if p, _ := bp[k].(map[string]any); form && p["type"] == "string" && p["format"] == "binary" {
+						props[k] = fileArg(p)
+						op.Files = append(op.Files, k)
+					}
 				}
 				if rq, ok := schema["required"].([]any); ok {
 					for _, x := range rq {
@@ -184,7 +203,9 @@ func (r resolver) operation(path, method string, item, raw map[string]any) (tool
 						}
 					}
 				}
-			} else {
+			case form: // a form that cannot be flattened is left out
+				op.Body = false
+			default:
 				op.BodyWhole = true
 				props["body"] = schema
 				if bodyReq {
@@ -213,6 +234,21 @@ func jsonSchema(body map[string]any) map[string]any {
 		}
 	}
 	return nil
+}
+
+// formSchema returns the resolved schema of a multipart/form-data request body.
+func formSchema(body map[string]any) map[string]any {
+	content, _ := body["content"].(map[string]any)
+	mt, _ := content["multipart/form-data"].(map[string]any)
+	s, _ := mt["schema"].(map[string]any)
+	return s
+}
+
+// fileArg is the argument that stands for a binary property: the model names a file, Kera sends its bytes.
+func fileArg(p map[string]any) map[string]any {
+	d, _ := p["description"].(string)
+	d = strings.TrimSpace(d + " Give the name or id of a file of this conversation: one the user attached or one made earlier in this run (list_chat_files shows them).")
+	return map[string]any{"type": "string", "description": d}
 }
 
 func describe(op map[string]any) string {
@@ -314,7 +350,11 @@ func (s *Server) callOpenAPI(ctx context.Context, c tools.Call, op *operation, t
 			return errResult("arguments are not a JSON object: %v", err), nil
 		}
 	}
-	req, err := buildRequest(ctx, strings.TrimRight(s.row.URL, "/"), op, args)
+	up, err := s.uploads(ctx, c, op, args)
+	if err != nil {
+		return errResult("%v", err), nil
+	}
+	req, err := buildRequest(ctx, strings.TrimRight(s.row.URL, "/"), op, args, up)
 	if err != nil {
 		return tools.Result{}, err
 	}
@@ -335,7 +375,91 @@ func (s *Server) callOpenAPI(ctx context.Context, c tools.Call, op *operation, t
 	return openAPIResult(body), nil
 }
 
-func buildRequest(ctx context.Context, base string, op *operation, args map[string]any) (*http.Request, error) {
+// maxUpload is the largest file a tool call sends (it is held in memory).
+const maxUpload = 50 << 20
+
+// upload is one file of the run, read for a multipart field.
+type upload struct {
+	Name, Type string
+	Data       []byte
+}
+
+// uploads reads the files that the call's file arguments name. A name or id must be a file of this run (c.FileIDs):
+// the newest of equal names wins, and a model cannot reach a file of the user's that this conversation never held.
+func (s *Server) uploads(ctx context.Context, c tools.Call, op *operation, args map[string]any) (map[string]upload, error) {
+	out := map[string]upload{}
+	for _, k := range op.Files {
+		key := ""
+		if v, ok := args[k].(string); ok {
+			key = strings.TrimSpace(v)
+		}
+		if key == "" {
+			continue // the server answers a missing required file itself
+		}
+		if s.m.files == nil || c.User == nil {
+			return nil, fmt.Errorf("file storage unavailable")
+		}
+		var f files.File
+		found := false
+		for i := len(c.FileIDs) - 1; i >= 0 && !found; i-- {
+			g, err := s.m.files.Get(ctx, c.FileIDs[i])
+			if err == nil && (g.ID == key || strings.EqualFold(g.Filename, key)) {
+				f, found = g, true
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("%s: no file %q in this conversation; call list_chat_files for the names", k, key)
+		}
+		if ok, err := s.m.files.CanRead(ctx, c.User, f.ID); err != nil || !ok {
+			return nil, fmt.Errorf("%s: %q cannot be read", k, key)
+		}
+		if f.Size > maxUpload {
+			return nil, fmt.Errorf("%s is %d MB; a tool can send at most %d MB", f.Filename, f.Size>>20, maxUpload>>20)
+		}
+		r, _, err := s.m.files.Open(ctx, f.ID)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", f.Filename, err)
+		}
+		data, err := io.ReadAll(io.LimitReader(r, maxUpload+1))
+		_ = r.Close()
+		if err != nil || len(data) > maxUpload {
+			return nil, fmt.Errorf("read %s failed", f.Filename)
+		}
+		out[k] = upload{Name: f.Filename, Type: f.ContentType, Data: data}
+	}
+	return out, nil
+}
+
+var quoteEscaper = strings.NewReplacer("\\", "\\\\", `"`, "\\\"", "\r", "", "\n", "")
+
+// formBody writes the fields and files of a multipart body.
+func formBody(op *operation, args map[string]any, up map[string]upload) (*bytes.Buffer, string) {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	for _, k := range op.BodyProps {
+		if u, ok := up[k]; ok {
+			h := textproto.MIMEHeader{}
+			h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="%s"; filename="%s"`, quoteEscaper.Replace(k), quoteEscaper.Replace(u.Name)))
+			h.Set("Content-Type", coalesceType(u.Type))
+			if w, err := mw.CreatePart(h); err == nil {
+				_, _ = w.Write(u.Data)
+			}
+		} else if v, ok := args[k]; ok && v != nil && !slices.Contains(op.Files, k) {
+			_ = mw.WriteField(k, scalar(v))
+		}
+	}
+	_ = mw.Close()
+	return &buf, mw.FormDataContentType()
+}
+
+func coalesceType(t string) string {
+	if t == "" {
+		return "application/octet-stream"
+	}
+	return t
+}
+
+func buildRequest(ctx context.Context, base string, op *operation, args map[string]any, up map[string]upload) (*http.Request, error) {
 	path := op.Path
 	q := url.Values{}
 	hdr := http.Header{}
@@ -368,7 +492,11 @@ func buildRequest(ctx context.Context, base string, op *operation, args map[stri
 		u += "?" + q.Encode()
 	}
 	var body io.Reader
-	if op.Body {
+	if op.Multipart {
+		var ct string
+		body, ct = formBody(op, args, up)
+		hdr.Set("Content-Type", ct)
+	} else if op.Body {
 		var payload any
 		if op.BodyWhole {
 			payload = args["body"]

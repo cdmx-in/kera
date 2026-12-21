@@ -215,6 +215,8 @@ integrations:
   - {id: tracker, kind: oauthToolServer, tool_server_id: tracker, label: Tracker, key_url: "https://tracker.example.com/settings/keys", show_in_plus_menu: true}
 ```
 
+**Sending files.** An OpenAPI operation whose body is `multipart/form-data` is offered too. Each field becomes an argument, and a field that is a binary string (a file upload) takes the name or id of a file of the conversation or task: one the person attached, or one a tool or the code interpreter made. Kera sends that file's bytes under its own name and type, never a file the run has not held, and at most 50 MB. List the operation in `filter` like any other; it counts as a write.
+
 **OAuth without registering a client.** For a service with OAuth dynamic client registration (many hosted MCP servers), set the provider's client id to `dynamic` and give no client secret. Each time someone connects, Kera registers a client for them, as MCP clients do, so there is nothing to set up or renew. The registration endpoint is read from `/.well-known/oauth-authorization-server` on the host of the authorization endpoint. PKCE is always used. A person whose registration the service later drops is asked to connect again.
 
 ```yaml

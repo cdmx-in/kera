@@ -8,6 +8,11 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/cdmx-in/kera/internal/files"
+	"github.com/cdmx-in/kera/internal/settings"
+	"github.com/cdmx-in/kera/internal/testdb"
+	"github.com/cdmx-in/kera/internal/tools"
 )
 
 const petSpec = `{
@@ -186,5 +191,106 @@ func TestAuthorizeUserOAuthServiceKey(t *testing.T) {
 	s.authorize(h, "user-tok")
 	if len(h) != 1 {
 		t.Fatalf("plain user_oauth sent %v", h)
+	}
+}
+
+// AlfBoard-shaped upload: a required binary "file" plus a plain text field.
+const uploadSpec = `{"openapi":"3.0.3","paths":{"/tasks/{taskId}/attachments":{"post":{"operationId":"postTasksTaskIdAttachments",
+  "parameters":[{"name":"taskId","in":"path","required":true,"schema":{"type":"string"}}],
+  "requestBody":{"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","required":["file"],"properties":{
+    "file":{"type":"string","format":"binary","description":"the file"},
+    "for_comment":{"type":"string","description":"send true for a comment"}}}}}}}}}}`
+
+func TestConvertOpenAPIMultipart(t *testing.T) {
+	specs, ops, err := ConvertOpenAPI([]byte(uploadSpec))
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := ops["postTasksTaskIdAttachments"]
+	if !op.Multipart || !op.Body || len(op.Files) != 1 || op.Files[0] != "file" || strings.Join(op.BodyProps, ",") != "file,for_comment" {
+		t.Fatalf("operation %+v", op)
+	}
+	var p map[string]any
+	if err := json.Unmarshal(specs[0].Parameters, &p); err != nil {
+		t.Fatal(err)
+	}
+	file := p["properties"].(map[string]any)["file"].(map[string]any)
+	if file["type"] != "string" || file["format"] != nil || !strings.Contains(file["description"].(string), "name or id of a file") {
+		t.Errorf("file argument %v", file)
+	}
+	if req := strings.Join(toStrings(p["required"]), ","); req != "taskId,file" {
+		t.Errorf("required %s", req)
+	}
+	if specs[0].ReadOnly {
+		t.Error("an upload is not read-only")
+	}
+}
+
+// An upload sends the bytes of a file of the run, under its own name and type, and refuses any other file.
+func TestOpenAPIUpload(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	fs := files.New(pool, settings.New(pool), t.TempDir())
+	if _, err := pool.Exec(ctx, `INSERT INTO "user" (id, email, role) VALUES ('u1', 'u1@example.com', 'user'), ('u2', 'u2@example.com', 'user')`); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(user, name, ctype, body string) string {
+		f, err := fs.Create(ctx, user, name, ctype, strings.NewReader(body), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return f.ID
+	}
+	old, newest := mk("u1", "report.pdf", "application/pdf", "old"), mk("u1", "report.pdf", "application/pdf", "newest")
+	notes := mk("u1", "notes.txt", "text/plain", "hello")
+	other := mk("u1", "other.txt", "text/plain", "not in this run")
+
+	var gotPath, gotName, gotType, gotBody, gotComment string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		f, h, err := r.FormFile("file")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		b, _ := io.ReadAll(f)
+		gotName, gotType, gotBody, gotComment = h.Filename, h.Header.Get("Content-Type"), string(b), r.FormValue("for_comment")
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"file":{"id":"a1"}}`)
+	}))
+	defer srv.Close()
+	s := &Server{m: &Manager{http: srv.Client(), files: fs}, row: Row{ID: "alf", Kind: "openapi", URL: srv.URL}}
+	_, ops, _ := ConvertOpenAPI([]byte(uploadSpec))
+	op := ops["postTasksTaskIdAttachments"]
+	var rec recorder
+	call := func(args string, ids ...string) tools.Result {
+		c := rec.call(op.Path, args)
+		c.FileIDs = ids
+		res, err := s.callOpenAPI(ctx, c, op, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res
+	}
+
+	res := call(`{"taskId":"T1","file":"REPORT.pdf","for_comment":"true"}`, old, notes, newest)
+	if res.IsError || gotPath != "/tasks/T1/attachments" || gotName != "report.pdf" || gotType != "application/pdf" || gotBody != "newest" || gotComment != "true" {
+		t.Fatalf("upload %+v: %s %s %s %q %q", res, gotPath, gotName, gotType, gotBody, gotComment)
+	}
+	if res = call(`{"taskId":"T1","file":"`+notes+`"}`, old, notes); res.IsError || gotName != "notes.txt" || gotBody != "hello" || gotComment != "" {
+		t.Fatalf("by id %+v: %s %q %q", res, gotName, gotBody, gotComment)
+	}
+	gotName = ""
+	if res = call(`{"taskId":"T1","file":"other.txt"}`, old, notes); !res.IsError || !strings.Contains(res.Content, "list_chat_files") || gotName != "" {
+		t.Fatalf("a file outside the run was sent: %+v (%q)", res, gotName)
+	}
+	if res = call(`{"taskId":"T1","file":"other.txt"}`, other); res.IsError {
+		t.Fatalf("a file of the run was refused: %+v", res) // sanity: the same file is fine once it is in the run
+	}
+	// not the caller's file, even when its id is in the run
+	foreign := mk("u2", "secret.txt", "text/plain", "u2 only")
+	gotName = ""
+	if res = call(`{"taskId":"T1","file":"secret.txt"}`, foreign); !res.IsError || gotName != "" {
+		t.Fatalf("another user's file was sent: %+v (%q)", res, gotName)
 	}
 }
