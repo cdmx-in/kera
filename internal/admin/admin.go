@@ -26,6 +26,8 @@ func Mount(a *app.App) error {
 	s.Handle("GET /api/v1/configs/settings", admin(h.getSettings))
 	s.Handle("POST /api/v1/configs/settings", admin(h.setSettings))
 	s.Handle("GET /api/v1/configs/extractor/status", admin(h.extractorStatus))
+	s.Handle("POST /api/v1/configs/spend/test", admin(h.testSpendSource))
+	s.Handle("POST /api/v1/configs/code_interpreter/test", admin(h.testCodeInterpreter))
 
 	s.Handle("GET /api/v1/configs/tool_servers", admin(h.listToolServers))
 	s.Handle("POST /api/v1/configs/tool_servers", admin(h.saveToolServer))

@@ -27,6 +27,8 @@ var actions = map[string]string{
 
 	// settings and servers
 	"POST /api/v1/configs/settings":                   "settings.update",
+	"POST /api/v1/configs/spend/test":                 "spend_source.test",
+	"POST /api/v1/configs/code_interpreter/test":      "code_interpreter.test",
 	"POST /api/v1/configs/tool_servers":               "tool_server.update",
 	"POST /api/v1/configs/tool_servers/test":          "tool_server.test",
 	"DELETE /api/v1/configs/tool_servers/{id...}":     "tool_server.delete",

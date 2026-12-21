@@ -32,7 +32,7 @@ export const categories: { key: Exclude<Category, 'other'>; label: string; prefi
   {
     key: 'settings',
     label: 'Settings',
-    prefixes: ['settings.', 'guardrails.', 'tool_server.', 'hook_server.', 'oauth_provider.', 'connection.', 'integration.', 'skill.', 'brand.', 'model.', 'config.apply', 'admin.'],
+    prefixes: ['settings.', 'spend_source.', 'code_interpreter.', 'guardrails.', 'tool_server.', 'hook_server.', 'oauth_provider.', 'connection.', 'integration.', 'skill.', 'brand.', 'model.', 'config.apply', 'admin.'],
   },
   { key: 'data', label: 'Data', prefixes: ['knowledge.', 'chat.', 'artifact.', 'memory.', 'audit.', 'config.export'] },
 ]
@@ -98,6 +98,8 @@ export const catalogue: Record<string, Entry> = {
   // settings and connected services
   'settings.update': { say: (m) => (list(m.settings).length === 1 ? 'change the setting {s}' : list(m.settings).length ? 'change the settings {s}' : 'change settings') },
   'guardrails.update': { say: 'change the guardrails', extra: (m) => (list(m.settings).length ? ` (${names(list(m.settings))})` : '') },
+  'spend_source.test': { say: 'test the spend source database', extra: (m) => (m.ok === true ? ' (passed)' : m.ok === false ? ' (failed)' : '') },
+  'code_interpreter.test': { say: 'test the code interpreter connection', extra: (m) => (m.ok === true ? ' (passed)' : m.ok === false ? ' (failed)' : '') },
   'tool_server.update': { say: 'save the tool server {t}' },
   'tool_server.test': { say: 'test a tool server connection' },
   'tool_server.delete': { say: 'delete the tool server {t}' },

@@ -50,7 +50,16 @@ If you use your own Ollama instead of the `ollama` profile, use the names from `
 ## Using a LiteLLM you already run
 
 1. In Admin > Settings > Connections add an OpenAI-compatible connection to it (base URL ending in `/v1`, your key), and under "Forward the user as headers" send the email in `X-LiteLLM-Customer-Id`. LiteLLM treats that header as the end user without further settings. To use another header name, point LiteLLM's `general_settings.user_header_mappings` (older releases: `user_header_name`) at it.
-2. In Admin > Settings > Spend choose "LiteLLM database (Postgres)" and give a connection string for LiteLLM's database, for example `postgres://user:password@host:5432/litellm`. Kera only reads it (`default_transaction_read_only`). Give it a read-only database user if you can.
+2. In Admin > Settings > Spend (`/admin/settings/spend`, which walks through these steps) choose "LiteLLM database (Postgres)" and give a connection string for LiteLLM's database, for example `postgres://user:password@host:5432/litellm`. Kera only reads it (`default_transaction_read_only`). Give it a read-only database user if you can; Kera needs `SELECT` on these columns of `"LiteLLM_SpendLogs"` and nothing else:
+
+   ```sql
+   CREATE ROLE kera_reader LOGIN PASSWORD 'change-me';
+   GRANT CONNECT ON DATABASE litellm TO kera_reader;
+   GRANT USAGE ON SCHEMA public TO kera_reader;
+   GRANT SELECT (end_user, model, "startTime", spend, prompt_tokens, completion_tokens) ON "LiteLLM_SpendLogs" TO kera_reader;
+   ```
+
+   Test connection checks the URL before you save it (`POST /api/v1/configs/spend/test`, admins only, body `{"dsn": "..."}` or `{}` for the stored one): it connects read-only with a 5 second limit and reports how many spend rows it can read, or a short reason such as "Password rejected". The URL is never echoed back, logged or audited; the audit log records only that a test ran and whether it passed. Settings > Code interpreter has the same button for the Jupyter URL and token (`POST /api/v1/configs/code_interpreter/test`, body `{"url": "...", "token": "..."}`, either left out for the stored value), which calls the server's `/api/status`.
 3. For Knowledge, set the embedding connection and model in Admin > Settings > Retrieval.
 
 Or put the same in a config file for `kera apply -f` (see `deploy/litellm/kera.yaml`).
