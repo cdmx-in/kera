@@ -74,7 +74,7 @@ The guard wraps every call to a model, so "Guardrails in" runs again in each rou
 - Hook servers, if you have any, can change the message first (inlet hooks) and the reply last (outlet hooks).
 - An outlet hook with "evidence": true in its config is also sent the passages and tool results the model read, so it can check the reply against them.
 
-Hook servers are set in Settings > Hook servers.
+Hook servers are set in Settings > Hook servers, or under `hook_servers:` in the config file. Each can carry a one-sentence `description:` and an `icon:` (an icon name such as `shield`, `filter`, `layout-grid` or `webhook`, the names tool server display icons use; empty or unknown shows a webhook), which its card in Settings shows.
 
 When it misbehaves:
 

@@ -12,6 +12,12 @@ import (
 	"github.com/cdmx-in/kera/internal/access"
 )
 
+// IconName is the shape of a hook server's icon name: the names tool server display icons use (web/src/lib/icons.tsx).
+// The web app maps known names to icons and shows a default for the rest.
+// ponytail: shape only, not the list in web/src/lib/icons.tsx, so a new icon needs no Go change; an unknown name renders
+// as the default icon instead of failing the apply.
+var IconName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
 // validate checks what can be checked without the database.
 func validate(f *File, errs *Errors) {
 	checkPerms("permissions", 0, f.Permissions, errs)
@@ -98,6 +104,9 @@ func validate(f *File, errs *Errors) {
 		}
 		if h.OnError != "" {
 			oneOf(l, what+".on_error", h.OnError, errs, "skip", "abort")
+		}
+		if h.Icon != "" && !IconName.MatchString(h.Icon) {
+			errs.add(l, "%s.icon: %q is not an icon name (lowercase words joined by -, e.g. shield or layout-grid)", what, h.Icon)
 		}
 	}
 

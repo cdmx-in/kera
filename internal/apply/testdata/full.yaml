@@ -155,6 +155,8 @@ tool_servers:
 
 hook_servers:
   - id: cards
+    description: Turns product links in replies into cards
+    icon: layout-grid
     url: http://plugins:8790/cards
     key: ${PLUGINS_KEY}
     events: [outlet]

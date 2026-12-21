@@ -10,7 +10,7 @@ import { Switch } from '@/ui/misc'
 import { toast } from '@/stores/toast'
 import { AccessEditor } from '../Access'
 import { displayName } from '../labels'
-import { ProviderIcon, ToolServerIcon } from './serviceIcons'
+import { HookServerIcon, IconPicker, ProviderIcon, ToolServerIcon } from './serviceIcons'
 import { providerTemplates } from './providerTemplates'
 import { enc, useHookServers, useProviders, useToolServers, type HookServer, type OAuthProvider, type ToolServer } from '../api'
 import { parseList } from '../lib'
@@ -26,6 +26,8 @@ function ServerList<T extends { id: string; managed: boolean }>(props: {
   addLabel: string
   empty: string
   summary: (x: T) => ReactNode
+  /** What it does, in a sentence; shown above the summary, which then turns quieter. */
+  description?: (x: T) => string | undefined
   badges: (x: T) => ReactNode
   icon?: (x: T) => ReactNode
   toggle?: (x: T) => ReactNode
@@ -57,7 +59,16 @@ function ServerList<T extends { id: string; managed: boolean }>(props: {
                 {props.badges(x)}
                 {x.managed && <ManagedBadge />}
               </div>
-              <p className="truncate text-sm text-muted">{props.summary(x)}</p>
+              {props.description?.(x) ? (
+                <>
+                  <p className="mt-0.5 truncate text-sm text-fg/80" title={props.description(x)} data-testid={`${props.queryKey}-description`}>
+                    {props.description(x)}
+                  </p>
+                  <p className="truncate font-mono text-xs text-muted">{props.summary(x)}</p>
+                </>
+              ) : (
+                <p className="truncate text-sm text-muted">{props.summary(x)}</p>
+              )}
             </div>
             {props.toggle?.(x)}
             <IconButton label={`Edit ${x.id}`} onClick={() => setEditing(x)}>
@@ -113,7 +124,8 @@ export function ToolServersTab() {
       path={TOOLS}
       queryKey="tool_servers"
       icon={(t) => <ToolServerIcon kind={t.kind} provider={t.auth.type === 'user_oauth' ? providers.data?.find((p) => p.id === t.auth.provider) : undefined} />}
-      summary={(t) => `${t.name ? t.name + ' · ' : ''}${t.url}`}
+      summary={(t) => (t.description ? t.url : `${t.name ? t.name + ' · ' : ''}${t.url}`)}
+      description={(t) => t.description}
       badges={(t) => (
         <>
           <Badge>{t.kind === 'mcp' ? 'MCP' : 'OpenAPI'}</Badge>
@@ -316,7 +328,9 @@ export function HookServersTab() {
       empty="No hook servers. Hooks see and may change requests (inlet) and replies (outlet)."
       path={HOOKS}
       queryKey="hook_servers"
-      summary={(h) => `${h.name ? h.name + ' · ' : ''}${h.url}`}
+      icon={(h) => <HookServerIcon icon={h.icon} />}
+      summary={(h) => (h.description ? h.url : `${h.name ? h.name + ' · ' : ''}${h.url}`)}
+      description={(h) => h.description}
       badges={(h) => (
         <>
           {h.events.map((e) => (
@@ -332,9 +346,14 @@ export function HookServersTab() {
   )
 }
 
-const blankHook: HookServer = { id: '', name: '', url: '', has_key: false, events: ['inlet'], priority: 0, scope: 'models', model_ids: [], config: {}, forward_oauth: [], timeout_ms: 10000, on_error: 'skip', enabled: true, managed: false }
+const blankHook: HookServer = { id: '', name: '', description: '', icon: '', url: '', has_key: false, events: ['inlet'], priority: 0, scope: 'models', model_ids: [], config: {}, forward_oauth: [], timeout_ms: 10000, on_error: 'skip', enabled: true, managed: false }
 
-const hookFields = ['id', 'url', 'key', 'events', 'priority', 'timeout_ms', 'model_ids', 'config', 'scope', 'on_error']
+/** The saved shape of the hook editor: the form plus its text boxes. */
+export function hookBody(h: HookServer, config: string, forward: string, key: string | null) {
+  return { ...h, description: h.description.trim(), config: JSON.parse(config || '{}'), forward_oauth: parseList(forward), ...(key !== null ? { key } : {}) }
+}
+
+const hookFields = ['id', 'icon', 'url', 'key', 'events', 'priority', 'timeout_ms', 'model_ids', 'config', 'scope', 'on_error']
 
 function HookEditor({ hook, taken, onClose, save }: { hook: HookServer | null; taken: string[]; onClose: () => void; save: Saver }) {
   const models = useModels().data ?? []
@@ -345,7 +364,7 @@ function HookEditor({ hook, taken, onClose, save }: { hook: HookServer | null; t
   const form = useFormErrors(validateHook(h, config, { isNew: !hook, taken }), !!hook)
   const test = useDraftTest(`${HOOKS}/test`, form)
   const toggle = (list: string[], v: string, on: boolean) => (on ? [...list.filter((x) => x !== v), v] : list.filter((x) => x !== v))
-  const body = () => ({ ...h, config: JSON.parse(config || '{}'), forward_oauth: parseList(forward), ...(key !== null ? { key } : {}) })
+  const body = () => hookBody(h, config, forward, key)
   const submit = async () => {
     await save(body())
     toast('Saved')
@@ -372,6 +391,12 @@ function HookEditor({ hook, taken, onClose, save }: { hook: HookServer | null; t
           <input value={h.name} onChange={(e) => setH({ ...h, name: e.target.value })} className={inputCls} />
         </Field>
       </div>
+      <Field label="Description" hint="What the hook does, in a sentence. Shown on its card.">
+        <input name="description" value={h.description} onChange={(e) => setH({ ...h, description: e.target.value })} placeholder="Masks card numbers before the model sees them" className={inputCls} />
+      </Field>
+      <VField label="Icon" error={form.err('icon')}>
+        <IconPicker label="Icon" value={h.icon} onChange={(icon) => setH({ ...h, icon })} />
+      </VField>
       <VField label="URL" hint="Kera calls {URL}/inlet and {URL}/outlet; Test tries {URL}/health first." error={form.err('url')}>
         <input name="url" value={h.url} onChange={(e) => setH({ ...h, url: e.target.value })} placeholder="http://hooks:8080" className={inputCls + bad(form.err('url'))} />
       </VField>

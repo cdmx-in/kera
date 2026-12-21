@@ -426,6 +426,8 @@ type ToolServerDisplay struct {
 type HookServer struct {
 	ID           string         `yaml:"id"`
 	Name         string         `yaml:"name,omitempty"`
+	Description  string         `yaml:"description,omitempty"`
+	Icon         string         `yaml:"icon,omitempty"` // an icon name (search, shield, webhook…); empty = the default hook icon
 	URL          string         `yaml:"url"`
 	Key          string         `yaml:"key,omitempty"`
 	Events       []string       `yaml:"events,omitempty"`

@@ -1,7 +1,8 @@
 // Icons for OAuth providers and tool servers, derived from what they are
 // (issuer, endpoints, scopes, kind), so any deployment gets sensible marks.
 import type { ReactNode } from 'react'
-import { Braces, KeyRound, Plug } from 'lucide-react'
+import { Braces, KeyRound, Plug, Webhook } from 'lucide-react'
+import { iconNames, namedIcon } from '@/lib/icons'
 
 type Mark = 'google' | 'sheets' | 'drive' | 'docs' | 'gmail' | 'calendar' | 'microsoft' | 'github' | 'key'
 
@@ -114,5 +115,40 @@ export function ToolServerIcon({ kind, provider }: { kind: string; provider?: Pa
     <IconTile title={kind === 'mcp' ? 'MCP server' : 'OpenAPI server'}>
       {kind === 'mcp' ? <Plug size={18} className="text-accent dark:text-accent-bright" aria-hidden /> : <Braces size={18} className="text-accent dark:text-accent-bright" aria-hidden />}
     </IconTile>
+  )
+}
+
+/** Hook servers: the icon named in their config (the names tool server display icons use), else a webhook. */
+export function HookServerIcon({ icon, size, title = 'Hook server' }: { icon?: string; size?: 'sm' | 'md'; title?: string }) {
+  const Icon = namedIcon(icon) ?? Webhook
+  return (
+    <IconTile size={size} title={title}>
+      <Icon size={size === 'sm' ? 15 : 18} className="text-accent dark:text-accent-bright" aria-hidden />
+    </IconTile>
+  )
+}
+
+/** Picks one icon name; the first choice (empty) is the default icon. */
+export function IconPicker({ value, onChange, label }: { value: string; onChange: (name: string) => void; label: string }) {
+  const names = iconNames.filter((n) => namedIcon(n) !== Webhook) // the default already shows a webhook
+  return (
+    <div role="radiogroup" aria-label={label} className="flex flex-wrap gap-1.5">
+      {['', ...names, ...(!value || names.includes(value) ? [] : [value])].map((n) => (
+        <button
+          key={n || 'default'}
+          type="button"
+          role="radio"
+          aria-checked={value === n}
+          aria-label={n || 'Default'}
+          onClick={() => onChange(n)}
+          className={
+            'rounded-lg outline-offset-2 transition-shadow focus-visible:outline-2 focus-visible:outline-accent ' +
+            (value === n ? 'ring-2 ring-accent' : 'opacity-70 hover:opacity-100')
+          }
+        >
+          <HookServerIcon icon={n} size="sm" title={n || 'Default'} />
+        </button>
+      ))}
+    </div>
   )
 }

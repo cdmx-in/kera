@@ -81,6 +81,8 @@ export interface ToolServer {
 export interface HookServer {
   id: string
   name: string
+  description: string
+  icon: string
   url: string
   has_key: boolean
   events: string[]

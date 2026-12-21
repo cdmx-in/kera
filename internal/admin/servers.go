@@ -335,6 +335,8 @@ func (h *handler) deleteToolServer(w http.ResponseWriter, r *http.Request) {
 type hookServer struct {
 	ID           string          `json:"id"`
 	Name         string          `json:"name"`
+	Description  string          `json:"description"`
+	Icon         string          `json:"icon"`
 	URL          string          `json:"url"`
 	HasKey       bool            `json:"has_key"`
 	Events       []string        `json:"events"`
@@ -349,12 +351,12 @@ type hookServer struct {
 	Managed      bool            `json:"managed"`
 }
 
-const hookCols = `id, name, url, key_enc IS NOT NULL, events, priority, scope, model_ids, config, forward_oauth,
+const hookCols = `id, name, description, icon, url, key_enc IS NOT NULL, events, priority, scope, model_ids, config, forward_oauth,
 	timeout_ms, on_error, enabled, managed`
 
 func scanHook(row pgx.CollectableRow) (hookServer, error) {
 	var x hookServer
-	err := row.Scan(&x.ID, &x.Name, &x.URL, &x.HasKey, &x.Events, &x.Priority, &x.Scope, &x.ModelIDs, &x.Config,
+	err := row.Scan(&x.ID, &x.Name, &x.Description, &x.Icon, &x.URL, &x.HasKey, &x.Events, &x.Priority, &x.Scope, &x.ModelIDs, &x.Config,
 		&x.ForwardOAuth, &x.TimeoutMS, &x.OnError, &x.Enabled, &x.Managed)
 	return x, err
 }
@@ -376,6 +378,8 @@ func (h *handler) listHooks(w http.ResponseWriter, r *http.Request) {
 type hookForm struct {
 	ID           string          `json:"id"`
 	Name         string          `json:"name"`
+	Description  string          `json:"description"`
+	Icon         string          `json:"icon"`
 	URL          string          `json:"url"`
 	Key          *string         `json:"key"`
 	Events       []string        `json:"events"`
@@ -391,7 +395,7 @@ type hookForm struct {
 
 // validate checks everything but the id (see checkNewID).
 func (f *hookForm) validate() error {
-	f.ID = strings.TrimSpace(f.ID)
+	f.ID, f.Description, f.Icon = strings.TrimSpace(f.ID), strings.TrimSpace(f.Description), strings.TrimSpace(f.Icon)
 	if f.Events == nil { // absent keeps the old default; an explicit [] is an error
 		f.Events = []string{"inlet"}
 	}
@@ -424,6 +428,9 @@ func (f *hookForm) validate() error {
 	if jsonType(f.Config) != "object" {
 		errs = append(errs, api.FieldErr("config", "bad_config", "Config must be a JSON object"))
 	}
+	if f.Icon != "" && !apply.IconName.MatchString(f.Icon) {
+		errs = append(errs, api.FieldErr("icon", "bad_icon", "Use an icon name such as shield or layout-grid"))
+	}
 	return firstErr(errs)
 }
 
@@ -439,14 +446,15 @@ func (h *handler) saveHook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := h.a.DB.Exec(ctx, `INSERT INTO hook_server (id, name, url, events, priority, scope, model_ids, config,
-		forward_oauth, timeout_ms, on_error, enabled, managed)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, false)
+		forward_oauth, timeout_ms, on_error, enabled, description, icon, managed)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, false)
 		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, url = EXCLUDED.url, events = EXCLUDED.events,
+		description = EXCLUDED.description, icon = EXCLUDED.icon,
 		priority = EXCLUDED.priority, scope = EXCLUDED.scope, model_ids = EXCLUDED.model_ids, config = EXCLUDED.config,
 		forward_oauth = EXCLUDED.forward_oauth, timeout_ms = EXCLUDED.timeout_ms, on_error = EXCLUDED.on_error,
 		enabled = EXCLUDED.enabled, managed = false`,
 		f.ID, strings.TrimSpace(f.Name), f.URL, f.Events, f.Priority, f.Scope, nonNil(f.ModelIDs), f.Config,
-		nonNil(f.ForwardOAuth), f.TimeoutMS, f.OnError, f.Enabled == nil || *f.Enabled)
+		nonNil(f.ForwardOAuth), f.TimeoutMS, f.OnError, f.Enabled == nil || *f.Enabled, f.Description, f.Icon)
 	if err == nil && f.Key != nil {
 		var enc []byte
 		if enc, err = h.a.Keys.EncryptString(*f.Key); err == nil {

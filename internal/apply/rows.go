@@ -498,8 +498,8 @@ func normHook(h HookServer) HookServer {
 }
 
 func (r *run) readHooks() ([]row, error) {
-	rows, err := r.tx.Query(r.ctx, `SELECT id, name, url, key_enc, events, priority, scope, model_ids, config, forward_oauth,
-		timeout_ms, on_error, enabled, managed FROM hook_server ORDER BY id`)
+	rows, err := r.tx.Query(r.ctx, `SELECT id, name, description, icon, url, key_enc, events, priority, scope, model_ids, config,
+		forward_oauth, timeout_ms, on_error, enabled, managed FROM hook_server ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("read hook servers: %w", err)
 	}
@@ -509,7 +509,7 @@ func (r *run) readHooks() ([]row, error) {
 		var h HookServer
 		var enc, cfg []byte
 		var enabled, managed bool
-		if err := rows.Scan(&h.ID, &h.Name, &h.URL, &enc, &h.Events, &h.Priority, &h.Scope, &h.ModelIDs, &cfg,
+		if err := rows.Scan(&h.ID, &h.Name, &h.Description, &h.Icon, &h.URL, &enc, &h.Events, &h.Priority, &h.Scope, &h.ModelIDs, &cfg,
 			&h.ForwardOAuth, &h.TimeoutMS, &h.OnError, &enabled, &managed); err != nil {
 			return nil, err
 		}
@@ -540,14 +540,15 @@ func (r *run) writeHook(h HookServer) error {
 		onErr = "skip"
 	}
 	_, err = r.tx.Exec(r.ctx, `INSERT INTO hook_server (id, name, url, key_enc, events, priority, scope, model_ids, config,
-		forward_oauth, timeout_ms, on_error, enabled, managed)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, true)
+		forward_oauth, timeout_ms, on_error, enabled, description, icon, managed)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, true)
 		ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, url = EXCLUDED.url, key_enc = EXCLUDED.key_enc,
+		description = EXCLUDED.description, icon = EXCLUDED.icon,
 		events = EXCLUDED.events, priority = EXCLUDED.priority, scope = EXCLUDED.scope, model_ids = EXCLUDED.model_ids,
 		config = EXCLUDED.config, forward_oauth = EXCLUDED.forward_oauth, timeout_ms = EXCLUDED.timeout_ms,
 		on_error = EXCLUDED.on_error, enabled = EXCLUDED.enabled, managed = true`,
 		h.ID, h.Name, h.URL, enc, events, h.Priority, scope, strs(h.ModelIDs), jsonCol(h.Config, "{}"),
-		strs(h.ForwardOAuth), timeout, onErr, h.Enabled == nil || *h.Enabled)
+		strs(h.ForwardOAuth), timeout, onErr, h.Enabled == nil || *h.Enabled, h.Description, h.Icon)
 	return wrap(err, "write hook server %s", h.ID)
 }
 
