@@ -995,22 +995,52 @@ func TestEarlierTurnsCarryStepDigest(t *testing.T) {
 	if err := h.e.Chats.InsertMessage(ctx, &chats.Message{ID: "u2", ChatID: cid, ParentID: ptr("a1"), Role: "user", Content: "and last year?"}); err != nil {
 		t.Fatal(err)
 	}
-	load := func(local bool) string {
+	load := func(local bool) *exec {
 		x := &exec{chat: &chats.Chat{ID: cid}, parentID: "u2", req: &Request{UserMessage: &UserMessage{}}, m: &models.Resolved{Local: local}}
 		if err := h.e.loadTurns(ctx, x); err != nil {
 			t.Fatal(err)
 		}
-		return x.turns[1].msg.Content
+		if got := x.turns[1].msg.Content; got != "It is 4.5." {
+			t.Fatalf("the reply must not hold the digest: %q", got)
+		}
+		return x
 	}
-	if got := load(true); !strings.HasPrefix(got, "It is 4.5.\n\n[Tool calls made") || !strings.Contains(got, "4.5 percent") {
-		t.Fatalf("local: %q", got)
+	// the note follows its reply, as outside text, and the newest user turn stays last
+	noteOf := func(x *exec) string {
+		msgs := x.messages() // rates?, reply, [note], and last year?
+		if len(msgs) < 3 || msgs[len(msgs)-1].Content != "and last year?" || msgs[1].Role != "assistant" {
+			t.Fatalf("messages: %+v", msgs)
+		}
+		if len(msgs) == 3 {
+			return ""
+		}
+		if n := msgs[2]; len(msgs) != 4 || n.Role != "user" || !n.Data || !strings.HasPrefix(n.Content, "[Tool calls made for the reply above") {
+			t.Fatalf("after the reply: %+v", msgs[2:])
+		}
+		return msgs[2].Content
 	}
-	if got := load(false); strings.Contains(got, "4.5 percent") || !strings.Contains(got, "- search_web") {
-		t.Fatalf("hosted: %q", got)
+	x := load(true)
+	if d := x.turns[1].digest; !strings.Contains(d, "4.5 percent") || noteOf(x) != d {
+		t.Fatalf("local: %q", x.turns[1].digest)
+	}
+	x = load(false)
+	if d := x.turns[1].digest; strings.Contains(d, "4.5 percent") || !strings.Contains(d, "- search_web") || noteOf(x) != d {
+		t.Fatalf("hosted: %q", d)
 	}
 	h.set(t, map[string]any{"chat.context.digest": false})
-	if got := load(true); got != "It is 4.5." {
-		t.Fatalf("digest off: %q", got)
+	x = load(true)
+	if d := x.turns[1].digest; d != "" || noteOf(x) != "" {
+		t.Fatalf("digest off: %q", d)
+	}
+}
+
+// The note is part of the conversation for the compaction threshold.
+func TestDigestCountsTowardCompaction(t *testing.T) {
+	plain := turn{msg: provider.Message{Role: "assistant", Content: "It is 4.5."}}
+	noted := plain
+	noted.digest = "[Tool calls made for the reply above:\n- search_web {\"query\":\"rates\"} -> 4.5 percent]"
+	if a, b := estimateTokens([]turn{plain}), estimateTokens([]turn{noted}); b <= a {
+		t.Fatalf("with digest %d, without %d", b, a)
 	}
 }
 

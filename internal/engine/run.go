@@ -73,6 +73,7 @@ type turn struct {
 	msg     provider.Message
 	files   []string
 	summary string // compaction summary ending at this message
+	digest  string // tool-call digest of an assistant turn; sent after it as a reference note (digest.go)
 }
 
 // Start resolves the model, records the user turn and an assistant
@@ -555,14 +556,12 @@ func (e *Engine) loadTurns(ctx context.Context, x *exec) error {
 			if m.Role == "assistant" && m.Content == "" {
 				continue // failed or empty replies add nothing
 			}
-			content := m.Content
+			t := turn{ID: m.ID, msg: provider.Message{Role: m.Role, Content: m.Content},
+				files: fileIDsOf(m.Files), summary: m.ContextSummary}
 			if m.Role == "assistant" && digest {
-				if d := stepDigest(m.Parts, local); d != "" {
-					content += "\n\n" + d
-				}
+				t.digest = stepDigest(m.Parts, local)
 			}
-			x.turns = append(x.turns, turn{ID: m.ID, msg: provider.Message{Role: m.Role, Content: content},
-				files: fileIDsOf(m.Files), summary: m.ContextSummary})
+			x.turns = append(x.turns, t)
 			x.collections = append(x.collections, collectionIDsOf(m.Files)...)
 		}
 	} else {

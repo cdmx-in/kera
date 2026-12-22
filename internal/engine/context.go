@@ -92,6 +92,7 @@ func (e *Engine) buildContext(ctx context.Context, x *exec) error {
 	x.evidence.note(strings.Join(x.system, "\n"))
 	for _, t := range x.turns {
 		x.evidence.note(t.msg.Content)
+		x.evidence.note(t.digest)
 		for _, c := range t.msg.ToolCalls { // an API client's own tools: what it asked them for
 			x.evidence.note(string(c.Arguments))
 		}
@@ -465,6 +466,10 @@ func (x *exec) messages() []provider.Message {
 			out = append(out, provider.Message{Role: "user", Content: x.data, Data: true})
 		}
 		out = append(out, t.msg)
+		if t.digest != "" {
+			// after the reply, not inside it: a model that sees the list in its own replies writes one instead of calling tools
+			out = append(out, provider.Message{Role: "user", Content: t.digest, Data: true})
+		}
 	}
 	return out
 }

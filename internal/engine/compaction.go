@@ -17,6 +17,9 @@ func estimateTokens(ts []turn) int {
 	n := 0
 	for _, t := range ts {
 		n += int(float64(len(t.msg.Content))/charsPerToken) + 4
+		if t.digest != "" {
+			n += int(float64(len(t.digest))/charsPerToken) + 4
+		}
 	}
 	return n
 }
@@ -98,6 +101,9 @@ func (e *Engine) compact(ctx context.Context, x *exec, overhead int) error {
 	var b strings.Builder
 	for _, t := range x.turns[:cut] {
 		fmt.Fprintf(&b, "### %s\n%s\n\n", t.msg.Role, t.msg.Content)
+		if t.digest != "" {
+			fmt.Fprintf(&b, "%s\n\n", t.digest)
+		}
 	}
 	tm, err := e.taskModel(ctx, x)
 	if err != nil {
