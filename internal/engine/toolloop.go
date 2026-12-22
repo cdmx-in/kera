@@ -481,6 +481,14 @@ func (e *Engine) loop(ctx context.Context, x *exec, table map[string]toolEntry, 
 				}
 				return nil
 			}
+			// before the assistant message, so the checkpoint, the repeat guard, the step and the trace all see the real name
+			calls = slices.Clone(calls)
+			for i := range calls {
+				if n := resolveName(table, calls[i].Name); n != calls[i].Name {
+					slog.Info("tool name resolved", "run", x.run.ID, "from", calls[i].Name, "to", n)
+					calls[i].Name = n
+				}
+			}
 			x.run.mu.Lock()
 			text := x.run.roundText
 			x.run.mu.Unlock()
@@ -941,6 +949,51 @@ func (e *Engine) announce(x *exec, table map[string]toolEntry, c provider.ToolCa
 	return c
 }
 
+// nameNorm is what resolveName ignores when it compares two tool names.
+var nameNorm = strings.NewReplacer("_", "", "-", "")
+
+// resolveName is the table's name for a tool name the model wrote a little differently (getMessages, get-messages).
+// ponytail: case, '_' and '-' only; unknown or ambiguous names stay and fail as before.
+func resolveName(table map[string]toolEntry, name string) string {
+	if _, ok := table[name]; ok {
+		return name
+	}
+	want, found := nameNorm.Replace(strings.ToLower(name)), ""
+	for k := range table {
+		if nameNorm.Replace(strings.ToLower(k)) != want {
+			continue
+		}
+		if found != "" {
+			return name
+		}
+		found = k
+	}
+	return cmp.Or(found, name)
+}
+
+// unknownArgs names the arguments a call has that the tool's schema does not list, with the ones it has ("" if none).
+// It only helps the model after the server has refused the call: the call itself is never held back for it.
+func unknownArgs(s tools.Spec, args json.RawMessage) string {
+	var sc struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	var a map[string]json.RawMessage
+	if json.Unmarshal(s.Parameters, &sc) != nil || len(sc.Properties) == 0 || json.Unmarshal(args, &a) != nil {
+		return ""
+	}
+	var bad []string
+	for k := range a {
+		if _, ok := sc.Properties[k]; !ok {
+			bad = append(bad, k)
+		}
+	}
+	if len(bad) == 0 {
+		return ""
+	}
+	slices.Sort(bad)
+	return fmt.Sprintf("%s does not take %s. Its parameters are: %s.", s.Name, strings.Join(bad, ", "), strings.Join(slices.Sorted(maps.Keys(sc.Properties)), ", "))
+}
+
 // prepared is c with its unset arguments dropped.
 func prepared(table map[string]toolEntry, c provider.ToolCall) provider.ToolCall {
 	if entry, ok := table[c.Name]; ok {
@@ -976,6 +1029,11 @@ func (e *Engine) runTool(ctx context.Context, x *exec, table map[string]toolEntr
 			} else {
 				slog.Warn("tool failed", "tool", c.Name, "server", entry.server, "err", err)
 				res = tools.Result{Content: "Error: " + err.Error(), IsError: true}
+			}
+		}
+		if res.IsError && entry.server != "" {
+			if hint := unknownArgs(entry.spec, c.Arguments); hint != "" {
+				res.Content += "\n\n" + hint // a model that guessed a parameter name reads the real ones
 			}
 		}
 	}

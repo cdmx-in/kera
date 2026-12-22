@@ -91,6 +91,8 @@ func fakeModel(t *testing.T) *httptest.Server {
 			text("done: " + lastText)
 		case hasTool && strings.Contains(lastText, "use tool"):
 			send(`{"tool_calls":[{"index":0,"id":"c1","function":{"name":"fake_tool","arguments":"{\"x\":1}"}}]}`)
+		case hasTool && strings.Contains(lastText, "use camel tool"): // a local model writes the name its own way
+			send(`{"tool_calls":[{"index":0,"id":"c1","function":{"name":"fakeTool","arguments":"{\"x\":1}"}}]}`)
 		case strings.Contains(lastText, "slow"):
 			for i := 0; i < 200; i++ {
 				text("x")
@@ -298,6 +300,22 @@ func TestToolLoopWithServerTool(t *testing.T) {
 	st := run.state.Parts[0].Steps[0]
 	if st.Status != "done" || st.Server != "fake-server" || len(st.StatusLines) != 1 || st.Output != "tool says hi" {
 		t.Fatalf("step %+v", st)
+	}
+}
+
+// A local model writes "fakeTool" for fake_tool: the call runs, and every record of it carries the real name.
+func TestNearMissToolNameRuns(t *testing.T) {
+	h := newHarness(t)
+	tools.Register(&fakeTools{readOnly: true})
+	if _, err := h.pool.Exec(context.Background(), `INSERT INTO model (id, base_model_id, tools) VALUES ('agent', 'm1', '{"servers":["fake-server"]}')`); err != nil {
+		t.Fatal(err)
+	}
+	res, err := h.e.Ask(context.Background(), h.u, "agent", "please use camel tool", AskOptions{})
+	if err != nil || res.Text != "done: tool says hi" {
+		t.Fatalf("got %+v, %v", res, err)
+	}
+	if len(res.Tools) != 1 || res.Tools[0].Name != "fake_tool" || res.Tools[0].Error {
+		t.Fatalf("tools %+v", res.Tools)
 	}
 }
 
