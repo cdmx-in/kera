@@ -85,7 +85,8 @@ MODELS = {"object": "list", "data": [
 
 def task(**kw):
     t = {"id": "t1", "title": "Daily sheet", "prompt": "Fill the sheet", "model_id": "hosted-a", "tool_ids": ["sheets"],
-         "features": None, "files": [], "frequency": "daily", "at_minute": 540, "weekday": 0, "timezone": "Asia/Kolkata",
+         "features": None, "files": [], "frequency": "daily", "at_minute": 540, "weekday": 0, "window_start": 0, "window_end": 0,
+         "timezone": "Asia/Kolkata",
          "enabled": True, "notes": "n", "next_run_at": 1800000000, "last_run_at": 1799990000, "last_chat_id": "c1",
          "last_status": "done", "last_error": "", "share_runs": False}
     t.update(kw)
@@ -260,6 +261,14 @@ class T(unittest.TestCase):
         self.assertIs(self.fake.last_body["allow_writes"], False)
         self.assertNotIn("frequency", self.fake.last_body)
         self.assertEqual(run("test", str(f), "--writes")[0], 3)
+
+    def test_preview_sends_the_hours(self):
+        self.fake.routes[("POST", "/api/v1/cowork/schedules/preview")] = (200, {"runs": [1800000000]})
+        f = Path(self.home.name) / "t.json"
+        f.write_text(json.dumps({"frequency": "hourly", "at_minute": 5, "window_start": 1320, "window_end": 360,
+                                 "timezone": "UTC"}))
+        self.assertEqual(run("preview", str(f))[0], 0)
+        self.assertEqual((self.fake.last_body["window_start"], self.fake.last_body["window_end"]), (1320, 360))
 
     # -- version and update
     def _installed(self, version):

@@ -15,7 +15,7 @@ import { tabCls } from '@/features/admin/Frame'
 import { ModelIcon } from '@/features/header/ModelPicker'
 import { Empty, btn, btnPrimary } from '@/features/workspace/ui'
 import { StatusBadge, TopBar } from './TaskPage'
-import { scheduleWhen, type Schedule } from './lib'
+import { scheduleWhen, windowText, type Schedule } from './lib'
 
 const when = (sec: number) => new Date(sec * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 const nextAt = (sec: number) => new Date(sec * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
@@ -185,6 +185,11 @@ export default function Scheduled() {
                           <CalendarClock size={13} className="text-muted" aria-hidden />
                           <span className="optical">{scheduleWhen(j)}</span>
                         </span>
+                        {windowText(j) && (
+                          <span data-testid="schedule-window" className="mt-1 block pl-1 text-xs text-muted">
+                            Only {windowText(j)}
+                          </span>
+                        )}
                         <span className="mt-1 block truncate pl-1 text-xs text-muted">{j.timezone}</span>
                       </div>
                       <div className="text-sm">

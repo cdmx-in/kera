@@ -44,7 +44,7 @@ ZIP_PATH = "/downloads/kera-cowork-skill.zip"
 WITHHELD = "<withheld: run of a local assistant>"
 # What a task body may carry (the server's form). Notes are written by the runs themselves, never by this script.
 EDITABLE = ("title", "prompt", "model_id", "tool_ids", "features", "files", "frequency", "at_minute", "weekday",
-            "timezone", "enabled", "share_runs")
+            "window_start", "window_end", "timezone", "enabled", "share_runs")
 TERMINAL = ("done", "stopped", "error", "needs_input")
 
 
@@ -299,8 +299,8 @@ def c_apps(a):
 
 
 def task_view(t, local, full=False):
-    keys = ("id", "title", "model_id", "tool_ids", "frequency", "at_minute", "weekday", "timezone", "enabled",
-            "share_runs", "last_status", "last_chat_id")
+    keys = ("id", "title", "model_id", "tool_ids", "frequency", "at_minute", "weekday", "window_start", "window_end",
+            "timezone", "enabled", "share_runs", "last_status", "last_chat_id")
     out = {k: t.get(k) for k in keys}
     out.update(local=local, next_run=iso(t.get("next_run_at")), last_run=iso(t.get("last_run_at")),
                last_error=(WITHHELD if t.get("last_error") else "") if local else t.get("last_error", ""))
@@ -334,7 +334,8 @@ def c_preview(a):
     body = read_body(a.file)
     tz = body.get("timezone", "")
     runs = call("POST", "/api/v1/cowork/schedules/preview",
-                {k: body[k] for k in ("frequency", "at_minute", "weekday", "timezone") if k in body})["runs"]
+                {k: body[k] for k in ("frequency", "at_minute", "weekday", "window_start", "window_end", "timezone")
+                 if k in body})["runs"]
     try:
         from zoneinfo import ZoneInfo
         local = [datetime.fromtimestamp(r, ZoneInfo(tz)).strftime("%a %Y-%m-%d %H:%M %Z") for r in runs]

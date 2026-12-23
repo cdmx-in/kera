@@ -11,6 +11,7 @@ describe('whenSentence', () => {
     expect(whenSentence({ ...d, when: 'weekdays', time: '09:30' })).toBe('Weekdays at 09:30 (Asia/Kolkata)')
     expect(whenSentence({ ...d, when: 'weekly', weekday: 5 })).toBe('Every Friday at 06:00 (Asia/Kolkata)')
     expect(whenSentence({ ...d, when: 'hourly', minute: 5 })).toBe('Every hour at :05 (Asia/Kolkata)')
+    expect(whenSentence({ ...d, when: 'hourly', minute: 5, window: { from: '22:00', to: '06:00' } })).toBe('Every hour at :05, only 22:00 to 06:00 (Asia/Kolkata)')
   })
 })
 

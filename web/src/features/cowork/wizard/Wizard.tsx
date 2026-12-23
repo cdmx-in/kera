@@ -54,7 +54,7 @@ const withParams = (p: URLSearchParams, change: (n: URLSearchParams) => void) =>
 }
 
 /** Which step a server field belongs to, for an error the server gives back on save. */
-const stepOfField: Record<string, StepId> = { title: 'what', prompt: 'what', files: 'what', model_id: 'assistant', frequency: 'when', at_minute: 'when', weekday: 'when', timezone: 'when' }
+const stepOfField: Record<string, StepId> = { title: 'what', prompt: 'what', files: 'what', model_id: 'assistant', frequency: 'when', at_minute: 'when', weekday: 'when', window_start: 'when', window_end: 'when', timezone: 'when' }
 
 function WizardBody({ job, schedulable }: { job?: Schedule; schedulable: boolean }) {
   const [search, setSearch] = useSearchParams()

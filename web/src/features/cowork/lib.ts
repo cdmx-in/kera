@@ -36,6 +36,9 @@ export interface Schedule {
   at_minute: number
   /** weekly only, 0 = Sunday */
   weekday: number
+  /** hourly only, minutes after local midnight; equal to window_end = any hour */
+  window_start: number
+  window_end: number
   timezone: string
   enabled: boolean
   notes?: string
@@ -65,6 +68,10 @@ export const minutesOf = (hhmm: string) => {
   return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : 0
 }
 
+/** The hours of an hourly task, "22:00 to 06:00", or "" when it has none. */
+export const windowText = (s: Pick<Schedule, 'frequency' | 'window_start' | 'window_end'>) =>
+  s.frequency === 'hourly' && s.window_start !== s.window_end ? `${clock(s.window_start)} to ${clock(s.window_end)}` : ''
+
 /** When the schedule fires, in words: "Every day at 02:30". */
 export function scheduleWhen(s: Pick<Schedule, 'frequency' | 'at_minute' | 'weekday'>): string {
   return {
@@ -75,8 +82,11 @@ export function scheduleWhen(s: Pick<Schedule, 'frequency' | 'at_minute' | 'week
   }[s.frequency]
 }
 
-/** The schedule in words with its zone: "Every day at 02:30 (Asia/Kolkata)". */
-export const scheduleText = (s: Pick<Schedule, 'frequency' | 'at_minute' | 'weekday' | 'timezone'>) => `${scheduleWhen(s)} (${s.timezone})`
+/** The schedule in words with its zone: "Every day at 02:30 (Asia/Kolkata)", "Every hour at :05, only 22:00 to 06:00 (UTC)". */
+export const scheduleText = (s: Pick<Schedule, 'frequency' | 'at_minute' | 'weekday' | 'timezone' | 'window_start' | 'window_end'>) => {
+  const hours = windowText(s)
+  return `${scheduleWhen(s)}${hours && `, only ${hours}`} (${s.timezone})`
+}
 
 /**
  * Status of the open task from its active leaf. A sent turn puts its reply in the store at once,

@@ -18,13 +18,14 @@ export interface Context {
   uploading: boolean
 }
 
-export type Errors = Partial<Record<'goal' | 'title' | 'files' | 'model' | 'time' | 'minute' | 'timezone', string>>
+export type Errors = Partial<Record<'goal' | 'title' | 'files' | 'model' | 'time' | 'minute' | 'window' | 'timezone', string>>
 
 /** The server's limit on the goal, in bytes. */
 export const GOAL_MAX_BYTES = 50000
 export const TITLE_MAX = 120
 
 const bytes = (s: string) => new TextEncoder().encode(s).length
+const TIME = /^([01]\d|2[0-3]):[0-5]\d$/
 
 /** Problems that stop Next on one step, by field. Empty = the step is complete. */
 export function validateStep(id: StepId, d: Draft, c: Context): Errors {
@@ -39,7 +40,11 @@ export function validateStep(id: StepId, d: Draft, c: Context): Errors {
   if (id === 'when' && d.when !== 'now') {
     if (d.when === 'hourly') {
       if (!Number.isInteger(d.minute) || d.minute < 0 || d.minute > 59) e.minute = 'The minute is 0 to 59.'
-    } else if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(d.time)) e.time = 'Pick a time of day.'
+      if (d.window) {
+        if (!TIME.test(d.window.from) || !TIME.test(d.window.to)) e.window = 'Pick a start and an end time.'
+        else if (d.window.from === d.window.to) e.window = 'The start and the end must differ.'
+      }
+    } else if (!TIME.test(d.time)) e.time = 'Pick a time of day.'
     if (!d.timezone) e.timezone = 'Pick a time zone.'
   }
   return e

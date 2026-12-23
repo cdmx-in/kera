@@ -1,20 +1,20 @@
 // The timetable in words. The times themselves come from the server (POST /api/v1/cowork/schedules/preview),
 // which owns the time zone and daylight-saving rules; this file only writes them down.
 import { minutesOf, scheduleText } from '../lib'
-import type { Draft, When } from './draft'
+import { windowBody, type Draft, type When } from './draft'
 
 export const WHEN_OPTIONS: { value: When; label: string; hint: string }[] = [
   { value: 'now', label: 'Run once, now', hint: 'Starts as soon as you confirm' },
-  { value: 'hourly', label: 'Every hour', hint: 'At a minute you choose' },
+  { value: 'hourly', label: 'Every hour', hint: 'All day, or between hours you choose' },
   { value: 'daily', label: 'Every day', hint: 'At a time you choose' },
   { value: 'weekdays', label: 'Weekdays', hint: 'Monday to Friday' },
   { value: 'weekly', label: 'Every week', hint: 'On a day you choose' },
 ]
 
 /** "Every day at 06:00 (Asia/Kolkata)", or "Once, as soon as you start it". */
-export function whenSentence(d: Pick<Draft, 'when' | 'time' | 'minute' | 'weekday' | 'timezone'>): string {
+export function whenSentence(d: Pick<Draft, 'when' | 'time' | 'minute' | 'window' | 'weekday' | 'timezone'>): string {
   if (d.when === 'now') return 'Once, as soon as you start it'
-  return scheduleText({ frequency: d.when, at_minute: d.when === 'hourly' ? d.minute : minutesOf(d.time), weekday: d.weekday, timezone: d.timezone })
+  return scheduleText({ frequency: d.when, at_minute: d.when === 'hourly' ? d.minute : minutesOf(d.time), weekday: d.weekday, timezone: d.timezone, ...windowBody(d) })
 }
 
 /** "today 18:00", "tomorrow 06:00", "Mon 30 Nov, 06:00" in the task's zone, with the zone's short name (the person's locale decides: "IST" for en-IN, else "GMT+5:30"). */

@@ -46,9 +46,11 @@ type Task struct {
 	ToolIDs     []string        `json:"tool_ids"`
 	Features    json.RawMessage `json:"features"` // null = the assistant's defaults
 	Files       json.RawMessage `json:"files,omitempty"`
-	Frequency   string          `json:"frequency"` // hourly | daily | weekdays | weekly
-	AtMinute    int             `json:"at_minute"` // minutes after local midnight; hourly: minute of the hour
-	Weekday     int             `json:"weekday"`   // weekly only, 0 = Sunday
+	Frequency   string          `json:"frequency"`    // hourly | daily | weekdays | weekly
+	AtMinute    int             `json:"at_minute"`    // minutes after local midnight; hourly: minute of the hour
+	Weekday     int             `json:"weekday"`      // weekly only, 0 = Sunday
+	WindowStart int             `json:"window_start"` // hourly only, minutes after local midnight; equal to the end = any hour
+	WindowEnd   int             `json:"window_end"`
 	Timezone    string          `json:"timezone"`
 	Enabled     bool            `json:"enabled"`
 	Notes       string          `json:"notes,omitempty"`
@@ -152,11 +154,34 @@ func location(name string) *time.Location {
 	return time.UTC
 }
 
+// inWindow says whether a task may start at the local minute of the day m: from WindowStart up to but not including
+// WindowEnd, across midnight when the end comes first. Equal = no window.
+func (t *Task) inWindow(m int) bool {
+	if t.WindowStart <= t.WindowEnd {
+		return t.WindowStart == t.WindowEnd || (m >= t.WindowStart && m < t.WindowEnd)
+	}
+	return m >= t.WindowStart || m < t.WindowEnd
+}
+
+// open is inWindow for a moment, in the task's zone.
+func (t *Task) open(at time.Time) bool {
+	l := at.In(location(t.Timezone))
+	return t.inWindow(l.Hour()*60 + l.Minute())
+}
+
+// schedule is the first slot after `after`; an hourly task with a window skips the slots outside it.
 func (t *Task) schedule(after time.Time) time.Time {
-	return next(after, t.Frequency, t.AtMinute, t.Weekday, location(t.Timezone))
+	loc := location(t.Timezone)
+	at := next(after, t.Frequency, t.AtMinute, t.Weekday, loc)
+	for i := 0; i < 72 && !t.open(at); i++ { // checkTiming saw a slot in the window; a daylight-saving gap can hide it for a day
+		at = next(at, t.Frequency, t.AtMinute, t.Weekday, loc)
+	}
+	return at
 }
 
 // ---- ticker -------------------------------------------------------------------------
+
+const windowGrace = 5 * time.Minute // a slot in the last minute of the window is picked up by a tick after it
 
 // ponytail: no shutdown hook, like the other background loops; the process exit ends it.
 func (s *scheduler) loop() {
@@ -225,7 +250,8 @@ func (s *scheduler) release(origin string) {
 // tick starts the due tasks. A task is claimed by moving its next_run_at before
 // it starts, so a slot is never run twice. A slot missed while the server was down
 // runs once now, not once per missed slot; a task still running from its last
-// slot skips this one.
+// slot skips this one. A task with hours that could not start inside them skips
+// the slot instead of running late.
 func (s *scheduler) tick(ctx context.Context, now time.Time) {
 	s.shareFinished(ctx)
 	rows, err := s.a.DB.Query(ctx, selectTask+` WHERE t.enabled AND t.next_run_at <= $1 ORDER BY t.next_run_at LIMIT 50`, now)
@@ -239,6 +265,13 @@ func (s *scheduler) tick(ctx context.Context, now time.Time) {
 		return
 	}
 	for _, t := range due {
+		if now.Sub(t.next) > windowGrace && !t.open(now) { // came due in its hours but could not start in them: skipped, not run late
+			if _, err := s.a.DB.Exec(ctx, `UPDATE scheduled_task SET next_run_at = $3 WHERE id = $1 AND next_run_at = $2`,
+				t.ID, t.next, t.schedule(now)); err != nil {
+				slog.Error("schedule: skip a slot outside its hours", "task", t.ID, "err", err)
+			}
+			continue
+		}
 		reserved := s.reserve(ctx, scheduleOrigin+t.ID)
 		if errors.Is(reserved, errCapacity) {
 			return // the rest stay due and go first on the next tick
@@ -267,7 +300,7 @@ func (s *scheduler) tick(ctx context.Context, now time.Time) {
 // ---- storage ------------------------------------------------------------------------
 
 const selectTask = `SELECT t.id, t.user_id, u.name, u.email, t.title, t.prompt, t.model_id, t.tool_ids, t.features, t.files,
-	t.frequency, t.at_minute, t.weekday, t.timezone, t.enabled, t.notes, t.next_run_at, t.last_run_at, t.last_chat_id,
+	t.frequency, t.at_minute, t.weekday, t.window_start, t.window_end, t.timezone, t.enabled, t.notes, t.next_run_at, t.last_run_at, t.last_chat_id,
 	coalesce(CASE WHEN m.status = 'streaming' THEN 'running' ELSE m.status END, ''),
 	coalesce(nullif(t.last_error, ''), CASE WHEN m.status = 'error' THEN m.error END, ''), t.share_runs, c.share_id, t.notes_local
 	FROM scheduled_task t JOIN "user" u ON u.id = t.user_id
@@ -280,7 +313,7 @@ func scanTasks(rows pgx.Rows) ([]*Task, error) {
 	for rows.Next() {
 		t := &Task{}
 		if err := rows.Scan(&t.ID, &t.UserID, &t.ownerRow.Name, &t.ownerRow.Email, &t.Title, &t.Prompt, &t.ModelID,
-			&t.ToolIDs, &t.Features, &t.Files, &t.Frequency, &t.AtMinute, &t.Weekday, &t.Timezone, &t.Enabled, &t.Notes,
+			&t.ToolIDs, &t.Features, &t.Files, &t.Frequency, &t.AtMinute, &t.Weekday, &t.WindowStart, &t.WindowEnd, &t.Timezone, &t.Enabled, &t.Notes,
 			&t.next, &t.lastRun, &t.LastChatID, &t.LastStatus, &t.LastError, &t.ShareRuns, &t.LastShareID, &t.NotesLocal); err != nil {
 			return nil, fmt.Errorf("scan scheduled task: %w", err)
 		}
@@ -315,19 +348,21 @@ func (s *scheduler) get(ctx context.Context, id, userID string) (*Task, error) {
 
 // form is a create or update body; absent fields keep the stored value.
 type form struct {
-	Title     *string         `json:"title"`
-	Prompt    *string         `json:"prompt"`
-	ModelID   *string         `json:"model_id"`
-	ToolIDs   *[]string       `json:"tool_ids"`
-	Features  json.RawMessage `json:"features"`
-	Files     json.RawMessage `json:"files"`
-	Frequency *string         `json:"frequency"`
-	AtMinute  *int            `json:"at_minute"`
-	Weekday   *int            `json:"weekday"`
-	Timezone  *string         `json:"timezone"`
-	Enabled   *bool           `json:"enabled"`
-	Notes     *string         `json:"notes"`
-	ShareRuns *bool           `json:"share_runs"`
+	Title       *string         `json:"title"`
+	Prompt      *string         `json:"prompt"`
+	ModelID     *string         `json:"model_id"`
+	ToolIDs     *[]string       `json:"tool_ids"`
+	Features    json.RawMessage `json:"features"`
+	Files       json.RawMessage `json:"files"`
+	Frequency   *string         `json:"frequency"`
+	AtMinute    *int            `json:"at_minute"`
+	Weekday     *int            `json:"weekday"`
+	WindowStart *int            `json:"window_start"`
+	WindowEnd   *int            `json:"window_end"`
+	Timezone    *string         `json:"timezone"`
+	Enabled     *bool           `json:"enabled"`
+	Notes       *string         `json:"notes"`
+	ShareRuns   *bool           `json:"share_runs"`
 }
 
 func (f *form) apply(t *Task) {
@@ -337,7 +372,8 @@ func (f *form) apply(t *Task) {
 			*dst = strings.TrimSpace(*v)
 		}
 	}
-	for dst, v := range map[*int]*int{&t.AtMinute: f.AtMinute, &t.Weekday: f.Weekday} {
+	for dst, v := range map[*int]*int{&t.AtMinute: f.AtMinute, &t.Weekday: f.Weekday,
+		&t.WindowStart: f.WindowStart, &t.WindowEnd: f.WindowEnd} {
 		if v != nil {
 			*dst = *v
 		}
@@ -387,7 +423,8 @@ func checkGoal(t *Task) error {
 	return nil
 }
 
-// checkTiming checks the timetable fields. The preview shares it with saving.
+// checkTiming checks the timetable fields and clears the window of a task that is not hourly. The preview shares it
+// with saving.
 func checkTiming(t *Task) error {
 	switch {
 	case !slices.Contains([]string{"hourly", "daily", "weekdays", "weekly"}, t.Frequency):
@@ -396,13 +433,24 @@ func checkTiming(t *Task) error {
 		return invalid("at_minute", "That time of day is not valid")
 	case t.Weekday < 0 || t.Weekday > 6:
 		return invalid("weekday", "Weekday must be 0 (Sunday) to 6 (Saturday)")
+	case t.WindowStart < 0 || t.WindowStart > 1439 || t.WindowEnd < 0 || t.WindowEnd > 1439:
+		return invalid("window_start", "Those hours are not valid")
 	case t.Timezone == "" || t.Timezone == "Local":
 		return invalid("timezone", "Time zone is required")
 	}
 	if _, err := time.LoadLocation(t.Timezone); err != nil {
 		return invalid("timezone", "Unknown time zone")
 	}
-	return nil
+	if t.Frequency != "hourly" {
+		t.WindowStart, t.WindowEnd = 0, 0
+		return nil
+	}
+	for h := range 24 {
+		if t.inWindow(h*60 + t.AtMinute) {
+			return nil
+		}
+	}
+	return invalid("window_start", "No run falls between those hours: widen them or change the minute")
 }
 
 // validate checks a task as it would be stored and keeps only the tool servers
@@ -498,10 +546,10 @@ func (s *scheduler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.a.DB.Exec(ctx, `INSERT INTO scheduled_task (id, user_id, title, prompt, model_id, tool_ids, features, files,
-		frequency, at_minute, weekday, timezone, enabled, next_run_at, share_runs)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		frequency, at_minute, weekday, window_start, window_end, timezone, enabled, next_run_at, share_runs)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 		t.ID, u.ID, t.Title, t.Prompt, t.ModelID, t.ToolIDs, nullJSON(t.Features), []byte(t.Files),
-		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.schedule(time.Now()), t.ShareRuns); err != nil {
+		t.Frequency, t.AtMinute, t.Weekday, t.WindowStart, t.WindowEnd, t.Timezone, t.Enabled, t.schedule(time.Now()), t.ShareRuns); err != nil {
 		api.Fail(w, r, fmt.Errorf("insert scheduled task: %w", err))
 		return
 	}
@@ -534,14 +582,16 @@ func (s *scheduler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	nextRun := t.next
 	if t.Frequency != old.Frequency || t.AtMinute != old.AtMinute || t.Weekday != old.Weekday ||
+		t.WindowStart != old.WindowStart || t.WindowEnd != old.WindowEnd ||
 		t.Timezone != old.Timezone || (t.Enabled && !old.Enabled) {
 		nextRun = t.schedule(time.Now())
 	}
 	if _, err := s.a.DB.Exec(ctx, `UPDATE scheduled_task SET title = $3, prompt = $4, model_id = $5, tool_ids = $6, features = $7,
 		files = $8, frequency = $9, at_minute = $10, weekday = $11, timezone = $12, enabled = $13, notes = $14, next_run_at = $15,
-		share_runs = $16, notes_local = $17, updated_at = now() WHERE id = $1 AND user_id = $2`,
+		share_runs = $16, notes_local = $17, window_start = $18, window_end = $19, updated_at = now() WHERE id = $1 AND user_id = $2`,
 		t.ID, u.ID, t.Title, t.Prompt, t.ModelID, t.ToolIDs, nullJSON(t.Features), []byte(t.Files),
-		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.Notes, nextRun, t.ShareRuns, t.NotesLocal); err != nil {
+		t.Frequency, t.AtMinute, t.Weekday, t.Timezone, t.Enabled, t.Notes, nextRun, t.ShareRuns, t.NotesLocal,
+		t.WindowStart, t.WindowEnd); err != nil {
 		api.Fail(w, r, fmt.Errorf("update scheduled task: %w", err))
 		return
 	}
