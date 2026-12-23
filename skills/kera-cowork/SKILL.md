@@ -35,7 +35,7 @@ unless they choose to. Diagnose from the structure and say what you could not se
 
 ## What a scheduled task is
 
-One saved instruction, run on a timetable (hourly, daily, weekdays, weekly; time zone matters) by one assistant with
+One saved instruction, run on a timetable (hourly (optionally only between set hours), daily, weekdays, weekly; time zone matters) by one assistant with
 the apps the person switched on. **Nobody watches it**: a question is refused at once, a step that needs a
 confirmation is skipped, a run that needs an app that is not connected fails and says which. Each run keeps notes for
 the next (the assistant saves them itself; cleared when the assistant changes) and sees the previous report. Limits:

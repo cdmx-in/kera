@@ -131,3 +131,25 @@ func TestTestRunWaitsForTheLastOne(t *testing.T) {
 		t.Fatalf("another person's test is not blocked by it: %d %s", w.Code, w.Body)
 	}
 }
+
+func TestPreviewKeepsAnHourlyTaskInsideItsHours(t *testing.T) {
+	f := newFixture(t)
+	ada := &auth.User{ID: "u1", Role: "admin"}
+	w := f.call(t, f.s.preview, ada, "POST", "/api/v1/cowork/schedules/preview",
+		`{"frequency":"hourly","at_minute":15,"window_start":1320,"window_end":360,"timezone":"UTC"}`)
+	var out struct {
+		Runs []int64 `json:"runs"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || w.Code != http.StatusOK || len(out.Runs) != 3 {
+		t.Fatalf("preview: %d %s", w.Code, w.Body)
+	}
+	for _, sec := range out.Runs {
+		if at := time.Unix(sec, 0).UTC(); (at.Hour() >= 6 && at.Hour() < 22) || at.Minute() != 15 {
+			t.Fatalf("run %s is outside 22:00 to 06:00", at)
+		}
+	}
+	if w := f.call(t, f.s.preview, ada, "POST", "/api/v1/cowork/schedules/preview",
+		`{"frequency":"hourly","at_minute":45,"window_start":540,"window_end":570,"timezone":"UTC"}`); w.Code != http.StatusBadRequest {
+		t.Fatalf("a window without a slot: %d %s", w.Code, w.Body)
+	}
+}

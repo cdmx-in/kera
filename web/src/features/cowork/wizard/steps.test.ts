@@ -39,6 +39,14 @@ describe('validateStep', () => {
     expect(validateStep('when', { ...base, when: 'hourly', minute: 59, time: '' }, ctx)).toEqual({})
     expect(validateStep('when', { ...base, when: 'daily', timezone: '' }, ctx).timezone).toBeDefined()
   })
+  it('wants two different times for the hours of an hourly task', () => {
+    const hours = (from: string, to: string, when: Draft['when'] = 'hourly') => validateStep('when', { ...base, when, window: { from, to } }, ctx)
+    expect(hours('', '06:00').window).toMatch(/start and an end/)
+    expect(hours('22:00', '').window).toMatch(/start and an end/)
+    expect(hours('22:00', '22:00').window).toMatch(/must differ/)
+    expect(hours('22:00', '06:00')).toEqual({})
+    expect(hours('', '', 'daily')).toEqual({})
+  })
   it('has nothing of its own on the review step', () => {
     expect(validateStep('review', { ...base, goal: '' }, ctx)).toEqual({})
   })

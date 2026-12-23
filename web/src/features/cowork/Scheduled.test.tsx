@@ -11,7 +11,7 @@ const api = vi.fn(async (..._a: unknown[]): Promise<unknown> => ({ share_id: 'ab
 vi.mock('@/api/client', async (orig) => ({ ...(await orig<typeof import('@/api/client')>()), api: (...a: unknown[]) => api(...a) }))
 
 const job = (over: Partial<Schedule> = {}): Schedule => ({
-  id: 'j1', title: 'Nightly', model_id: 'm1', tool_ids: [], features: null, frequency: 'daily', at_minute: 120, weekday: 1, timezone: 'Asia/Kolkata', enabled: true,
+  id: 'j1', title: 'Nightly', model_id: 'm1', tool_ids: [], features: null, frequency: 'daily', at_minute: 120, weekday: 1, window_start: 0, window_end: 0, timezone: 'Asia/Kolkata', enabled: true,
   next_run_at: 2e9, last_run_at: 1e9, last_chat_id: 'c1', last_status: 'done', last_error: '', share_runs: false, last_share_id: null, ...over,
 })
 const render = (jobs: Schedule[]) => {
@@ -38,6 +38,13 @@ describe('Scheduled share controls', () => {
     expect(h).toContain('data-testid="share-pending"')
     expect(h).not.toContain('copy-share-link')
     expect(render([job()])).not.toContain('share-pending')
+  })
+})
+
+describe('Scheduled hours', () => {
+  it('shows the hours of an hourly task that has them, and only then', () => {
+    expect(render([job({ frequency: 'hourly', at_minute: 5 })])).not.toContain('schedule-window')
+    expect(render([job({ frequency: 'hourly', at_minute: 5, window_start: 1320, window_end: 360 })])).toMatch(/data-testid="schedule-window"[^>]*>Only 22:00 to 06:00</)
   })
 })
 

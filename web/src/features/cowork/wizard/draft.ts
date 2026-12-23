@@ -1,7 +1,7 @@
 // The new-task wizard's own state: everything except the assistant, its switches and the chosen apps,
 // which stay in the composer store (the chat engine's request reads them from there).
 import type { FileRef } from '@/api/types'
-import { clock, minutesOf, type Frequency, type Schedule } from '../lib'
+import { clock, minutesOf, windowText, type Frequency, type Schedule } from '../lib'
 
 export type When = 'now' | Frequency
 
@@ -19,6 +19,8 @@ export interface Draft {
   time: string
   /** minute of the hour, hourly only */
   minute: number
+  /** hourly only: the "HH:MM" hours it may start in; null (or missing from an older kept draft) = any hour */
+  window: { from: string; to: string } | null
   /** weekly only, 0 = Sunday */
   weekday: number
   timezone: string
@@ -66,6 +68,7 @@ export function initialDraft(o: { job?: Schedule; goal?: string; when?: When; zo
     when: job?.frequency ?? (o.schedulable ? (o.when ?? 'now') : 'now'),
     time: clock(job && job.frequency !== 'hourly' ? job.at_minute : 120),
     minute: job?.frequency === 'hourly' ? job.at_minute : 0,
+    window: job && windowText(job) ? { from: clock(job.window_start), to: clock(job.window_end) } : null,
     weekday: job?.weekday ?? 1,
     timezone: job?.timezone || o.zone,
     notes: job?.notes ?? '',
@@ -81,6 +84,12 @@ export interface Picks {
   files: FileRef[]
 }
 
+/** The API's hours of a draft: equal values (0, 0) when it has none, or is not hourly. */
+export const windowBody = (d: Pick<Draft, 'when' | 'window'>) => {
+  const w = d.when === 'hourly' ? d.window : null
+  return { window_start: w ? minutesOf(w.from) : 0, window_end: w ? minutesOf(w.to) : 0 }
+}
+
 /** The body of POST /api/v1/cowork/schedules (and PUT, with notes), and of POST /api/v1/cowork/test-run. */
 export function taskBody(d: Draft, p: Picks, edit: boolean) {
   const goal = d.goal.trim()
@@ -94,6 +103,7 @@ export function taskBody(d: Draft, p: Picks, edit: boolean) {
     frequency: d.when,
     at_minute: d.when === 'hourly' ? d.minute : minutesOf(d.time),
     weekday: d.weekday,
+    ...windowBody(d),
     timezone: d.timezone,
     share_runs: d.when !== 'now' && !!d.shareRuns,
     ...(edit ? { notes: d.notes } : {}),

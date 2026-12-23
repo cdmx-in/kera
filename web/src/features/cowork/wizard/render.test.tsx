@@ -249,6 +249,16 @@ describe('WhenStep', () => {
     expect(off).toMatch(/type="checkbox"(?![^>]*checked)/)
     expect(html(draft({ when: 'daily', shareRuns: true }))).toMatch(/type="checkbox"[^>]*checked/)
   })
+  it('offers set hours only for an hourly task, and asks for them only when ticked', () => {
+    for (const when of ['now', 'daily', 'weekdays', 'weekly'] as const) expect(html(draft({ when }))).not.toContain('data-testid="when-window"')
+    const off = html(draft({ when: 'hourly' }))
+    expect(off).toContain('data-testid="when-window"')
+    expect(off).not.toContain('data-testid="when-window-from"')
+    const on = html(draft({ when: 'hourly', window: { from: '22:00', to: '06:00' } }))
+    expect(tag(on, 'when-window-from')).toContain('value="22:00"')
+    expect(tag(on, 'when-window-to')).toContain('value="06:00"')
+    expect(html(draft({ when: 'hourly', window: { from: '22:00', to: '22:00' } }), false, { window: 'The start and the end must differ.' })).toContain('The start and the end must differ.')
+  })
   it('shows a timing error', () => {
     expect(html(draft({ when: 'daily', time: '' }), false, { time: 'Pick a time of day.' })).toContain('Pick a time of day.')
   })

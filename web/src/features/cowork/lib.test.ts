@@ -1,14 +1,21 @@
 import { describe, expect, it } from 'vitest'
 import type { FileRef, Message } from '@/api/types'
-import { canCowork, canSchedule, clock, collectOutputs, minutesOf, scheduleText, taskStatus } from './lib'
+import { canCowork, canSchedule, clock, collectOutputs, minutesOf, scheduleText, taskStatus, windowText } from './lib'
 
 describe('scheduleText', () => {
-  const base = { at_minute: 150, weekday: 1, timezone: 'Asia/Kolkata' }
+  const base = { at_minute: 150, weekday: 1, timezone: 'Asia/Kolkata', window_start: 0, window_end: 0 }
   it('says each frequency in words', () => {
     expect(scheduleText({ ...base, frequency: 'daily' })).toBe('Every day at 02:30 (Asia/Kolkata)')
     expect(scheduleText({ ...base, frequency: 'weekdays', at_minute: 540 })).toBe('Weekdays at 09:00 (Asia/Kolkata)')
     expect(scheduleText({ ...base, frequency: 'weekly', at_minute: 540 })).toBe('Every Monday at 09:00 (Asia/Kolkata)')
     expect(scheduleText({ ...base, frequency: 'hourly', at_minute: 5 })).toBe('Every hour at :05 (Asia/Kolkata)')
+  })
+  it('says the hours of an hourly task that has them, and only then', () => {
+    const night = { ...base, frequency: 'hourly' as const, at_minute: 5, window_start: 1320, window_end: 360 }
+    expect(windowText(night)).toBe('22:00 to 06:00')
+    expect(scheduleText(night)).toBe('Every hour at :05, only 22:00 to 06:00 (Asia/Kolkata)')
+    expect(windowText({ ...night, window_end: 1320 })).toBe('')
+    expect(windowText({ ...night, frequency: 'daily' })).toBe('')
   })
   it('converts between a time input and minutes', () => {
     expect(clock(1439)).toBe('23:59')

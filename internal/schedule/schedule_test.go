@@ -666,3 +666,165 @@ func TestNotesLocalFollowsWhoWroteTheNotes(t *testing.T) {
 		t.Fatalf("emptying the notes did not reset the mark: %d local=%v", w.Code, flag())
 	}
 }
+
+func TestScheduleWindow(t *testing.T) {
+	const L = "2006-01-02 15:04"
+	for _, c := range []struct {
+		name, zone, after  string
+		minute, start, end int
+		want               []string // RFC 3339, so a repeated wall-clock time stays unambiguous
+	}{
+		{"no window", "Asia/Kolkata", "2026-11-23 10:20", 45, 0, 0,
+			[]string{"2026-11-23T10:45:00+05:30", "2026-11-23T11:45:00+05:30"}},
+		{"across midnight", "Asia/Kolkata", "2026-11-23 10:20", 45, 1320, 360,
+			[]string{"2026-11-23T22:45:00+05:30", "2026-11-23T23:45:00+05:30", "2026-11-24T00:45:00+05:30"}},
+		{"after the last slot", "Asia/Kolkata", "2026-11-24 05:45", 45, 1320, 360, []string{"2026-11-24T22:45:00+05:30"}},
+		{"the end is exclusive", "UTC", "2026-11-23 16:30", 0, 540, 1080,
+			[]string{"2026-11-23T17:00:00Z", "2026-11-24T09:00:00Z"}},
+		{"ends at midnight", "UTC", "2026-11-23 23:00", 0, 1080, 0, []string{"2026-11-24T18:00:00Z"}},
+		{"starts at midnight", "UTC", "2026-11-23 05:59", 0, 0, 360, []string{"2026-11-24T00:00:00Z"}},
+		// daylight saving: 02:15 does not exist in New York on 2027-03-14
+		{"window in the gap", "America/New_York", "2027-03-13 10:00", 15, 120, 180, []string{"2027-03-15T02:15:00-04:00"}},
+		{"across spring forward", "America/New_York", "2027-03-14 01:30", 0, 1320, 360,
+			[]string{"2027-03-14T03:00:00-04:00", "2027-03-14T04:00:00-04:00", "2027-03-14T05:00:00-04:00", "2027-03-14T22:00:00-04:00"}},
+		{"across fall back", "America/New_York", "2026-11-01 00:45", 30, 60, 120,
+			[]string{"2026-11-01T01:30:00-04:00", "2026-11-01T01:30:00-05:00", "2026-11-02T01:30:00-05:00"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			task := &Task{Frequency: "hourly", AtMinute: c.minute, WindowStart: c.start, WindowEnd: c.end, Timezone: c.zone}
+			slot := at(t, c.zone, L, c.after)
+			for _, w := range c.want {
+				want, err := time.Parse(time.RFC3339, w)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if slot = task.schedule(slot); !slot.Equal(want) {
+					t.Fatalf("got %s, want %s", slot.Format(time.RFC3339), w)
+				}
+			}
+		})
+	}
+}
+
+// windowed inserts an hourly UTC task with the given hours that came due at due.
+func (f *fixture) windowed(t *testing.T, id, prompt string, minute, start, end int, due time.Time) {
+	t.Helper()
+	f.task(t, id, "u1", prompt)
+	if _, err := f.pool.Exec(context.Background(), `UPDATE scheduled_task SET frequency = 'hourly', at_minute = $2, window_start = $3,
+		window_end = $4, next_run_at = $5 WHERE id = $1`, id, minute, start, end, due); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWindowSkipsALateSlot(t *testing.T) {
+	f, ctx := newFixture(t), context.Background()
+	day := func(h, m int) time.Time { return time.Date(2026, 11, 23, h, m, 0, 0, time.UTC) }
+	for _, c := range []struct {
+		name               string
+		minute, start, end int
+		due, now, next     time.Time
+		runs               int
+	}{
+		{"came due closed, not run late", 0, 1320, 360, day(5, 0), day(9, 30), day(22, 0), 0},
+		{"the last slot is picked up just after the end", 59, 1320, 360, day(5, 59), day(6, 1), day(22, 59), 1},
+		{"late but inside the hours", 0, 1320, 360, day(1, 0), day(3, 30), day(4, 0), 1},
+		{"no window catches up", 0, 0, 0, day(5, 0), day(9, 30), day(10, 0), 1},
+	} {
+		for _, q := range []string{`DELETE FROM scheduled_task`, `DELETE FROM chat`} {
+			if _, err := f.pool.Exec(ctx, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.windowed(t, "w", "do the thing", c.minute, c.start, c.end, c.due)
+		f.s.tick(ctx, c.now)
+		f.settle(t)
+		got, err := f.s.get(ctx, "w", "u1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := f.count(t, `SELECT count(*) FROM chat WHERE mode = 'cowork'`); n != c.runs || (got.LastRunAt != nil) != (c.runs > 0) || !got.next.Equal(c.next) {
+			t.Errorf("%s: %d runs, last run %v, next %s; want %d runs, next %s", c.name, n, got.LastRunAt, got.next.UTC(), c.runs, c.next)
+		}
+	}
+
+	// a closed task takes no seat: the open one behind it starts
+	if _, err := f.pool.Exec(ctx, `DELETE FROM scheduled_task`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.pool.Exec(ctx, `DELETE FROM chat`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.a.Settings.Set(ctx, "cowork.schedule.max_concurrent", 1, false); err != nil {
+		t.Fatal(err)
+	}
+	f.windowed(t, "closed", "block", 0, 1320, 360, day(5, 0))
+	f.windowed(t, "open", "block", 0, 0, 0, day(9, 0))
+	f.s.tick(ctx, day(9, 30))
+	if n := f.count(t, `SELECT count(*) FROM chat WHERE meta->>'scheduled_task' = 'open'`); n != 1 {
+		t.Fatalf("%d runs of the open task, want 1", n)
+	}
+	if n := f.count(t, `SELECT count(*) FROM chat`); n != 1 {
+		t.Fatalf("%d runs, want only the open task's", n)
+	}
+}
+
+func TestRunNowIgnoresTheWindow(t *testing.T) {
+	f := newFixture(t)
+	h := time.Now().UTC().Hour()
+	f.windowed(t, "w", "do the thing", 0, (h+2)%24*60, (h+3)%24*60, time.Now().Add(time.Hour))
+	ada := &auth.User{ID: "u1", Role: "admin"}
+	if w := f.call(t, f.s.runNow, ada, "POST", "/api/v1/cowork/schedules/w/run", ""); w.Code != http.StatusOK {
+		t.Fatalf("run now outside the hours: %d %s", w.Code, w.Body)
+	}
+	f.settle(t)
+}
+
+func TestAPIWindow(t *testing.T) {
+	f := newFixture(t)
+	ada := &auth.User{ID: "u1", Role: "admin"}
+	hourly := func(minute, start, end int) string {
+		return fmt.Sprintf(`{"title":"t","prompt":"x","model_id":"m1","frequency":"hourly","at_minute":%d,"window_start":%d,"window_end":%d,"timezone":"UTC"}`, minute, start, end)
+	}
+	for name, body := range map[string]string{
+		"past midnight":    hourly(0, 1440, 0),
+		"negative":         hourly(0, 0, -1),
+		"no slot in hours": hourly(45, 540, 570),
+	} {
+		if w := f.call(t, f.s.create, ada, "POST", "/api/v1/cowork/schedules", body); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), `"field":"window_start"`) {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	w := f.call(t, f.s.create, ada, "POST", "/api/v1/cowork/schedules", hourly(0, 1320, 360))
+	var made Task
+	if err := json.Unmarshal(w.Body.Bytes(), &made); err != nil || w.Code != http.StatusOK || made.WindowStart != 1320 || made.WindowEnd != 360 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	if h := time.Unix(made.NextRunAt, 0).UTC().Hour(); h >= 6 && h < 22 {
+		t.Fatalf("first run at %02d:00, outside the hours", h)
+	}
+	put := func(body string) Task {
+		t.Helper()
+		w := f.call(t, f.s.update, ada, "PUT", "/api/v1/cowork/schedules/"+made.ID, body)
+		var got Task
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+			t.Fatalf("PUT %s: %d %s", body, w.Code, w.Body)
+		}
+		return got
+	}
+	if got := put(`{"title":"renamed"}`); got.WindowStart != 1320 || got.WindowEnd != 360 || got.NextRunAt != made.NextRunAt {
+		t.Fatalf("a title edit changed the timetable: %+v", got)
+	}
+	// only the hours change: the next run moves into them
+	h := time.Now().UTC().Hour()
+	got := put(fmt.Sprintf(`{"window_start":%d,"window_end":%d}`, (h+5)%24*60, (h+7)%24*60))
+	if at := time.Unix(got.NextRunAt, 0).UTC().Hour(); at != (h+5)%24 && at != (h+6)%24 {
+		t.Fatalf("next run at %02d:00 after moving the hours to %02d-%02d", at, (h+5)%24, (h+7)%24)
+	}
+	if got := put(`{"window_start":0,"window_end":0}`); got.WindowStart != 0 || got.WindowEnd != 0 {
+		t.Fatalf("not cleared: %+v", got)
+	}
+	put(`{"window_start":1320,"window_end":360}`)
+	if got := put(`{"frequency":"daily","at_minute":120}`); got.WindowStart != 0 || got.WindowEnd != 0 {
+		t.Fatalf("a daily task kept hours: %+v", got)
+	}
+}
