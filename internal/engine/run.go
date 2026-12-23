@@ -558,8 +558,11 @@ func (e *Engine) loadTurns(ctx context.Context, x *exec) error {
 			}
 			t := turn{ID: m.ID, msg: provider.Message{Role: m.Role, Content: m.Content},
 				files: fileIDsOf(m.Files), summary: m.ContextSummary}
-			if m.Role == "assistant" && digest {
-				t.digest = stepDigest(m.Parts, local)
+			if m.Role == "assistant" {
+				t.msg.Content = stripImitatedDigest(m.Content)
+				if digest {
+					t.digest = stepDigest(m.Parts, local)
+				}
 			}
 			x.turns = append(x.turns, t)
 			x.collections = append(x.collections, collectionIDsOf(m.Files)...)

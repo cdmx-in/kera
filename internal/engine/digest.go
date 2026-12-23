@@ -16,7 +16,49 @@ const (
 	digestSteps  = 15  // newest steps listed
 	digestArgs   = 150 // characters of arguments per step
 	digestResult = 300 // characters of result per step
+
+	digestHead = "[Tool calls made for the reply above"
+	// replayed in place of a reply that was nothing but an imitated list
+	imitatedDigest = "(Reply text removed: it was a tool log written as text, not a real tool call.)"
 )
+
+// stripImitatedDigest removes a tool-call list a model wrote in its own reply, copying stepDigest's. Replayed, it
+// teaches the next turn to write one too, with invented results. A block ends at its matching ']' (timestamps inside
+// are bracket pairs); an unclosed one ends at the first blank line.
+// ponytail: counts brackets only, so a lone ']' inside an invented result ends the block early and keeps its tail.
+func stripImitatedDigest(content string) string {
+	found := false
+	for {
+		i := strings.Index(content, digestHead)
+		if i < 0 {
+			break
+		}
+		found = true
+		limit := len(content)
+		if k := strings.Index(content[i:], "\n\n"); k >= 0 {
+			limit = i + k // a clipped '[' in the list must not swallow the answer after it
+		}
+		depth, end := 0, limit
+		for j := i; j < limit; j++ {
+			if content[j] == '[' {
+				depth++
+			} else if content[j] == ']' {
+				if depth--; depth == 0 {
+					end = j + 1
+					break
+				}
+			}
+		}
+		content = content[:i] + content[end:]
+	}
+	if !found {
+		return content
+	}
+	if content = strings.TrimSpace(content); content == "" {
+		return imitatedDigest
+	}
+	return content
+}
 
 // stepDigest returns the digest of a stored assistant message, or "" when it made no tool call.
 // detail=false lists tool names only: arguments and results of tools can hold private data (mail, memory,
@@ -40,7 +82,7 @@ func stepDigest(parts json.RawMessage, detail bool) string {
 	}
 	omitted := max(len(steps)-digestSteps, 0)
 	var b strings.Builder
-	b.WriteString("[Tool calls made for the reply above")
+	b.WriteString(digestHead)
 	if omitted > 0 {
 		fmt.Fprintf(&b, " (the first %d are not listed)", omitted)
 	}
