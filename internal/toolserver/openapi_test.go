@@ -194,7 +194,7 @@ func TestAuthorizeUserOAuthServiceKey(t *testing.T) {
 	}
 }
 
-// AlfBoard-shaped upload: a required binary "file" plus a plain text field.
+// A multipart upload: a required binary "file" plus a plain text field.
 const uploadSpec = `{"openapi":"3.0.3","paths":{"/tasks/{taskId}/attachments":{"post":{"operationId":"postTasksTaskIdAttachments",
   "parameters":[{"name":"taskId","in":"path","required":true,"schema":{"type":"string"}}],
   "requestBody":{"required":true,"content":{"multipart/form-data":{"schema":{"type":"object","required":["file"],"properties":{
