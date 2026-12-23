@@ -16,7 +16,7 @@ A run that calls tools adds every result to the prompt, and a local model's wind
 
 ## The digest of earlier steps
 
-Earlier turns are replayed as text only, so a follow-up such as "use the second source" lost what the reply did. With the digest, an assistant turn that made tool calls is followed by a reference note (a user-role message marked as outside text, like retrieved passages) with:
+Earlier turns are replayed as text only, so a follow-up such as "use the second source" lost what the reply did. A list a model wrote itself inside an earlier reply, copying that note, is removed before the reply is replayed, so it does not keep inventing calls and results. With the digest, an assistant turn that made tool calls is followed by a reference note (a user-role message marked as outside text, like retrieved passages) with:
 
 ```
 [Tool calls made for the reply above:

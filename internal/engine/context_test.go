@@ -1034,6 +1034,48 @@ func TestEarlierTurnsCarryStepDigest(t *testing.T) {
 	}
 }
 
+// A reply in which the model wrote its own tool-call list is not replayed to it, so it stops copying itself.
+func TestImitatedDigestIsNotReplayed(t *testing.T) {
+	fake := "[Tool calls made for the reply above:\n- search_messages {\"query\":\"hi\"} -> [2026-12-22T09:20:56Z] Nobody: hi]"
+	for in, want := range map[string]string{
+		fake:                              imitatedDigest,
+		fake + "\n\nI found one message.": "I found one message.",
+		"Done.\n\n" + fake:                "Done.",
+		"Done.\n\n" + fake[:60]:           "Done.",
+		fake + "\n" + fake:                imitatedDigest,
+		"[Tool calls made for the reply above:\n- search {\"q\":\"x\"} -> {\"rows\":[{\"id\":1},{\"id\":2…]\n\nThe total is 42 [1].": "The total is 42 [1].",
+		"See [1] and [the docs](https://x.y).": "See [1] and [the docs](https://x.y).",
+		"  indented [stays]  ":                 "  indented [stays]  ",
+	} {
+		if got := stripImitatedDigest(in); got != want {
+			t.Errorf("strip(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	h := newHarness(t)
+	ctx := context.Background()
+	cid := h.chat(t)
+	for _, m := range []*chats.Message{
+		{ID: "u1", ChatID: cid, Role: "user", Content: "search"},
+		{ID: "a1", ChatID: cid, ParentID: ptr("u1"), Role: "assistant", Content: fake},
+		{ID: "u2", ChatID: cid, ParentID: ptr("a1"), Role: "user", Content: fake},
+	} {
+		if err := h.e.Chats.InsertMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	x := &exec{chat: &chats.Chat{ID: cid}, parentID: "u2", req: &Request{UserMessage: &UserMessage{}}, m: &models.Resolved{Local: true}}
+	if err := h.e.loadTurns(ctx, x); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.turns[1].msg.Content; got != imitatedDigest {
+		t.Fatalf("assistant turn: %q", got)
+	}
+	if got := x.turns[2].msg.Content; got != fake {
+		t.Fatalf("the user's own text is theirs: %q", got)
+	}
+}
+
 // The note is part of the conversation for the compaction threshold.
 func TestDigestCountsTowardCompaction(t *testing.T) {
 	plain := turn{msg: provider.Message{Role: "assistant", Content: "It is 4.5."}}
